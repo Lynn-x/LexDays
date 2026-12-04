@@ -1,0 +1,356 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PluginManifest } from 'obsidian';
+vi.mock('obsidian', async () => import('./support/obsidian'));
+vi.mock('../src/appearance', () => ({ applyAppearance: vi.fn(), clearAppearance: vi.fn() }));
+vi.mock('../src/views/TodayView', () => ({ TODAY_VIEW: 'today', TodayView: class {} }));
+vi.mock('../src/views/PlannerView', () => ({ PLANNER_VIEW: 'planner', PlannerView: class {} }));
+vi.mock('../src/tour/TourOverlay.svelte', () => ({ default: {} }));
+vi.mock('../src/data/toast', () => ({ hideToast: vi.fn() }));
+
+import LexDaysPlugin from '../src/main';
+import { TaskIndex } from '../src/data/index';
+import { Projects } from '../src/data/projects';
+import { LexDaysSettingTab } from '../src/settings/tab';
+import { advancedStorageGroup, dailyGroup, colorsGroup } from '../src/settings/groups';
+import { DEFAULT_SETTINGS, initialSettings, SETTINGS_VERSION } from '../src/settings/defaults';
+import { defaultCategories } from '../src/domain/category';
+import { getLang, setLang } from '../src/i18n';
+import { getLanguage, Platform, Plugin, vaultHarness } from './support/obsidian';
+import { applyAppearance, clearAppearance } from '../src/appearance';
+
+beforeEach(() => { vi.clearAllMocks(); getLanguage.mockReturnValue('zh'); setLang('zh'); vi.stubGlobal('activeDocument', {}); });
+
+function setup(raw: Record<string, unknown> | null = null) {
+	const h = vaultHarness();
+	const plugin = new LexDaysPlugin(h.app, {} as PluginManifest);
+	(plugin as unknown as Plugin).data = raw;
+	return { ...h, plugin };
+}
+
+describe('首次安装与旧配置迁移', () => {
+	it('空对象同样视为首装；老安装显式清空分类后重载不恢复预填', async () => {
+		const h = setup({});
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings.categories).toEqual(defaultCategories('zh'));
+		h.plugin.settings.categories = [];
+		await h.plugin.saveSettings();
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings.categories).toEqual([]);
+	});
+	it('本机保存、外部同步与卸载均走统一外观入口；分类名不跟界面语言翻译', async () => {
+		const h = setup();
+		await h.plugin.loadSettings();
+		h.plugin.settings.categories = [{ id: '工作', name: ' 办公 ', color: 'blue' }];
+		h.plugin.settings.colorPalette = 'chinese';
+		h.plugin.settings.language = 'en';
+		await h.plugin.saveSettings();
+		expect(h.plugin.settings.categories).toEqual([{ id: '工作', name: '办公', color: 'blue' }]);
+		expect(applyAppearance).toHaveBeenLastCalledWith(activeDocument, expect.objectContaining({ colorPalette: 'chinese' }), false);
+		const saved = (h.plugin as unknown as Plugin).data!;
+		saved.colorPalette = 'mist'; saved.categories = [{ id: 'Life', name: ' Life ', color: 'green' }];
+		await h.plugin.onExternalSettingsChange();
+		expect(h.plugin.settings.categories).toEqual([{ id: 'Life', name: 'Life', color: 'green' }]);
+		expect(applyAppearance).toHaveBeenLastCalledWith(activeDocument, expect.objectContaining({ colorPalette: 'mist' }), false);
+		vi.stubGlobal('activeDocument', { querySelectorAll: () => [] });
+		h.plugin.onunload();
+		expect(clearAppearance).toHaveBeenCalledWith(activeDocument);
+	});
+	it.each([false, true])('首次安装仅桌面展开侧栏（mobile=%s）；quick-note 命令已注册', async (mobile) => {
+		Platform.isMobile = mobile;
+		vi.stubGlobal('window', { setInterval: vi.fn(() => 1) });
+		const h = setup(); const open = vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb();
+		expect(open).toHaveBeenCalledWith(!mobile);
+		expect(vi.mocked(h.plugin.addCommand).mock.calls.some(([command]: [{ id: string }]) => command.id === 'quick-note')).toBe(true);
+		Platform.isMobile = false;
+	});
+	it('已有安装日重启保持侧栏状态；核心模板父目录进入默认排除', async () => {
+		vi.stubGlobal('window', { setInterval: vi.fn(() => 1) });
+		const h = setup({ version: 6, overdueSince: '2026-11-28' });
+		h.core.enabled = true; h.core.instance = { options: { template: 'Templates/Daily' } };
+		const open = vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb();
+		expect(open).toHaveBeenCalledWith(false); expect(h.plugin.settings.inboxExclude).toEqual(['习惯', 'Templates']);
+	});
+	it.each(['zh', 'en'] as const)('%s 空库 loadData 为空：目录、标题、标签前缀按首次安装语言写入', async (lang) => {
+		getLanguage.mockReturnValue(lang);
+		const h = setup();
+		await h.plugin.loadSettings();
+		const s = h.plugin.settings;
+		expect([s.dailyFolder, s.weeklyFolder, s.monthlyFolder, s.habitFolder]).toEqual(lang === 'zh' ? ['日记', '复盘', '复盘', '习惯'] : ['Daily', 'Reviews', 'Reviews', 'Habits']);
+		expect(s.folderLayout).toBe('nested');
+		expect(s.dailyMode).toBe('independent'); expect(s.dailyFormat).toBe('YYYY-MM-DD');
+		expect(s.skipHeadings).toEqual([]);
+		expect(s.tasksHeading).toBe(lang === 'zh' ? '## 待办' : '## Tasks');
+		expect(s.spanPrefix).toBe(lang === 'zh' ? '期间/' : 'span/');
+		expect(s.colorPalette).toBe('theme');
+		expect(s.categories).toEqual(defaultCategories(lang));
+		expect(h.plugin.saveData).toHaveBeenCalled();
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings).toEqual(s);
+	});
+	it('首次安装遇到已启用核心日记时跟随原配置；关闭时不被遗留选项带回根目录', async () => {
+		const h = setup();
+		h.core.enabled = true; h.core.instance = { options: { folder: '原有日记' } };
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings.dailyMode).toBe('core');
+		const fresh = setup();
+		fresh.core.enabled = false; fresh.core.instance = { options: { folder: '' } };
+		await fresh.plugin.loadSettings();
+		expect(fresh.plugin.settings.dailyMode).toBe('independent');
+		expect(fresh.plugin.settings.dailyFolder).toBe('日记');
+	});
+	it('旧中文库在英文 Obsidian 中升级，不翻译任何已有目录/标题，保留旧 skipHeadings 默认', async () => {
+		getLanguage.mockReturnValue('en');
+		const raw = { version: 5, habitFolder: '', weeklyFolder: '', monthlyFolder: '每月', tasksHeading: '## 我自己的待办', spanPrefix: '业务/' };
+		const h = setup(raw);
+		h.core.enabled = true; h.core.instance = { options: { folder: '旧日记', format: 'YYYY_MM_DD', template: '原模板' } };
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings).toMatchObject({ ...raw, version: SETTINGS_VERSION, folderLayout: 'flat', colorPalette: 'theme', categories: defaultCategories('en'), dailyMode: 'core', dailyFolder: '旧日记', dailyFormat: 'YYYY_MM_DD', dailyTemplate: '原模板', skipHeadings: ['## 今日会议概要'] });
+		expect(raw).toEqual({ version: 5, habitFolder: '', weeklyFolder: '', monthlyFolder: '每月', tasksHeading: '## 我自己的待办', spanPrefix: '业务/' });
+		expect(h.layoutCallbacks).toHaveLength(0);
+	});
+	it('旧版无核心插件的根目录日记不被升级改到新目录，显式 skipHeadings 空数组也保留', async () => {
+		const h = setup({ version: 5, skipHeadings: [], language: 'en' });
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings.dailyFolder).toBe('');
+		expect(h.plugin.settings.skipHeadings).toEqual([]);
+		expect(h.plugin.settings.monthlySummaryHeading).toBe('## Monthly review');
+	});
+	it('第三方周记配置只首次导入一次，重启后不再探查也不覆盖用户值', async () => {
+		const h = setup();
+		h.plugins.mockReturnValue({ settings: { weekly: { enabled: true, folder: '原周记', format: 'gggg-[W]ww' } } });
+		await h.plugin.loadSettings();
+		for (const cb of h.layoutCallbacks) await cb();
+		expect(h.plugin.settings.weeklyFolder).toBe('原周记');
+		h.plugins.mockClear(); h.layoutCallbacks.length = 0;
+		await h.plugin.loadSettings();
+		expect(h.layoutCallbacks).toHaveLength(0);
+		expect(h.plugins).not.toHaveBeenCalled();
+		h.plugin.settings.weeklyFolder = '我改的周记';
+		await h.plugin.saveSettings();
+		expect(h.plugin.settings.weeklyFolder).toBe('我改的周记');
+		expect(h.plugins).not.toHaveBeenCalled();
+	});
+	it('首次导入之前已经手填的周记位置不被覆盖', async () => {
+		const h = setup();
+		h.plugins.mockReturnValue({ settings: { weekly: { enabled: true, folder: '外部' } } });
+		await h.plugin.loadSettings(); h.plugin.settings.weeklyFolder = '手填';
+		for (const cb of h.layoutCallbacks) await cb();
+		expect(h.plugin.settings.weeklyFolder).toBe('手填');
+	});
+	it('修改界面语言或同步外部设置不翻译/重置已有存储值，并重建索引', async () => {
+		const h = setup();
+		await h.plugin.loadSettings();
+		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
+		h.add('日记/2026-11-30.md', '- [ ] a'); h.add('B/2026-11-30.md', '- [ ] b');
+		await h.plugin.index.build();
+		h.plugin.settings.language = 'en';
+		await h.plugin.saveSettings();
+		expect(getLang()).toBe('en'); expect(h.plugin.settings.dailyFolder).toBe('日记');
+		const raw = (h.plugin as unknown as Plugin).data!; raw.dailyFolder = 'B';
+		await h.plugin.onExternalSettingsChange();
+		expect(h.plugin.index.dailyPath('2026-11-30')).toBe('B/2026-11-30.md');
+		expect(h.plugin.index.tasksOn('2026-11-30')[0]?.description).toBe('b');
+	});
+});
+
+describe('设置页存储入口', () => {
+	it('目录组织方式保存后实时重建索引；同步回来也生效，旧文件始终保留', async () => {
+		const h = setup(); await h.plugin.loadSettings();
+		const flat = h.add('日记/2026-09-07.md', '## 今日总结\n平铺总结');
+		const nested = h.add('日记/2026年09月/2026-W37/2026-09-07.md', '## 今日总结\n嵌套总结');
+		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings); await h.plugin.index.build();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		const update = vi.spyOn(tab, 'update');
+		expect(h.plugin.index.dailyPath('2026-09-07')).toBe(nested.path);
+		h.cachedRead.mockClear(); await tab.setControlValue('folderLayout', 'flat');
+		expect(h.cachedRead).toHaveBeenCalledTimes(2);
+		expect(tab.getControlValue('folderLayout')).toBe('flat'); expect(update).toHaveBeenCalledOnce();
+		expect(h.plugin.index.dailyPath('2026-09-07')).toBe(flat.path);
+		expect(h.plugin.index.dayInfo('2026-09-07')?.ownSummary).toBe('平铺总结');
+		(h.plugin as unknown as Plugin).data!.folderLayout = 'nested';
+		await h.plugin.onExternalSettingsChange();
+		expect(h.plugin.index.dailyPath('2026-09-07')).toBe(nested.path);
+		expect(h.plugin.index.dayInfo('2026-09-07')?.ownSummary).toBe('嵌套总结');
+		expect(h.contents.size).toBe(2);
+	});
+	it.each(['zh', 'en'] as const)('%s 存储组顶部显示双语布局选项，嵌套隐藏平铺复盘目录，切换后可填写', (lang) => {
+		const h = setup(); const settings = initialSettings(lang, false); setLang(lang);
+		const group = dailyGroup(h.app, () => settings) as { items: { name?: string; desc?: string; visible?: () => boolean; control?: { key: string; options?: Record<string, string> } }[] };
+		const layout = group.items[0]!;
+		expect(layout.name).toBe(lang === 'zh' ? '目录组织方式' : 'Folder layout');
+		expect(layout.control).toMatchObject({ key: 'folderLayout', options: lang === 'zh'
+			? { nested: '按月→周→日嵌套（推荐）', flat: '平铺（日记与复盘分开）' }
+			: { nested: 'Month → week → day (recommended)', flat: 'Flat (daily notes and reviews separately)' } });
+		expect(layout.desc).toContain(lang === 'zh' ? '写入或打开时才创建' : 'created only when you write or open');
+		const folders = group.items.filter((item) => ['weeklyFolder', 'monthlyFolder'].includes(item.control?.key ?? ''));
+		expect(folders.every((item) => item.visible?.() === false)).toBe(true);
+		settings.folderLayout = 'flat';
+		expect(folders.every((item) => item.visible?.() === true)).toBe(true);
+	});
+	it('分类整体清洗、删除与改名不改 id，色板与分类互不影响', async () => {
+		const h = setup(); await h.plugin.loadSettings();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		await tab.setControlValue('categories', [{ id: '工作', name: ' 办公 ', color: 'purple' }]);
+		expect(tab.getControlValue('categories')).toEqual([{ id: '工作', name: '办公', color: 'purple' }]);
+		await tab.setControlValue('colorPalette', 'watercolor');
+		expect(h.plugin.settings.categories[0]?.id).toBe('工作');
+		await tab.setControlValue('categories', []);
+		expect(h.plugin.settings.colorPalette).toBe('watercolor');
+		expect(h.plugin.settings.categories).toEqual([]);
+	});
+	it('保存存储设置即刷新路径，文件夹空值不再被中文默认值吞掉', async () => {
+		const h = setup(); await h.plugin.loadSettings();
+		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
+		h.add('日记/2026-11-30.md', '- [ ] a'); h.add('B/2026-11-30.md', '- [ ] b');
+		await h.plugin.index.build();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		await tab.setControlValue('dailyFolder', 'B');
+		expect(h.plugin.index.dailyPath('2026-11-30')).toBe('B/2026-11-30.md');
+		await tab.setControlValue('habitFolder', '');
+		expect(h.plugin.settings.habitFolder).toBe('');
+		await tab.setControlValue('weeklyFolder', '');
+		expect(h.plugin.settings.weeklyFolder).toBe('');
+	});
+	it('高级区域 skipHeadings 一行一个，可清空并立即重新索引', async () => {
+		const h = setup(); await h.plugin.loadSettings();
+		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
+		h.add('日记/2026-11-30.md', '## 不显示\n- [ ] a'); await h.plugin.index.build();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		await tab.setControlValue('skipHeadings', '## 不显示\r\n\n## 其他');
+		expect(tab.getControlValue('skipHeadings')).toBe('## 不显示\n## 其他');
+		expect(h.plugin.index.tasksOn('2026-11-30')).toEqual([]);
+		await tab.setControlValue('skipHeadings', '');
+		expect(h.plugin.settings.skipHeadings).toEqual([]);
+		expect(h.plugin.index.tasksOn('2026-11-30')).toHaveLength(1);
+		expect(advancedStorageGroup()).toMatchObject({ items: [{ control: { key: 'skipHeadings', type: 'textarea' } }] });
+	});
+	it('中英设置均暴露独立日记模式、模板、月度总结标题，文案不提第三方插件', () => {
+		const h = setup();
+		for (const lang of ['zh', 'en'] as const) {
+			setLang(lang);
+			const group = dailyGroup(h.app, () => initialSettings(lang, false));
+			const text = JSON.stringify(group);
+			expect(text).toContain('dailyMode'); expect(text).toContain('dailyTemplate'); expect(text).toContain('monthlySummaryHeading');
+			expect(text).not.toMatch(/Thino|Style Settings|Periodic Notes|Calendar/);
+			const hint = lang === 'zh' ? '留空则与日记同目录' : 'Leave blank to use daily notes folder';
+			for (const key of ['weeklyFolder', 'monthlyFolder']) {
+				expect(group).toMatchObject({ items: expect.arrayContaining([
+					expect.objectContaining({ desc: hint, control: expect.objectContaining({ key, placeholder: hint }) }),
+				]) });
+			}
+		}
+	});
+	it('颜色与分类只有色板、分类和色点名称开关，没有按对象分别配置的四段颜色表', async () => {
+		const h = setup(); await h.plugin.loadSettings();
+		const group = colorsGroup(h.plugin) as { heading: string; items: { name: string }[] };
+		expect(group.heading).toBe('颜色与分类');
+		expect(group.items.map((i) => i.name)).toEqual(['色板', '分类', '色块点选显示分类名称']);
+	});
+	it('颜色组 2 块交互：4 张色板卡片、分类色点 8 色浮层、改名 #id 标注、增删分类', async () => {
+		const h = setup(); await h.plugin.loadSettings(); h.plugin.projects = new Projects(h.app); h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
+		h.plugin.settings.categories[0]!.name = '办公';
+		const saved: [string, unknown][] = [];
+		const io = { app: h.app, get: () => '', set: vi.fn(async (k: string, v: unknown) => { saved.push([k, v]); }) };
+		const group = colorsGroup(h.plugin, io) as { items: { name?: string; render?: (s: unknown) => void }[] };
+		type FakeEl = Record<string, unknown> & {
+			tag: string; className: string; textContent: string; value: string; placeholder: string;
+			attrs: Record<string, string>; children: FakeEl[]; style: Record<string, string>;
+			emit: (ev: string, e?: Record<string, unknown>) => void;
+		};
+		const makeEl = (tag: string): FakeEl => {
+			const classes = new Set<string>();
+			const listeners: Record<string, ((e: Record<string, unknown>) => void)[]> = {};
+			const el: FakeEl = {
+				tag, type: '', className: '', textContent: '', title: '', value: '', placeholder: '',
+				dataset: {}, attrs: {}, style: {}, children: [],
+				ownerDocument: doc,
+				classList: { toggle: (n: string, on?: boolean) => { if (on === undefined ? !classes.has(n) : on) classes.add(n); else classes.delete(n); } },
+				addClass: (...ns: string[]) => { for (const n of ns) classes.add(n); },
+				setAttribute: (k: string, v: string) => { el.attrs[k] = v; },
+				appendChild: (c: FakeEl) => { el.children.push(c); return c; },
+				prepend: (c: FakeEl) => { el.children.unshift(c); },
+				contains: (n: unknown) => n === el || el.children.some((c) => (c.contains as (x: unknown) => boolean)(n)),
+				remove: () => {
+					const idx = (doc.body.children as FakeEl[]).indexOf(el);
+					if (idx >= 0) (doc.body.children as FakeEl[]).splice(idx, 1);
+				},
+				addEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => { (listeners[ev] ??= []).push(fn); },
+				emit: (ev: string, e: Record<string, unknown> = {}) => { for (const fn of listeners[ev] ?? []) fn(e); },
+				blur: () => el.emit('blur'),
+				focus: vi.fn(),
+			};
+			return el;
+		};
+		const docListeners: Record<string, ((e: Record<string, unknown>) => void)[]> = {};
+		const doc: Record<string, unknown> & { body: FakeEl } = {
+			createElement: makeEl,
+			body: null as unknown as FakeEl,
+			addEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => { (docListeners[ev] ??= []).push(fn); },
+			removeEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => {
+				docListeners[ev] = (docListeners[ev] ?? []).filter((f) => f !== fn);
+			},
+		};
+		doc.body = makeEl('body');
+
+		// 第 1 块：4 张色板卡片
+		const pSetting = { settingEl: makeEl('div'), nameEl: makeEl('div'), controlEl: makeEl('div') };
+		group.items[0]!.render!(pSetting);
+		const cards = pSetting.controlEl.children[0]!.children;
+		expect(cards.map((c) => c.attrs['data-lp-palette'])).toEqual(['theme', 'watercolor', 'chinese', 'mist']);
+		expect(cards.map((c) => c.children[0]!.textContent)).toEqual(['跟随主题', '纸本水彩', '中国传统色', '晨雾柔彩']);
+		expect(cards.every((c) => c.children[1]!.children.length === 7)).toBe(true);
+		cards[2]!.emit('click');
+		expect(saved).toContainEqual(['colorPalette', 'chinese']);
+
+		// 第 2 块：分类列表 + 8 色浮层 + #id 仅在 name !== id 时显示 + 添加/删除
+		const cSetting = { settingEl: makeEl('div'), nameEl: makeEl('div'), controlEl: makeEl('div') };
+		group.items[1]!.render!(cSetting);
+		const wrap = cSetting.controlEl.children[0]!;
+		const list = wrap.children[0]!;
+		const addRow = wrap.children[1]!;
+		expect(list.children).toHaveLength(3);
+
+		// 第 1 行改名后显示 #工作，第 2 行 name === id 不显示 #生活
+		const row0 = list.children[0]!;
+		const row1 = list.children[1]!;
+		expect(row0.children[1]!.children.map((c) => c.className)).toEqual(['lp-cat-name-input', 'lp-cat-id']);
+		expect(row0.children[1]!.children[1]!.textContent).toBe('#工作');
+		expect(row1.children[1]!.children.map((c) => c.className)).toEqual(['lp-cat-name-input']);
+
+		// 点击色点弹出 8 色选槽浮层，选色即关闭并更新分类色
+		const dot0 = row0.children[0]!;
+		expect(dot0.className).toBe('lp-cat-dot-btn lp-pc-blue');
+		dot0.emit('click', { stopPropagation: vi.fn() });
+		expect(doc.body.children).toHaveLength(1);
+		const pop = doc.body.children[0]!;
+		expect(pop.className).toBe('lp-slot-pop');
+		const slots = pop.children[0]!.children;
+		expect(slots).toHaveLength(8);
+		expect(slots.map((s) => s.className)).toEqual([
+			'lp-slot-btn lp-pc-red', 'lp-slot-btn lp-pc-orange', 'lp-slot-btn lp-pc-yellow', 'lp-slot-btn lp-pc-green',
+			'lp-slot-btn lp-pc-cyan', 'lp-slot-btn lp-pc-blue is-active', 'lp-slot-btn lp-pc-purple', 'lp-slot-btn lp-pc-gray',
+		]);
+		slots[6]!.emit('click', { stopPropagation: vi.fn() }); // 紫
+		expect(doc.body.children).toHaveLength(0);
+		expect(saved.at(-1)?.[0]).toBe('categories');
+		expect((saved.at(-1)?.[1] as { id: string; color: string }[])[0]).toMatchObject({ id: '工作', name: '办公', color: 'purple' });
+
+		// 底部添加分类：回车即建并分配未占用色槽
+		const addInput = addRow.children[1]!;
+		addInput.value = '#学习';
+		addInput.emit('keydown', { key: 'Enter', isComposing: false, preventDefault: vi.fn() });
+		expect(addInput.value).toBe('');
+		expect((saved.at(-1)?.[1] as { id: string; name: string; color: string }[]).at(-1)).toEqual({ id: '学习', name: '学习', color: 'red' });
+
+		// 删除分类
+		row1.children[2]!.emit('click');
+		expect((saved.at(-1)?.[1] as { id: string }[]).map((c) => c.id)).toEqual(['工作', '个人']);
+	});
+	it('新安装默认值和历史默认值各自独立，不互相修改数组/blocks', () => {
+		const fresh = initialSettings('en', false); fresh.skipHeadings.push('x'); fresh.blocks.todo = false;
+		expect(initialSettings('zh', false).skipHeadings).toEqual([]);
+		expect(DEFAULT_SETTINGS.skipHeadings).toEqual(['## 今日会议概要']); expect(DEFAULT_SETTINGS.blocks.todo).toBe(true);
+	});
+});

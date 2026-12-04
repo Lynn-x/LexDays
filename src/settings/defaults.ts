@@ -1,0 +1,219 @@
+// 设置的类型和默认值（data.json 只放设置，数据存储调研交接第 4 条）。
+// 外观三项默认全开，和界面稿一致；中缝折痕默认关（11-26 用户：「为什么没有这个效果的」，附图 主题-7-英文界面）。
+import { cleanCategories, defaultCategories, type Category } from '../domain/category';
+import { folderDefaults, storageDefaults, type Lang } from '../i18n';
+import { TOUR_VERSION } from '../tour/steps';
+
+export type ColorPaletteId = 'theme' | 'watercolor' | 'chinese' | 'mist';
+
+export function cleanColorPalette(value: unknown): ColorPaletteId {
+	return value === 'watercolor' || value === 'chinese' || value === 'mist' ? value : 'theme';
+}
+
+export type ScriptFont = 'mrs' | 'herr' | 'corinthia' | 'greatvibes' | 'local';
+export type BlockKey = 'todo' | 'habit' | 'notes' | 'inbox';
+export type FolderLayout = 'nested' | 'flat';
+/** 项目页可关的模块：总览从上到下七个，详情三个。一张清单同时管类型、默认值和清洗，加开关只加一个词。 */
+export const PROJECT_WIDGET_KEYS = [
+	'overviewFigures', 'overviewTrend', 'overviewShare', 'overviewMilestones', 'overviewSchedules', 'cardNextTask', 'cardSparkline',
+	'heatmap', 'trend', 'milestoneTrack',
+] as const;
+export type ProjectWidgetKey = typeof PROJECT_WIDGET_KEYS[number];
+export type ProjectWidgets = Record<ProjectWidgetKey, boolean>;
+
+/** 没存过或存坏了的开关一律按开：旧 data.json 里没有的新键自动补上，不用迁移。 */
+export function cleanProjectWidgets(value: unknown): ProjectWidgets {
+	const saved = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+	return Object.fromEntries(PROJECT_WIDGET_KEYS.map((k) => [k, typeof saved[k] === 'boolean' ? saved[k] : true])) as ProjectWidgets;
+}
+
+export interface LexDaysSettings {
+	/** 设置的版本号，升级时迁移旧值用 */
+	version: number;
+	tourSeen: number;
+	language: 'auto' | 'zh' | 'en';
+	/** null：按语言默认（中文开、英文关） */
+	showLunar: boolean | null;
+	weekStart: 0 | 1;
+	blocks: Record<BlockKey, boolean>;
+	inboxExclude: string[];
+	inboxHidden: string[];
+	dailyMode: 'core' | 'independent';
+	folderLayout: FolderLayout;
+	/** 首装语言决定月目录名，之后不跟随界面语言变化。 */
+	monthFolderFormat: string;
+	dailyFolder: string;
+	dailyFormat: string;
+	dailyTemplate: string;
+	tasksHeading: string;
+	notesHeading: string;
+	summaryHeading: string;
+	/** 日记里跳过这些标题下的待办（LexVoice 写的会议概要，日记模板设计第三节） */
+	skipHeadings: string[];
+	weeklyFolder: string;
+	weeklyFormat: string;
+	focusHeading: string;
+	monthlyFolder: string;
+	monthlyFormat: string;
+	goalsHeading: string;
+	monthlySummaryHeading: string;
+	/** 期间：日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条（期间与日程.md） */
+	spanPrefix: string;
+	colorPalette: ColorPaletteId;
+	categories: Category[];
+	/** 拖选新建期间时，分类色点后面跟不跟分类名称（默认只有色点） */
+	showCategoryDotLabel: boolean;
+	/** 日程写在日记哪个标题下（期间与日程.md） */
+	scheduleHeading: string;
+	/** 周视图：八格（纸质手账两页八格）或时间轴（写了钟点的画成色块） */
+	weekStyle: 'grid' | 'timeline';
+	/** 打开手账时先看 */
+	defaultView: 'week' | 'month' | 'five';
+	habitFolder: string;
+	/** 新建的项目笔记放在哪个文件夹；旧项目笔记在哪都认，不用搬 */
+	projectFolder: string;
+	projectWidgets: ProjectWidgets;
+	/** 左右两页中缝画一道淡折痕（11-26 用户：「把折痕换成可选项，这种也挺好的」，默认关） */
+	fold: boolean;
+	/** 侧栏「今天」、手账整体放大缩小，百分比（11-26 用户：「设置页里有滑块可以调节……整体放大或者缩小」） */
+	sideZoom: number;
+	mainZoom: number;
+	weekendColor: boolean;
+	accentRed: boolean;
+	scriptWords: boolean;
+	scriptFont: ScriptFont;
+	localScriptFont: string;
+	cnFont: string;
+	/** 内容字体大小（%）：手写体字面普遍偏小，调大到和界面字看着一样大 */
+	inkScale: number;
+	/** 内容字体加粗：手写体只有一种细的字重，字周围描一圈同色的边加粗（11-27 用户：「字太小太细，没那么加粗」） */
+	inkBold: boolean;
+	numberFont: string;
+	/** 「已过期」从哪天算起：装插件那天（PRD 不做清单：不批量迁移旧待办） */
+	overdueSince: string;
+}
+
+export const SETTINGS_VERSION = 12;
+
+export const DEFAULT_SETTINGS: LexDaysSettings = {
+	version: SETTINGS_VERSION,
+	tourSeen: TOUR_VERSION,
+	language: 'auto',
+	showLunar: null,
+	weekStart: 1,
+	blocks: { todo: true, habit: true, notes: true, inbox: true },
+	inboxExclude: ['习惯'],
+	inboxHidden: [],
+	dailyMode: 'core',
+	folderLayout: 'flat',
+	monthFolderFormat: folderDefaults('zh').monthFolderFormat,
+	dailyFolder: '日记',
+	dailyFormat: 'YYYY-MM-DD',
+	dailyTemplate: '',
+	tasksHeading: '## 待办',
+	notesHeading: '## 快速笔记',
+	summaryHeading: '## 今日总结',
+	skipHeadings: ['## 今日会议概要'],
+	weeklyFolder: '',
+	weeklyFormat: 'GGGG-[W]WW',
+	focusHeading: '## 本周重点',
+	monthlyFolder: '',
+	monthlyFormat: 'YYYY-MM',
+	goalsHeading: '## 本月目标',
+	monthlySummaryHeading: '## 月度总结',
+	spanPrefix: '期间/',
+	colorPalette: 'theme',
+	categories: defaultCategories('zh'),
+	showCategoryDotLabel: false,
+	scheduleHeading: '## 日程',
+	defaultView: 'week',
+	weekStyle: 'grid',
+	habitFolder: '习惯',
+	projectFolder: '项目',
+	projectWidgets: cleanProjectWidgets(undefined),
+	fold: false,
+	sideZoom: 100,
+	mainZoom: 100,
+	weekendColor: true,
+	accentRed: true,
+	scriptWords: true,
+	scriptFont: 'mrs',
+	localScriptFont: '',
+	cnFont: '',
+	inkScale: 100,
+	inkBold: false,
+	numberFont: '',
+	overdueSince: '',
+};
+
+/** 只在 loadData() 为空时使用；升级仍用旧默认补缺，绝不翻译已有配置。 */
+export function initialSettings(lang: Lang, coreEnabled: boolean): LexDaysSettings {
+	const folders = folderDefaults(lang);
+	return {
+		...DEFAULT_SETTINGS, ...storageDefaults(lang),
+		folderLayout: 'nested', monthFolderFormat: folders.monthFolderFormat,
+		weeklyFolder: folders.reviewFolder, monthlyFolder: folders.reviewFolder,
+		tourSeen: 0,
+		blocks: { ...DEFAULT_SETTINGS.blocks }, skipHeadings: [],
+		projectWidgets: { ...DEFAULT_SETTINGS.projectWidgets },
+		categories: defaultCategories(lang),
+		dailyMode: coreEnabled ? 'core' : 'independent',
+		inboxExclude: defaultInboxExclude(storageDefaults(lang).habitFolder, ''), inboxHidden: [],
+	};
+}
+
+export function defaultInboxExclude(habitFolder: string, dailyTemplate: string): string[] {
+	const parent = dailyTemplate.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
+	return [...new Set([habitFolder, parent].map((f) => f.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean))];
+}
+
+export const SCRIPT_FONTS: [ScriptFont, string][] = [
+	['mrs', 'Mrs Saint Delafield'],
+	['herr', 'Herr Von Muellerhoff'],
+	['corinthia', 'Corinthia'],
+	['greatvibes', 'Great Vibes'],
+];
+
+/** 旧版本存下的设置升级到当前版本 */
+export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh'): Record<string, unknown> {
+	const out = { ...saved };
+	const v = typeof out.version === 'number' ? out.version : 1;
+	if (v < 2) {
+		// 第 1 版外观四项默认关，存进 data.json 的都是默认值、不是用户选的；去掉后用新的默认（全开）
+		for (const k of ['paper', 'weekendColor', 'accentRed', 'scriptWords']) delete out[k];
+	}
+	// 第 3 版：「纸页」只剩中缝折痕，改名 fold、默认关；旧的 paper 是我们给的默认值，不沿用
+	delete out.paper;
+	// 第 4 版：去掉「晚上收尾」（11-27 用户：「晚上收尾那个模块，我要骂了，软件工程四十年」）；心情成了普通的一块
+	delete out.eveningStart;
+	delete out.wrappedUp;
+	const blocks = out.blocks && typeof out.blocks === 'object' ? { ...out.blocks as Record<string, unknown> } : undefined;
+	if (blocks) out.blocks = blocks;
+	if (blocks && 'evening' in blocks) delete blocks.evening;
+	// 第 5 版：心情挪到输入框右上角（11-27 用户），侧栏不再有单独一块
+	if (blocks && 'mood' in blocks) delete blocks.mood;
+	// 第 7 版：收集箱开关与排除项，明确保存的空数组保留。
+	out.blocks = { ...blocks, inbox: typeof blocks?.inbox === 'boolean' ? blocks.inbox : true };
+	for (const key of ['inboxExclude', 'inboxHidden'] as const) {
+		out[key] = Array.isArray(out[key]) ? (out[key] as unknown[]).filter((v): v is string => typeof v === 'string')
+			: key === 'inboxExclude' ? defaultInboxExclude(typeof out.habitFolder === 'string' ? out.habitFolder : DEFAULT_SETTINGS.habitFolder,
+				typeof out.dailyTemplate === 'string' ? out.dailyTemplate : '') : [];
+	}
+	// 第 10 版：只留分类配置，清掉废弃的颜色表；显式清空的分类不恢复默认。
+	for (const parts of [['color', 'Names'], ['tag', 'Colors'], ['span', 'Colors'], ['schedule', 'Colors']]) delete out[parts.join('')];
+	out.categories = out.categories === undefined ? defaultCategories(out.language === 'zh' || out.language === 'en' ? out.language : lang) : cleanCategories(out.categories);
+	out.colorPalette = cleanColorPalette(out.colorPalette);
+	// 色点后跟分类名称：旧设置没有这一项或值不是 true，一律按关（只有色点）。
+	out.showCategoryDotLabel = out.showCategoryDotLabel === true;
+	// 第 9 版：旧安装补缺视为看过；显式的 0（首装尚未回应）须跨设备保留。
+	out.tourSeen = typeof out.tourSeen === 'number' && Number.isSafeInteger(out.tourSeen) && out.tourSeen >= 0 ? out.tourSeen : TOUR_VERSION;
+	// 第 11 版：老用户零迁移，空缺或非法值保持平铺；显式选择嵌套的同步值保留。
+	out.folderLayout = out.folderLayout === 'nested' ? 'nested' : 'flat';
+	if (typeof out.monthFolderFormat !== 'string' || !out.monthFolderFormat.trim()) {
+		out.monthFolderFormat = folderDefaults(out.language === 'zh' || out.language === 'en' ? out.language : lang).monthFolderFormat;
+	}
+	// 第 12 版：项目展示模块默认全开，显式关闭保留，非法值/缺项补齐，丢弃未知键。
+	out.projectWidgets = cleanProjectWidgets(out.projectWidgets);
+	out.version = SETTINGS_VERSION;
+	return out;
+}

@@ -1,0 +1,37 @@
+# Release notes / 版本说明
+
+## 1.0.0
+
+Initial release. Community-directory availability depends on listing approval.
+
+### English
+
+- Use LexDays on its own: daily notes, tasks, quick notes, events, multi-day spans, habits, moods, summaries and projects need no other community plugin.
+- Keep the Today sidebar open for due and overdue tasks, an undated inbox, habits and a quick-note timeline. Use the same composer for tasks, quick notes and daily summaries; choose a mood beside it.
+- Plan a week in an eight-cell spread or an hourly timeline. Draw multi-day highlighter spans, create timed events and drag events or tasks to reschedule them.
+- View the month with goals, spans, events and moods. Compare the same date across five years with bullet summaries and hand-drawn mood stickers.
+- See Projects in four sections: key figures, an eight-week stacked chart with project time shares, upcoming milestones and events, and the project list with next tasks. Switch between hours and completed tasks, highlight projects across charts, or hide individual modules. Detail pages include an activity heatmap, trends and a milestone track. Dates use a paper-style picker.
+- Organize new daily, weekly and monthly notes in month → week → day folders, or keep a flat layout. Existing notes remain in place; an ISO week belongs to the month containing its Thursday.
+- Choose Follow theme, Paper watercolor, Chinese classic or Morning mist. Categories connect top-level tags with colors; linked tasks and events can inherit their project's category.
+- Read and write Chinese or English note properties while preserving existing keys. Repeating tasks support daily, weekday, weekly and monthly options.
+- Keep everything local. Writes check the original text, ordinary checkboxes can be toggled back, and other edits offer Undo. The plugin makes no network requests and includes no telemetry.
+
+Requires Obsidian 1.13.0 or later. The interface supports English and Simplified Chinese. Desktop and mobile use the same planner layout.
+
+Install `main.js`, `manifest.json` and `styles.css` from the same release. Keep your existing `data.json` when updating. See the [README](README.md) and [privacy statement](PRIVACY.md).
+
+### 中文
+
+- 不用安装其他第三方插件，就能管理日记、待办、快速笔记、日程、期间、习惯、心情、总结和项目。
+- 侧栏「今天」汇集今天与已过期待办、无日期收集箱、习惯和快速笔记时间轴。底部输入框可写待办、快速笔记或今日总结，旁边直接选心情。
+- 周视图可切换八格和钟点时间轴。横拖日期画荧光笔期间，按钟点建日程，拖动待办或日程改期。
+- 月视图汇集本月目标、期间、日程和心情。五年同日并排回看分点总结和手绘简笔画心情贴纸。
+- 项目总览分四段：关键数字、近 8 周跨项目堆叠柱图与投入占比、近期里程碑与日程、附下一条待办的项目列表。可切换投入时长与完成待办数，联动高亮项目，按需隐藏各模块。详情页提供热力图、投入趋势和里程碑刻度线，日期用纸感日历选择器。
+- 新日记支持月→周→日嵌套，也可保持平铺。已有笔记不搬动；完整 ISO 周归入周四所在月份。
+- 提供跟随主题、纸本水彩、中国传统色和晨雾柔彩四套配色。分类用一级标签关联颜色，待办和日程可继承所链接项目的分类。
+- 中英文笔记属性均可读写，保留已有键名。重复待办支持每天、工作日、每周、每月。
+- 全部数据本地保存。写回先核对原文，普通勾选可再次点击还原，其他改动提供撤销。插件零网络请求、零遥测。
+
+需要 Obsidian 1.13.0 或更新版本，界面支持简体中文和英文。桌面和移动端使用同一套手账布局。
+
+安装时从同一版本下载 `main.js`、`manifest.json`、`styles.css`。更新时保留已有 `data.json`。详见[中文说明](README.zh-CN.md)与[隐私声明](PRIVACY.md)。

@@ -1,0 +1,533 @@
+<script lang="ts">
+	import { spanDisplayName, withSpanName } from '../../domain/category';
+	// 周视图的一天（native_views.day）：日期、星期、农历；期间、日程、待办、快速笔记；
+	// 纸上点哪写哪：单击待办/日程/速记原地改，空白右键/长按出菜单（添加待办/新建日程/新建期间/打开日记）。
+	import { tick as nextTick } from 'svelte';
+	import type LexDaysPlugin from '../../main';
+	import type { PlannerView } from '../PlannerView';
+	import { PLANNER_VIEW } from '../PlannerView';
+	import type { Task } from '../../data/index';
+	import { isListSummary, type FileMemo } from '../../domain/note';
+	import SummaryLines from '../SummaryLines.svelte';
+	import { defaultTimes, type Schedule } from '../../domain/schedule';
+	import type { WeekDay } from '../../stores/week';
+	import { weekSource } from '../../stores/labels';
+	import { dayDeadlines } from '../../stores/projects';
+	import { todayYmd } from '../../domain/dates';
+	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
+	import { isCancelled, isDone, newTaskLine, setText } from '../../domain/task';
+	import { t, words } from '../../i18n';
+	import { MOODS } from '../../domain/mood';
+	import {
+		dayMenu, editableTaskText, icon, longpress, memoMenu, schedTone, scheduleMenu, scheduleParts,
+		spanMenu, taskMenu, taskParts, taskTone, toneOf, type MenuTrigger, openProjectOf } from '../shared';
+	import ProjectDot from '../ProjectDot.svelte';
+	import TagPills from '../TagPills.svelte';
+	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
+	import { finishRange, inPending, inRange, pending, range, startPending } from '../range.svelte';
+	import PendingInput from './PendingInput.svelte';
+	import InlineText from '../InlineText.svelte';
+
+	let dropOver = $state(false);
+
+	let { plugin, view, day }: { plugin: LexDaysPlugin; view: PlannerView; day: WeekDay } = $props();
+
+	const key = (x: Task) => `${x.path}:${x.line}`;
+	const skey = (s: Schedule) => `${s.date}:${s.line}`;
+
+	let editKey = $state<string | null>(null);
+	let editValue = $state('');
+	let editNewProjects = new Set<string>();
+	/** 正在输入的新待办：anchor＝接在哪条后面（null＝接在那天日记「## 待办」最后） */
+	let draft = $state<{ anchor: Task | null; value: string } | null>(null);
+	let draftNewProjects = new Set<string>();
+	const deadlines = $derived(plugin.index.sandboxed ? [] : dayDeadlines(plugin, day.date, todayYmd()));
+	let busy = false;
+	let busyRows = $state<Record<string, boolean>>({});
+
+	// 日程原地新建 / 编辑
+	let schedDraft = $state<{ start: string; end: string; title: string } | null>(null);
+	let schedEdit = $state<{ key: string; s: Schedule; path: string; start: string; end: string; title: string } | null>(null);
+	let schedNewProjects = new Set<string>();
+	let schedBusy = false;
+
+	// 期间原地改名
+	let spanRename = $state<{ name: string; dates: string[]; value: string } | null>(null);
+
+	// 快速笔记原地编辑
+	let editMemoLine = $state<number | null>(null);
+	let editMemoValue = $state('');
+	let memoBusy = false;
+
+	// 今日总结原地编辑
+	let editSummary = $state(false);
+	let editSummaryValue = $state('');
+	let summaryBusy = false;
+
+	function focusEl(node: HTMLInputElement) {
+		window.setTimeout(() => {
+			node.focus();
+			node.setSelectionRange(node.value.length, node.value.length);
+		}, 0);
+	}
+
+	function focusArea(node: HTMLTextAreaElement) {
+		window.setTimeout(() => {
+			node.focus();
+			node.setSelectionRange(node.value.length, node.value.length);
+		}, 0);
+	}
+
+	function clearInline() {
+		editKey = null;
+		editNewProjects = new Set();
+		draft = null;
+		draftNewProjects = new Set();
+		schedDraft = null;
+		schedEdit = null;
+		schedNewProjects = new Set();
+		spanRename = null;
+		editMemoLine = null;
+		editSummary = false;
+	}
+
+	async function toggleTask(task: Task) {
+		const k = key(task);
+		if (busyRows[k]) return;
+		busyRows = { ...busyRows, [k]: true };
+		try { await plugin.actions.toggle(task); }
+		finally {
+			const next = { ...busyRows };
+			delete next[k];
+			busyRows = next;
+		}
+	}
+
+	function startEdit(task: Task) {
+		if (isDone(task.status) || isCancelled(task.status)) return;
+		clearInline();
+		editKey = key(task);
+		editValue = editableTaskText(task);
+	}
+
+	async function commitEdit(task: Task, thenNew: boolean) {
+		if (busy || editKey !== key(task)) return;
+		const v = editValue;
+		const orig = editableTaskText(task);
+		const newProjects = extractPendingNewProjects(v, editNewProjects);
+		busy = true;
+		editKey = null;
+		editNewProjects = new Set();
+		let raw = task.raw;
+		if (v.trim() && v.trim() !== orig.trim()) {
+			const ok = await plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects } : undefined);
+			if (ok) raw = setText(task.raw, v) ?? task.raw;
+		}
+		if (thenNew) draft = { anchor: { ...task, raw, description: v }, value: '' };
+		await nextTick();
+		busy = false;
+	}
+
+	/** 新待办怎么落：接在日记里没写 📅 的那条下面；否则写进那天日记「## 待办」最后 */
+	async function commitDraft(thenNew: boolean) {
+		if (!draft || busy) return;
+		const { anchor, value } = draft;
+		const newProjects = extractPendingNewProjects(value, draftNewProjects);
+		draftNewProjects = new Set();
+		if (!value.trim()) { draft = null; return; }
+		busy = true;
+		let next: Task | null = null;
+		let ok: boolean;
+		const opts = newProjects.length ? { newProjects } : undefined;
+		if (anchor && anchor.isDaily && !anchor.due && anchor.date === day.date) {
+			ok = await plugin.actions.addTaskAfter(anchor, value, opts);
+			const raw = newTaskLine(value, anchor.indent, anchor.bullet);
+			next = { ...anchor, raw, line: anchor.line + 1, description: value };
+		} else {
+			ok = await plugin.actions.addTask(day.date, value, opts);
+		}
+		draft = ok && thenNew ? { anchor: next, value: '' } : null;
+		await nextTick();
+		busy = false;
+	}
+
+	function editKeydown(e: KeyboardEvent, task: Task) {
+		if (e.isComposing) return;
+		if (e.key === 'Enter') { e.preventDefault(); void commitEdit(task, true); }
+		if (e.key === 'Escape') { e.preventDefault(); editKey = null; }
+	}
+
+	function draftKeydown(e: KeyboardEvent) {
+		if (e.isComposing) return;
+		if (e.key === 'Enter') { e.preventDefault(); void commitDraft(true); }
+		if (e.key === 'Escape') { e.preventDefault(); draft = null; }
+	}
+
+	// 日程原地新建 / 编辑
+	function startNewSchedule() {
+		clearInline();
+		const { start, end } = defaultTimes();
+		schedDraft = { start, end, title: '' };
+	}
+
+	function startEditSchedule(s: Schedule) {
+		const path = plugin.index.dailyPath(s.date);
+		if (!path) return;
+		clearInline();
+		schedEdit = { key: skey(s), s, path, start: s.start, end: s.end ?? '', title: s.title };
+	}
+
+	async function commitSchedDraft() {
+		if (schedBusy || !schedDraft) return;
+		const cur = schedDraft;
+		const newProjects = extractPendingNewProjects(cur.title, schedNewProjects);
+		schedDraft = null;
+		schedNewProjects = new Set();
+		if (!cur.title.trim()) return;
+		schedBusy = true;
+		try {
+			await plugin.actions.addSchedule(day.date, {
+				start: cur.start || '09:00',
+				end: cur.end || undefined,
+				title: cur.title.trim(),
+			}, newProjects.length ? { newProjects } : undefined);
+		} finally { schedBusy = false; }
+	}
+
+	async function commitSchedEdit() {
+		if (schedBusy || !schedEdit) return;
+		const cur = schedEdit;
+		const newProjects = extractPendingNewProjects(cur.title, schedNewProjects);
+		schedEdit = null;
+		schedNewProjects = new Set();
+		const title = cur.title.trim();
+		if (!title) return;
+		if (title === cur.s.title && cur.start === cur.s.start && cur.end === (cur.s.end ?? '')) return;
+		schedBusy = true;
+		try {
+			await plugin.actions.editSchedule(cur.s, cur.path, {
+				start: cur.start || cur.s.start,
+				end: cur.end,
+				title,
+			}, newProjects.length ? { newProjects } : undefined);
+		} finally { schedBusy = false; }
+	}
+
+	function schedFocusout(e: FocusEvent, isDraft: boolean) {
+		const next = e.relatedTarget as Node | null;
+		if (next && (e.currentTarget as HTMLElement).contains(next)) return;
+		if (!document.hasFocus()) return;
+		if (isDraft) void commitSchedDraft();
+		else void commitSchedEdit();
+	}
+
+	function schedKeydown(e: KeyboardEvent, isDraft: boolean) {
+		if (e.isComposing) return;
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			if (isDraft) void commitSchedDraft();
+			else void commitSchedEdit();
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			if (isDraft) schedDraft = null;
+			else schedEdit = null;
+		}
+	}
+
+	// 期间改名
+	async function commitSpanRename() {
+		const r = spanRename;
+		spanRename = null;
+		if (!r) return;
+		const next = r.value.trim();
+		if (next && next !== spanDisplayName(r.name)) await plugin.actions.renameSpan(r.name, withSpanName(r.name, next), r.dates);
+	}
+
+	// 快速笔记原地编辑
+	function startMemoEdit(m: FileMemo) {
+		clearInline();
+		editMemoLine = m.line;
+		editMemoValue = m.text;
+	}
+
+	async function commitMemoEdit(m: FileMemo) {
+		if (memoBusy || editMemoLine !== m.line) return;
+		const val = editMemoValue;
+		editMemoLine = null;
+		if (val.trim() === m.text.trim()) return;
+		memoBusy = true;
+		try { await plugin.actions.editMemo(day.date, m, val); } finally { memoBusy = false; }
+	}
+
+	function memoKeydown(e: KeyboardEvent, m: FileMemo) {
+		if (e.isComposing) return;
+		if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commitMemoEdit(m); }
+		if (e.key === 'Escape') { e.preventDefault(); editMemoLine = null; }
+	}
+
+	// 今日总结原地编辑
+	function startSummaryEdit() {
+		clearInline();
+		editSummary = true;
+		editSummaryValue = day.summary;
+	}
+
+	async function commitSummaryEdit() {
+		if (summaryBusy || !editSummary) return;
+		const val = editSummaryValue;
+		editSummary = false;
+		if (val.trim() === day.summary.trim()) return;
+		summaryBusy = true;
+		try { await plugin.actions.setSummary(day.date, val); } finally { summaryBusy = false; }
+	}
+
+	function summaryKeydown(e: KeyboardEvent) {
+		if (e.isComposing) return;
+		if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commitSummaryEdit(); }
+		if (e.key === 'Escape') { e.preventDefault(); editSummary = false; }
+	}
+
+	/** 鼠标停在日期上：Obsidian 自己的页面预览，内容就是那天的日记 */
+	function hoverDate(e: MouseEvent) {
+		if (!day.dailyPath) return;
+		plugin.app.workspace.trigger('hover-link', {
+			event: e, source: PLANNER_VIEW, hoverParent: view, targetEl: e.currentTarget, linktext: day.dailyPath, sourcePath: '',
+		});
+	}
+
+	const BLANK_IGNORE = '.lp-row, .lp-pj-deadline, .lp-add, .lp-dnum, .lp-sched, .lp-sched-edit, .lp-wspan, .lp-tl-item, .lp-wsum, .lp-pending, input, textarea';
+
+	function openBlankMenu(at: MenuTrigger, target: EventTarget | null) {
+		if ((target as HTMLElement | null)?.closest(BLANK_IGNORE)) return;
+		dayMenu(plugin, day.date, at, {
+			onAddTask: () => { clearInline(); draft = { anchor: null, value: '' }; },
+			onAddSchedule: startNewSchedule,
+			onAddSpan: () => { clearInline(); startPending([day.date], plugin); },
+		});
+	}
+
+	// 桌面按住格子空白处拖到别的天，松手原地写期间
+	function rangeDown(e: PointerEvent) {
+		if (e.pointerType === 'touch' || e.button !== 0 || (e.target as HTMLElement).closest(BLANK_IGNORE)) return;
+		range.start = day.date;
+		range.end = day.date;
+	}
+	function rangeEnter() {
+		if (range.start) range.end = day.date;
+	}
+	function rangeUp() {
+		const dates = finishRange(day.date);
+		if (dates) { clearInline(); startPending(dates, plugin); }
+	}
+
+	const draftAfter = $derived(draft?.anchor ? day.tasks.findIndex((x) => x.path === draft!.anchor!.path && x.raw === draft!.anchor!.raw) : -1);
+	const hasExtra = $derived(
+		day.daySchedules.length > 0 || day.schedGrid.length > 0 || day.spanGrid.length > 0
+		|| inPending(day.date) || schedDraft !== null,
+	);
+</script>
+
+{#snippet draftRow()}
+	<div class="lp-row is-editing">
+		<input type="checkbox" class="task-list-item-checkbox" disabled />
+		<input class="lp-edit lp-ink" type="text" bind:value={draft!.value} use:focusEl
+			use:projectSuggest={{ plugin, sourcePath: day.dailyPath, onApply: (next, created) => { if (draft) draft.value = next; if (created) draftNewProjects.add(created); } }}
+			onkeydown={draftKeydown} onblur={() => void commitDraft(false)} />
+	</div>
+{/snippet}
+
+<div class="lp-cell" data-lp-tour="day-cell" data-date={day.date} class:is-today={day.today} class:is-editing={editKey !== null || draft !== null} class:is-drop={dropOver} class:is-range={inRange(day.date)} role="group"
+	onpointerdown={rangeDown} onpointerenter={rangeEnter} onpointerup={rangeUp}
+	oncontextmenu={(e) => openBlankMenu(e, e.target)}
+	use:longpress={(pos, e) => openBlankMenu(pos, e.target)}
+	ondragover={(e) => { if (isDragging()) { e.preventDefault(); dropOver = true; } }}
+	ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropOver = false; }}
+	ondrop={(e) => { e.preventDefault(); dropOver = false; dropOn(plugin, day.date); }}>
+	<div class="lp-dh">
+		<span class="lp-dnum {day.cls}" class:is-today={day.today} role="link" tabindex="-1"
+			onmouseover={hoverDate} onfocus={() => {}}
+			onclick={(e) => void plugin.actions.openDaily(day.date, e.ctrlKey || e.metaKey)} onkeydown={() => {}}>{day.n}</span>
+		<div>
+			<div class="lp-wd">{words.weekday(day.wd)}</div>
+			{#if day.lunar}<div class="lp-lunar">{day.lunar}</div>{/if}
+		</div>
+		{#if day.today}<span class="lp-todaytag">{t('今天')}</span>{/if}
+	</div>
+	{#if hasExtra}
+		<div class="lp-wextra">
+			<!-- 期间放最上面、按道对齐，同一排连着的几天才连得成一笔；没有的道留空占位 -->
+			{#each day.spanGrid as c, lane (lane)}
+				{#if c}
+					<div class="lp-wspan {toneOf(plugin, c.name)}" class:is-start={c.start} class:is-end={c.tail} class:is-cont={!c.cols} class:is-one={c.cols === 1 && c.start && c.tail} class:is-wide={c.cols > 1} class:has-fold={c.foldCol > 0} class:lbl-r={c.foldCol > 0 && c.foldCol * 2 < c.cols} style:--lp-cols={c.cols || null} style:--lp-folds={c.folds || null} style:--lp-fk={c.foldCol || null} title={spanDisplayName(c.name)}
+						role="listitem"
+						oncontextmenu={(e) => spanMenu(plugin, c.name, day.date, e, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}
+						use:longpress={(pos) => spanMenu(plugin, c.name, day.date, pos, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}>
+						{#if spanRename && spanRename.name === c.name && c.cols}
+							<input class="lp-pending lp-ink" type="text" bind:value={spanRename.value} use:focusEl
+								onpointerdown={(e) => e.stopPropagation()}
+								onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitSpanRename(); } if (e.key === 'Escape') { e.preventDefault(); spanRename = null; } }}
+								onblur={() => void commitSpanRename()} />
+						{:else if c.cols}
+							<span class="lp-ink">{spanDisplayName(c.name)}</span>
+						{/if}
+					</div>
+				{:else}
+					<div class="lp-wspan is-blank"></div>
+				{/if}
+			{/each}
+			<!-- 跨天的日程：和期间一样按道对齐，同一排连着的几天连成一条 -->
+			{#each day.schedGrid as c, lane (lane)}
+				{@const sc = c ? day.schedMap.get(c.name) : undefined}
+				{#if c && c.cols && sc}
+					{#if schedEdit?.key === skey(sc)}
+						<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
+							<input type="time" bind:value={schedEdit.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
+							<span class="lp-time-sep">–</span>
+							<input type="time" bind:value={schedEdit.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, false)} />
+							<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
+								use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
+								onkeydown={(e) => schedKeydown(e, false)} />
+						</div>
+					{:else}
+						{@const lbl = scheduleParts(sc.title, plugin.projects, plugin.settings.categories)}
+						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={sc.raw}
+							role="button" tabindex="0" draggable="true"
+							onclick={() => startEditSchedule(sc)}
+							onkeydown={(e) => e.key === 'Enter' && startEditSchedule(sc)}
+							ondragstart={(e) => startDragSchedule(e, plugin, sc)} ondragend={endDrag}
+							oncontextmenu={(e) => scheduleMenu(plugin, sc, e, { onEdit: () => startEditSchedule(sc) })}
+							use:longpress={(pos) => scheduleMenu(plugin, sc, pos, { onEdit: () => startEditSchedule(sc) })}>
+							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} />{/if}
+						</div>
+					{/if}
+				{:else}
+					<div class="lp-sched lp-sched-blank"></div>
+				{/if}
+			{/each}
+			{#each day.daySchedules as s (s.date + s.line)}
+				{#if schedEdit?.key === skey(s)}
+					<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
+						<input type="time" bind:value={schedEdit.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
+						<span class="lp-time-sep">–</span>
+						<input type="time" bind:value={schedEdit.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, false)} />
+						<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
+							use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
+							onkeydown={(e) => schedKeydown(e, false)} />
+					</div>
+				{:else}
+					{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
+					<div class="lp-sched {schedTone(plugin, s.title)}" title={s.raw} role="button" tabindex="0" draggable="true"
+						onclick={() => startEditSchedule(s)}
+						onkeydown={(e) => e.key === 'Enter' && startEditSchedule(s)}
+						ondragstart={(e) => startDragSchedule(e, plugin, s)} ondragend={endDrag}
+						oncontextmenu={(e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSchedule(s) })}
+						use:longpress={(pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSchedule(s) })}>
+						<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} />{/if}
+					</div>
+				{/if}
+			{/each}
+			{#if schedDraft}
+				<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
+					<input type="time" bind:value={schedDraft.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
+					<span class="lp-time-sep">–</span>
+					<input type="time" bind:value={schedDraft.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, true)} />
+					<input type="text" bind:value={schedDraft.title} placeholder={t('名称')} use:focusEl
+						use:projectSuggest={{ plugin, sourcePath: day.dailyPath, onApply: (next, created) => { if (schedDraft) schedDraft.title = next; if (created) schedNewProjects.add(created); } }}
+						onkeydown={(e) => schedKeydown(e, true)} />
+				</div>
+			{/if}
+			{#if inPending(day.date)}
+				{@const ds = pending.dates!}
+				<div class="lp-wspan is-new lp-pc-{pending.color}" class:is-start={day.date === ds[0]} class:is-end={day.date === ds[ds.length - 1]} class:is-one={ds.length === 1}>
+					{#if day.date === ds[0]}<PendingInput {plugin} />{:else}<span class="lp-ink">{pending.value || '\u00a0'}</span>{/if}{#if day.date === ds[ds.length - 1]}<i></i>{/if}
+				</div>
+			{/if}
+		</div>
+	{/if}
+	<div class="lp-rows">
+		{#each deadlines as dl (dl.project.path)}
+			<div class="lp-pj-deadline lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex="0"
+				onclick={(e) => { e.stopPropagation(); void plugin.openProject(dl.project.path); }}
+				onkeydown={(e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
+				<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>
+				<span class="lp-pj-deadline-tx">{t('{p} 截止', { p: dl.project.shortName })}</span>
+			</div>
+		{/each}
+		{#each day.tasks as task, i (key(task))}
+			{@const done = isDone(task.status)}
+			{@const cancel = isCancelled(task.status)}
+			{@const owner = plugin.projects.ofTask(task)}
+			{@const shown = taskParts(task, plugin.settings.categories)}
+			<div class="lp-row {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={editKey === key(task)}
+				role="listitem" draggable={editKey !== key(task)}
+				ondragstart={(e) => startDrag(e, task)} ondragend={endDrag}
+				oncontextmenu={(e) => taskMenu(plugin, task, e, { onEdit: () => startEdit(task) })}
+				use:longpress={(pos) => taskMenu(plugin, task, pos, { onEdit: () => startEdit(task) })}>
+				<input type="checkbox" class="task-list-item-checkbox" checked={done || cancel} data-task={cancel ? '-' : undefined}
+					disabled={!!busyRows[key(task)]}
+					aria-label={done || cancel ? t('标为没做完') : t('做完')}
+					onclick={(e) => { e.preventDefault(); void toggleTask(task); }} />
+				{#if editKey === key(task)}
+					<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:focusEl
+						use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editValue = next; if (created) editNewProjects.add(created); } }}
+						onkeydown={(e) => editKeydown(e, task)} onblur={() => void commitEdit(task, false)} />
+				{:else}
+					{#if task.milestone}
+						<span class="lp-pj-flag is-clickable" role="button" tabindex="-1" aria-label={t('里程碑')} use:icon={'flag'}
+							onclick={(e) => openProjectOf(plugin, task, e)} onkeydown={(e) => e.key === 'Enter' && openProjectOf(plugin, task, e)}></span>
+					{/if}
+					<span class="lp-t" role="textbox" tabindex="0" aria-readonly="false"
+						onclick={() => startEdit(task)} onkeydown={(e) => e.key === 'Enter' && startEdit(task)}
+					>{#if task.time}<span class="lp-time lp-ink">{task.time}</span>{/if}<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+					{#if owner}<ProjectDot {plugin} source={task} />{:else}<span class="lp-src">{weekSource(task)}</span>{/if}
+				{/if}
+			</div>
+			{#if draft && draftAfter === i}{@render draftRow()}{/if}
+		{/each}
+		{#if draft && draftAfter < 0}{@render draftRow()}{/if}
+		{#if !draft}
+			<div class="lp-add" role="button" tabindex="0"
+				onclick={() => { clearInline(); draft = { anchor: null, value: '' }; }}
+				onkeydown={(e) => { if (e.key === 'Enter') { clearInline(); draft = { anchor: null, value: '' }; } }}>
+				<span use:icon={'plus'}></span>{t('添加待办')}
+			</div>
+		{/if}
+	</div>
+	{#if day.memos.length}
+		<div class="lp-wmemo" class:is-overflow={day.memos.length > 3}>
+			<div class="lp-tl">
+				{#each day.memos as m (m.line)}
+					<div class="lp-tl-item" role="listitem"
+						oncontextmenu={(e) => memoMenu(plugin, day.date, m, e, { onEdit: () => startMemoEdit(m) })}
+						use:longpress={(pos) => memoMenu(plugin, day.date, m, pos, { onEdit: () => startMemoEdit(m) })}>
+						<b class="lp-ink">{m.time}</b><i></i>
+						{#if editMemoLine === m.line}
+							<textarea class="lp-memo-edit lp-ink-box" rows="2" bind:value={editMemoValue} use:focusArea
+								onpointerdown={(e) => e.stopPropagation()}
+								onkeydown={(e) => memoKeydown(e, m)} onblur={() => void commitMemoEdit(m)}></textarea>
+						{:else}
+							<span class="lp-ink lp-memo-body" role="textbox" tabindex="0" aria-readonly="false"
+								onclick={() => startMemoEdit(m)} onkeydown={(e) => e.key === 'Enter' && startMemoEdit(m)}>
+								{#if m.mood}<span class="lp-memo-mood" aria-label={t(MOODS[m.mood - 1]!.label)} use:icon={MOODS[m.mood - 1]!.icon}></span>{/if}<InlineText {plugin} text={m.text} sourcePath={day.dailyPath ?? ''} source={PLANNER_VIEW} hoverParent={view} />
+							</span>
+						{/if}
+					</div>
+				{/each}
+			</div>
+		</div>
+	{/if}
+	{#if day.summary || editSummary}
+		<div class="lp-wsum" class:is-editing={editSummary} title={editSummary ? undefined : day.summary}>
+			<span class="lp-lead lp-wsum-ic" aria-hidden="true" use:icon={'quote'}></span>
+			{#if editSummary}
+				<textarea class="lp-wsum-edit lp-ink-box" rows={Math.min(4, Math.max(1, editSummaryValue.split('\n').length))} bind:value={editSummaryValue} use:focusArea
+					onpointerdown={(e) => e.stopPropagation()}
+					onkeydown={summaryKeydown} onblur={() => void commitSummaryEdit()}></textarea>
+			{:else}
+				<span class="lp-wsum-tx lp-ink" class:is-list={isListSummary(day.summary)} role="textbox" tabindex="0" aria-readonly="false"
+					onclick={startSummaryEdit} onkeydown={(e) => e.key === 'Enter' && startSummaryEdit()}>{#if isListSummary(day.summary)}<SummaryLines text={day.summary} />{:else}{day.summary}{/if}</span>
+			{/if}
+		</div>
+	{/if}
+</div>

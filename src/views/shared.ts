@@ -1,0 +1,540 @@
+// 视图共用：图标、触屏长按、打开笔记、各类右键菜单、改期/改时间弹窗、分类菜单。
+import { type App, Menu, Modal, Setting, TFile, setIcon } from 'obsidian';
+import type { Schedule } from '../domain/schedule';
+import type { FileMemo } from '../domain/note';
+import { addDays, todayYmd, weekday } from '../domain/dates';
+import { REPEATS } from '../domain/repeat';
+import { t } from '../i18n';
+import type { Task } from '../data/index';
+import type { Projects } from '../data/projects';
+import { plainLinks } from '../data/projects';
+import { listHabits } from '../data/habits';
+import type { Habit } from '../domain/habit';
+import { categoryOf, displayTags, extractTags, parseSpanName, type Category, type DisplayTags } from '../domain/category';
+import type { CategoryTarget } from '../data/actions';
+import type LexDaysPlugin from '../main';
+import { HabitModal } from './today/HabitModal';
+import { ProjectPicker, type ProjectChoice, projectChoices } from './project/ProjectPicker';
+
+export { projectChoices, type ProjectChoice };
+
+export interface MenuPos { x: number; y: number }
+export type MenuTrigger = MouseEvent | MenuPos;
+
+function isMouseEvt(at: MenuTrigger): at is MouseEvent {
+	return typeof (at as MouseEvent).preventDefault === 'function' || !('x' in at && 'y' in at);
+}
+
+function showMenu(menu: Menu, at: MenuTrigger): void {
+	if (isMouseEvt(at)) menu.showAtMouseEvent(at);
+	else menu.showAtPosition(at);
+}
+
+function posOf(at: MenuTrigger): MenuPos {
+	return isMouseEvt(at) ? { x: at.clientX ?? 0, y: at.clientY ?? 0 } : at;
+}
+
+/** Svelte 动作：<span use:icon={'check'}> */
+export function icon(node: HTMLElement, name: string) {
+	setIcon(node, name);
+	return {
+		update(n: string) {
+			node.empty();
+			setIcon(node, n);
+		},
+	};
+}
+
+/** 触屏长按共用动作：仅 pointerType === 'touch'，500ms 触发，移动 >8px 取消，触发后吞掉松手点击。 */
+export type LongpressHandler = ((pos: MenuPos, e: PointerEvent) => void) | null | undefined;
+const claimedPointers = new Set<number>();
+
+export function longpress(node: HTMLElement, handler: LongpressHandler) {
+	let fn = handler;
+	let timer: number | null = null;
+	let pid: number | null = null;
+	let sx = 0;
+	let sy = 0;
+	let swallow = false;
+	let swallowTimer: number | null = null;
+
+	const clear = () => {
+		if (timer !== null) { window.clearTimeout(timer); timer = null; }
+		if (pid !== null) { claimedPointers.delete(pid); pid = null; }
+	};
+
+	const armSwallow = () => {
+		swallow = true;
+		if (swallowTimer !== null) window.clearTimeout(swallowTimer);
+		swallowTimer = window.setTimeout(() => { swallow = false; swallowTimer = null; }, 800);
+	};
+
+	const onDown = (e: PointerEvent) => {
+		if (!fn || e.pointerType !== 'touch' || claimedPointers.has(e.pointerId)) return;
+		claimedPointers.add(e.pointerId);
+		pid = e.pointerId;
+		sx = e.clientX;
+		sy = e.clientY;
+		timer = window.setTimeout(() => {
+			timer = null;
+			armSwallow();
+			fn?.({ x: sx, y: sy }, e);
+		}, 500);
+	};
+
+	const onMove = (e: PointerEvent) => {
+		if (pid === null || e.pointerId !== pid) return;
+		if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) clear();
+	};
+
+	const onEnd = (e: PointerEvent) => {
+		if (pid !== null && e.pointerId === pid) clear();
+	};
+
+	const onClick = (e: MouseEvent) => {
+		if (!swallow) return;
+		swallow = false;
+		if (swallowTimer !== null) { window.clearTimeout(swallowTimer); swallowTimer = null; }
+		e.preventDefault();
+		e.stopPropagation();
+	};
+
+	const onContext = (e: MouseEvent) => {
+		if (!swallow) return;
+		e.preventDefault();
+		e.stopPropagation();
+	};
+
+	node.addEventListener('pointerdown', onDown);
+	node.addEventListener('pointermove', onMove);
+	node.addEventListener('pointerup', onEnd);
+	node.addEventListener('pointercancel', onEnd);
+	node.addEventListener('click', onClick, true);
+	node.addEventListener('contextmenu', onContext, true);
+
+	return {
+		update(next: LongpressHandler) {
+			fn = next;
+			if (!fn) clear();
+		},
+		destroy() {
+			clear();
+			if (swallowTimer !== null) window.clearTimeout(swallowTimer);
+			node.removeEventListener('pointerdown', onDown);
+			node.removeEventListener('pointermove', onMove);
+			node.removeEventListener('pointerup', onEnd);
+			node.removeEventListener('pointercancel', onEnd);
+			node.removeEventListener('click', onClick, true);
+			node.removeEventListener('contextmenu', onContext, true);
+		},
+	};
+}
+
+/** 原地编辑待办时的初始文字：去掉行首钟点与末尾项目链接，交由 setText 原样保留它们。 */
+export function editableTaskText(task: Pick<Task, 'description' | 'display'>): string {
+	const stripped = task.description
+		.replace(/^\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\s+/, '')
+		.replace(/(\s*\[\[[^\]]+\]\])+\s*$/, '')
+		.trim();
+	return stripped || task.display || task.description;
+}
+
+export async function openLine(app: App, path: string, line: number, newLeaf = false): Promise<void> {
+	const f = app.vault.getAbstractFileByPath(path);
+	if (!(f instanceof TFile)) return;
+	await app.workspace.getLeaf(newLeaf).openFile(f, { eState: { line } });
+}
+
+export async function openTask(app: App, task: Task, newLeaf = false): Promise<void> {
+	await openLine(app, task.path, task.line, newLeaf);
+}
+
+export async function openPath(app: App, path: string, newLeaf = false): Promise<void> {
+	const f = app.vault.getAbstractFileByPath(path);
+	if (f instanceof TFile) await app.workspace.getLeaf(newLeaf).openFile(f);
+}
+
+/** 改期菜单：今天、明天、下周一、选日期…（Todoist、Things 的改期菜单同样几项） */
+export function rescheduleMenu(plugin: LexDaysPlugin, task: Task, at: MenuTrigger): void {
+	const today = todayYmd();
+	const nextMon = addDays(today, ((8 - weekday(today)) % 7) || 7);
+	const menu = new Menu();
+	const go = (d: string) => void plugin.actions.reschedule(task, d);
+	if (task.date !== today) menu.addItem((i) => i.setTitle(t('今天')).setIcon('calendar-check').onClick(() => go(today)));
+	menu.addItem((i) => i.setTitle(t('明天')).setIcon('sunrise').onClick(() => go(addDays(today, 1))));
+	menu.addItem((i) => i.setTitle(t('下周一')).setIcon('calendar-range').onClick(() => go(nextMon)));
+	menu.addItem((i) => i.setTitle(t('选日期…')).setIcon('calendar').onClick(() => {
+		openTaskDateModal(plugin, task, 'date');
+	}));
+	showMenu(menu, at);
+}
+
+function openTaskDateModal(plugin: LexDaysPlugin, task: Task, focus: 'date' | 'time'): void {
+	const initDate = task.date ?? todayYmd();
+	const initStart = task.time ?? '';
+	const initEnd = task.end ?? '';
+	new DateModal(
+		plugin.app,
+		initDate,
+		(date, start, end) => {
+			void (async () => {
+				const nextStart = start || null;
+				const nextEnd = nextStart ? (end || null) : null;
+				const timeChanged = (nextStart ?? '') !== initStart || (nextEnd ?? '') !== initEnd;
+				const dateChanged = date !== task.date && (focus === 'date' || date !== initDate);
+				if (timeChanged) await plugin.actions.setTaskTime(task, nextStart, nextEnd);
+				if (dateChanged) await plugin.actions.reschedule(task, date);
+			})();
+		},
+		{
+			start: initStart,
+			end: initEnd,
+			focus,
+			title: focus === 'time' ? t('改时间') : t('改日期'),
+			submitText: focus === 'time' ? t('保存') : t('改期'),
+		},
+	).open();
+}
+
+function openRepeatMenu(plugin: LexDaysPlugin, task: Task, pos: MenuPos): void {
+	const cur = task.repeat?.trim().toLowerCase();
+	const menu = new Menu();
+	const items: [string, string | null][] = [
+		['不重复', null],
+		['每天', REPEATS.daily],
+		['工作日', REPEATS.weekday],
+		['每周', REPEATS.weekly],
+		['每月', REPEATS.monthly],
+	];
+	for (const [label, rule] of items) {
+		const checked = rule === null ? !cur : cur === rule;
+		menu.addItem((i) => i.setTitle(t(label)).setChecked(checked).onClick(() => void plugin.actions.setRepeat(task, rule)));
+	}
+	menu.showAtPosition(pos);
+}
+
+/** 右键 / 长按一条待办 */
+export function taskMenu(
+	plugin: LexDaysPlugin,
+	task: Task,
+	at: MenuTrigger,
+	opts: { onEdit?: () => void; inbox?: boolean } = {},
+): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const pos = posOf(at);
+	const menu = new Menu();
+	const open = task.status === ' ' || task.status === '/';
+	menu.addItem((i) => i.setTitle(open ? t('做完') : t('标为没做完')).setIcon(open ? 'check' : 'rotate-ccw')
+		.onClick(() => void plugin.actions.toggle(task)));
+	menu.addItem((i) => i.setTitle(t('改日期')).setIcon('calendar').onClick(() => openTaskDateModal(plugin, task, 'date')));
+	if (!task.isDaily && task.due) {
+		menu.addItem((i) => i.setTitle(t('去掉日期')).setIcon('calendar-off').onClick(() => void plugin.actions.clearDue(task)));
+	}
+	menu.addItem((i) => i.setTitle(t('改时间…')).setIcon('clock').onClick(() => openTaskDateModal(plugin, task, 'time')));
+	addCategoryMenu(menu, plugin, { kind: 'task', task }, categoryOf(extractTags(task.body), plugin.settings.categories, plugin.projects.ofTask(task)?.tags), pos);
+	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() => openRepeatMenu(plugin, task, pos)));
+	if (task.status !== '-') menu.addItem((i) => i.setTitle(t('标为已取消')).setIcon('x').onClick(() => void plugin.actions.cancel(task)));
+	// 一直显示：空库也能在选择框里输名字新建并挂上
+	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickProject(plugin,
+		(name, create) => void plugin.actions.setTaskProject(task, name, (n) => !!plugin.projects.resolve(n), create))));
+	const owner = plugin.projects.ofTask(task);
+	if (owner) menu.addItem((i) => i.setTitle(t('查看项目')).setIcon('folder-open').onClick(() => void plugin.openProject(owner.path)));
+	if (opts.inbox) {
+		menu.addItem((i) => i.setTitle(t('收集箱里隐藏这篇笔记')).setIcon('eye-off').onClick(async () => {
+			if (!plugin.settings.inboxHidden.includes(task.path)) {
+				plugin.settings.inboxHidden = [...plugin.settings.inboxHidden, task.path];
+				await plugin.saveSettings();
+			}
+		}));
+	}
+	menu.addSeparator();
+	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
+	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openTask(plugin.app, task)));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteTask(task)));
+	showMenu(menu, at);
+}
+
+/** 快速笔记的右键 / 长按：编辑、打开原笔记、删除 */
+export function memoMenu(
+	plugin: LexDaysPlugin,
+	date: string,
+	memo: FileMemo,
+	at: MenuTrigger,
+	opts: { onEdit?: () => void } = {},
+): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const path = plugin.index.dailyPath(date);
+	const menu = new Menu();
+	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
+	if (path) menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openLine(plugin.app, path, memo.line)));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteMemo(date, memo)));
+	showMenu(menu, at);
+}
+
+/** 习惯的右键 / 长按：编辑、打开原笔记、归档 */
+export function habitMenu(plugin: LexDaysPlugin, habit: Pick<Habit, 'name' | 'path'>, at: MenuTrigger): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const full = listHabits(plugin.app, plugin.settings.habitFolder).find((h) => h.path === habit.path);
+	const menu = new Menu();
+	if (full) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => new HabitModal(plugin, full).open()));
+	if (full) addCategoryMenu(menu, plugin, { kind: 'habit', path: full.path }, categoryOf(full.tags, plugin.settings.categories), posOf(at));
+	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openPath(plugin.app, habit.path)));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('归档')).setIcon('archive').onClick(() => void plugin.actions.archiveHabit(habit.path)));
+	showMenu(menu, at);
+}
+
+/** 空白处右键 / 长按：添加待办、新建日程、新建期间、打开日记 */
+export function dayMenu(
+	plugin: LexDaysPlugin,
+	date: string,
+	at: MenuTrigger,
+	opts: { onAddTask?: () => void; onAddSchedule?: () => void; onAddSpan?: () => void } = {},
+): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const menu = new Menu();
+	if (opts.onAddTask) menu.addItem((i) => i.setTitle(t('添加待办')).setIcon('plus').onClick(() => opts.onAddTask?.()));
+	if (opts.onAddSchedule) menu.addItem((i) => i.setTitle(t('新建日程')).setIcon('clock').onClick(() => opts.onAddSchedule?.()));
+	if (opts.onAddSpan) menu.addItem((i) => i.setTitle(t('新建期间')).setIcon('calendar-range').onClick(() => opts.onAddSpan?.()));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('打开日记')).setIcon('file-text').onClick(() => void plugin.actions.openDaily(date)));
+	showMenu(menu, at);
+}
+
+/** 日程的右键 / 长按：编辑、打开、分类、归到项目、删除 */
+export function scheduleMenu(
+	plugin: LexDaysPlugin,
+	s: Schedule,
+	at: MenuTrigger,
+	opts: { onEdit?: () => void } = {},
+): void {
+	const path = plugin.index.dailyPath(s.date);
+	if (!path) return;
+	if (isMouseEvt(at)) at.preventDefault();
+	const pos = posOf(at);
+	const menu = new Menu();
+	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
+	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openPath(plugin.app, path)));
+	addCategoryMenu(menu, plugin, { kind: 'schedule', schedule: s, path }, categoryOf(extractTags(s.title), plugin.settings.categories, plugin.projects.tagsOfText(s.title)), pos);
+	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickProject(plugin,
+		(name, create) => void plugin.actions.setScheduleProject(s, path, name, (n) => !!plugin.projects.resolve(n), create))));
+	const owner = plugin.projects.ofText(s.title);
+	if (owner) menu.addItem((i) => i.setTitle(t('查看项目')).setIcon('folder-open').onClick(() => void plugin.openProject(owner.path)));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteSchedule(s, path)));
+	showMenu(menu, at);
+}
+
+/** 从某天起向前后找出同期间的全部连续日期 */
+export function spanDates(plugin: LexDaysPlugin, name: string, date: string): string[] {
+	const want = (plugin.settings.spanPrefix + name).toLowerCase();
+	const has = (d: string) => (plugin.index.dayInfo(d)?.tags ?? []).some((x) => x.replace(/^#/, '').toLowerCase() === want);
+	const dates = [date];
+	for (let d = addDays(date, -1); has(d); d = addDays(d, -1)) dates.unshift(d);
+	for (let d = addDays(date, 1); has(d); d = addDays(d, 1)) dates.push(d);
+	return dates;
+}
+
+/** 期间的右键 / 长按：改名、打开那天日记、分类、删除整段 */
+export function spanMenu(
+	plugin: LexDaysPlugin,
+	name: string,
+	date: string,
+	at: MenuTrigger,
+	opts: { onRename?: (dates: string[]) => void } = {},
+): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const dates = spanDates(plugin, name, date);
+	const parsed = parseSpanName(name);
+	const menu = new Menu();
+	if (opts.onRename) menu.addItem((i) => i.setTitle(t('改名')).setIcon('pencil').onClick(() => opts.onRename?.(dates)));
+	menu.addItem((i) => i.setTitle(t('打开那天的日记')).setIcon('file-text').onClick(() => void plugin.actions.openDaily(date)));
+	addCategoryMenu(menu, plugin, { kind: 'span', name, dates }, categoryOf(parsed.categoryId ? [parsed.categoryId] : [], plugin.settings.categories, plugin.projects.tagsOfText(parsed.name)), posOf(at));
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteSpan(name, dates)));
+	showMenu(menu, at);
+}
+
+function menuDoc(at: MenuTrigger): Document | null {
+	if (isMouseEvt(at) && at.view?.document && typeof at.view.document.createDocumentFragment === 'function') {
+		return at.view.document;
+	}
+	if (typeof activeDocument !== 'undefined' && typeof activeDocument.createDocumentFragment === 'function') {
+		return activeDocument;
+	}
+	return null;
+}
+
+function categoryMenuTitle(doc: Document | null, category: Pick<Category, 'name' | 'color'>): string | DocumentFragment {
+	if (!doc) return category.name;
+	const frag = doc.createDocumentFragment();
+	const row = doc.createElement('span');
+	row.className = 'lp-cat-menu-item';
+	const dot = doc.createElement('span');
+	dot.className = `lp-cat-menu-dot lp-pc-${category.color}`;
+	dot.setAttribute('aria-hidden', 'true');
+	const label = doc.createElement('span');
+	label.className = 'lp-cat-menu-label';
+	label.textContent = category.name;
+	row.appendChild(dot);
+	row.appendChild(label);
+	frag.appendChild(row);
+	return frag;
+}
+
+/** 右键菜单「分类」入口：点开弹出带彩色圆点的原生分类菜单。 */
+function addCategoryMenu(menu: Menu, plugin: LexDaysPlugin, target: CategoryTarget, current: Category | null, pos: MenuPos): void {
+	menu.addItem((i) => i.setTitle(t('分类')).setIcon('tags').onClick(() => categoryMenu(plugin, target, current, pos)));
+}
+
+export function categoryMenu(plugin: LexDaysPlugin, target: CategoryTarget, current: Category | null, at: MenuTrigger): void {
+	const menu = new Menu();
+	const doc = menuDoc(at);
+	for (const category of plugin.settings.categories) {
+		menu.addItem((i) => i.setTitle(categoryMenuTitle(doc, category)).setChecked(current?.id === category.id)
+			.onClick(() => void plugin.actions.setCategory(target, category.id)));
+	}
+	if (plugin.settings.categories.length) menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('无分类')).setChecked(current === null).onClick(() => void plugin.actions.setCategory(target, null)));
+	showMenu(menu, at);
+}
+
+const LEAD_LINK = /^\s*\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\s+(.+?)\s*$/;
+const TRAIL_LINK = /^(.+?)\s+\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\s*$/;
+
+/** 待办给人看的文字：定颜色的分类标签不显示，其余标签拿出来画胶囊；只管显示，编辑和写回仍用原文。 */
+export function taskParts(task: Pick<Task, 'description' | 'display'>, categories: readonly Category[]): DisplayTags {
+	return displayTags(task.display || task.description, categories);
+}
+
+/** 日程标题拆出末尾或开头的项目短名，供界面降一级字号轻显；仅含链接或非已知项目时原样走 plainLinks。标签同 taskParts。 */
+export function scheduleParts(rawTitle: string, projects?: Pick<Projects, 'shortNameOf'>, categories: readonly Category[] = []): { text: string; project?: string; tags: string[] } {
+	const { text: title, tags } = displayTags(rawTitle, categories);
+	if (projects) {
+		const lookup = (target: string, alias?: string) => {
+			const short = projects.shortNameOf(target) ?? projects.shortNameOf(target.split('/').pop() ?? target);
+			return short ? (alias ?? short) : undefined;
+		};
+		const trail = TRAIL_LINK.exec(title);
+		if (trail) {
+			const proj = lookup(trail[2]!, trail[3]);
+			if (proj && trail[1]!.trim()) return { text: plainLinks(trail[1]!.trim(), projects), project: proj, tags };
+		}
+		const lead = LEAD_LINK.exec(title);
+		if (lead) {
+			const proj = lookup(lead[1]!, lead[2]);
+			if (proj && lead[3]!.trim()) return { text: plainLinks(lead[3]!.trim(), projects), project: proj, tags };
+		}
+	}
+	return { text: plainLinks(title, projects), tags };
+}
+
+/** 待办或日程的所属项目：名字和项目自己的分类色，给行尾的项目圆点用；没有所属项目返回 null。 */
+export function projectMark(plugin: LexDaysPlugin, source: Task | string): { name: string; tone: string } | null {
+	const project = typeof source === 'string' ? plugin.projects.ofText(source) : plugin.projects.ofTask(source);
+	if (!project) return null;
+	return { name: project.shortName, tone: `lp-pc-${categoryOf(project.tags, plugin.settings.categories)?.color ?? 'gray'}` };
+}
+
+/** 点项目圆点：直接进那个项目的详情页；认不到项目就什么都不做，点击照常往下传 */
+export function openProjectOf(plugin: LexDaysPlugin, source: Task | string, e: Event): void {
+	const project = typeof source === 'string' ? plugin.projects.ofText(source) : plugin.projects.ofTask(source);
+	if (!project) return;
+	e.stopPropagation();
+	e.preventDefault();
+	void plugin.openProject(project.path);
+}
+
+function pickProject(plugin: LexDaysPlugin, done: (name: string | null, create: boolean) => void): void {
+	new ProjectPicker(plugin, done).open();
+}
+
+export interface DateModalOptions {
+	start?: string;
+	end?: string;
+	focus?: 'date' | 'time';
+	title?: string;
+	submitText?: string;
+}
+
+export class DateModal extends Modal {
+	private value: string;
+	private startVal: string;
+	private endVal: string;
+
+	constructor(
+		app: App,
+		initial: string,
+		private done: (d: string, start: string | null, end: string | null) => void,
+		private opts: DateModalOptions = {},
+	) {
+		super(app);
+		this.value = initial;
+		this.startVal = opts.start ?? '';
+		this.endVal = opts.end ?? '';
+	}
+
+	onOpen(): void {
+		this.setTitle(this.opts.title ?? t('改日期'));
+		let dateInput: HTMLInputElement | null = null;
+		let startInput: HTMLInputElement | null = null;
+		const submit = () => {
+			if (!/^\d{4}-\d{2}-\d{2}$/.test(this.value)) return;
+			this.close();
+			this.done(this.value, this.startVal || null, this.startVal && this.endVal ? this.endVal : null);
+		};
+		const onEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+		new Setting(this.contentEl).setName(t('改日期')).addText((tx) => {
+			dateInput = tx.inputEl;
+			tx.inputEl.type = 'date';
+			tx.setValue(this.value).onChange((v) => { this.value = v; });
+			tx.inputEl.addEventListener('keydown', onEnter);
+		});
+		new Setting(this.contentEl).setName(t('开始')).addText((tx) => {
+			startInput = tx.inputEl;
+			tx.inputEl.type = 'time';
+			tx.setValue(this.startVal).onChange((v) => { this.startVal = v; });
+			tx.inputEl.addEventListener('keydown', onEnter);
+		});
+		new Setting(this.contentEl).setName(t('结束')).addText((tx) => {
+			tx.inputEl.type = 'time';
+			tx.setValue(this.endVal).onChange((v) => { this.endVal = v; });
+			tx.inputEl.addEventListener('keydown', onEnter);
+		});
+		new Setting(this.contentEl)
+			.addButton((b) => b.setButtonText(this.opts.submitText ?? t('改期')).setCta().onClick(submit))
+			.addButton((b) => b.setButtonText(t('取消')).onClick(() => this.close()));
+		window.setTimeout(() => (this.opts.focus === 'time' ? startInput : dateInput)?.focus(), 0);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+/** 所有外观只取同一分类规则，无分类走铅笔灰；笔触形状与分类无关。 */
+export function toneOf(plugin: LexDaysPlugin, name: string): string {
+	let h = 0;
+	for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+	const span = parseSpanName(name);
+	const category = categoryOf(span.categoryId ? [span.categoryId] : [], plugin.settings.categories, plugin.projects.tagsOfText(span.name));
+	return `lp-pc-${category?.color ?? 'gray'} lp-hv-${(h >> 3) % 4}`;
+}
+
+export function schedTone(plugin: LexDaysPlugin, title: string): string {
+	return `lp-sbar lp-pc-${categoryOf(extractTags(title), plugin.settings.categories, plugin.projects.tagsOfText(title))?.color ?? 'gray'}`;
+}
+
+export function taskTone(plugin: LexDaysPlugin, task: Task): string {
+	return `lp-pc-task lp-pc-${categoryOf(extractTags(task.body), plugin.settings.categories, plugin.projects.ofTask(task)?.tags)?.color ?? 'gray'}`;
+}
+
+export function habitTone(plugin: LexDaysPlugin, habit: Pick<Habit, 'tags'>): string {
+	return `lp-pc-${categoryOf(habit.tags, plugin.settings.categories)?.color ?? 'gray'}`;
+}
+
+export function tagTone(plugin: LexDaysPlugin, tag: string): string {
+	return `lp-pc-${categoryOf([tag], plugin.settings.categories)?.color ?? 'gray'}`;
+}

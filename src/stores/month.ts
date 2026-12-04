@@ -1,0 +1,125 @@
+// 月视图要显示的东西（界面稿 视图-月-你的 Composer.png；native_views.month_view）：
+// 6 周（或 5 周）一行一周；每格最多 4 条，多的「+n」；期间画成横跨几格的长条；高度够时每周一样高（用户 11-26）；
+// 下面一条放本月目标（月记「## 本月目标」）和习惯（每天日记属性「习惯」）。
+import type LexDaysPlugin from '../main';
+import type { Task } from '../data/index';
+import { listHabits } from '../data/habits';
+import { addDays, daysInMonth, isoWeek, lunarShort, todayYmd, weekStart, weekday } from '../domain/dates';
+import { rangesInRow, spanNames, spansInRow, type SpanSeg } from '../domain/spans';
+import { isMultiDay, type Schedule } from '../domain/schedule';
+import { isDone } from '../domain/task';
+import { words } from '../i18n';
+
+export const MONTH_CELL_MAX = 4;
+
+export interface MonthDay {
+	date: string; n: number; inMonth: boolean; today: boolean; cls: string; lunar: string;
+	tasks: Task[]; more: number; dailyPath?: string;
+	schedules: import('../domain/schedule').Schedule[];
+	mood?: number;
+}
+
+export interface MonthSpan extends SpanSeg {
+	/** 从上一周延续过来（行首承接） */
+	contL?: boolean;
+	/** 延续到下一周（行尾延续） */
+	contR?: boolean;
+}
+
+export interface MonthRow {
+	wk: number; days: MonthDay[]; spans: MonthSpan[]; lanes: number;
+	/** 跨天的日程：横跨几格的一条（11-27 用户：「连起来」），放在期间下面几道 */
+	scheds: (SpanSeg & { s: Schedule; cont: boolean })[]; schedLanes: number;
+}
+
+export interface HabitDots { name: string; path: string; tags: string[]; cells: ('on' | '' | 'fu')[]; count: number }
+
+export function monthModel(plugin: LexDaysPlugin, anchor: string) {
+	const s = plugin.settings;
+	const idx = plugin.index;
+	const today = todayYmd();
+	const year = Number(anchor.slice(0, 4));
+	const month = Number(anchor.slice(5, 7));
+	const first = `${year}-${String(month).padStart(2, '0')}-01`;
+	const nDays = daysInMonth(year, month);
+	const last = `${year}-${String(month).padStart(2, '0')}-${String(nDays).padStart(2, '0')}`;
+	const tagsOf = (d: string) => idx.dayInfo(d)?.tags ?? [];
+	const rows: MonthRow[] = [];
+	let start = weekStart(first, s.weekStart);
+	while (start <= last) {
+		const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+		const days: MonthDay[] = dates.map((date) => {
+			const wd = weekday(date);
+			const inMonth = date.slice(0, 7) === first.slice(0, 7);
+			const all = inMonth ? idx.tasksOn(date) : [];
+			return {
+				date, inMonth,
+				n: Number(date.slice(8)),
+				today: date === today,
+				cls: date === today ? 'is-today' : wd === 6 ? 'is-sat' : wd === 0 ? 'is-sun' : '',
+				lunar: inMonth && plugin.showLunar() ? lunarShort(date) : '',
+				tasks: all.slice(0, MONTH_CELL_MAX),
+				more: Math.max(0, all.length - MONTH_CELL_MAX),
+				dailyPath: idx.dailyPath(date),
+				schedules: inMonth ? idx.schedulesOn(date).filter((sc) => !isMultiDay(sc)) : [],
+				mood: inMonth ? idx.dayInfo(date)?.mood : undefined,
+			};
+		});
+		const prevSpans = new Set(spanNames(tagsOf(addDays(dates[0]!, -1)), s.spanPrefix));
+		const nextSpans = new Set(spanNames(tagsOf(addDays(dates[6]!, 1)), s.spanPrefix));
+		const spans: MonthSpan[] = spansInRow(dates, tagsOf, s.spanPrefix).map((sp) => ({
+			...sp,
+			contL: sp.start === 0 && prevSpans.has(sp.name),
+			contR: sp.end === 6 && nextSpans.has(sp.name),
+		}));
+		const lanes = spans.reduce((m, x) => Math.max(m, x.lane + 1), 0);
+		const multi = new Map<string, Schedule>();
+		for (const date of dates) for (const sc of idx.schedulesOn(date)) if (isMultiDay(sc)) multi.set(`${sc.date}:${sc.line}`, sc);
+		const scheds = rangesInRow(dates, [...multi].map(([id, sc]) => ({ id, start: sc.date, end: sc.endDate! })))
+			.map((seg) => { const sc = multi.get(seg.name)!; return { ...seg, s: sc, cont: sc.date < dates[0]! }; });
+		const schedLanes = scheds.reduce((m, x) => Math.max(m, x.lane + 1), 0);
+		rows.push({ wk: isoWeek(s.weekStart === 1 ? start : addDays(start, 1)).week, days, spans, lanes, scheds, schedLanes });
+		start = addDays(start, 7);
+	}
+	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
+
+	// 习惯：这个月有效的前 3 个；每天一个点，打了卡实心，今天以后空心
+	const habits: HabitDots[] = listHabits(plugin.app, s.habitFolder)
+		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first))
+		.slice(0, 3)
+		.map((h) => {
+			const cells = Array.from({ length: nDays }, (_, i) => {
+				const d = addDays(first, i);
+				if (d > today) return 'fu' as const;
+				return (idx.dayInfo(d)?.habits ?? []).includes(h.name) ? 'on' as const : '' as const;
+			});
+			return { name: h.name, path: h.path, tags: h.tags, cells, count: cells.filter((c) => c === 'on').length };
+		});
+
+	return {
+		year, month, first, last, rows, head, habits,
+		monthlyPath: idx.periodicPath('monthly', first),
+	};
+}
+
+/** 本月目标的进度：这个月日期落在本月、项目链接是这个目标的待办，做完几条 / 共几条 */
+export function goalProgress(plugin: LexDaysPlugin, first: string, last: string, project: string): { done: number; total: number } {
+	let done = 0;
+	let total = 0;
+	for (let d = first; d <= last; d = addDays(d, 1)) {
+		for (const t of plugin.index.tasksOn(d)) {
+			if (t.project !== project) continue;
+			total++;
+			if (isDone(t.status)) done++;
+		}
+	}
+	return { done, total };
+}
+
+/** 目标一行里取项目名：第一个 [[链接]] 的显示名；没有链接就取整行 */
+export function goalName(line: string): { name: string; project?: string } {
+	const m = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/.exec(line);
+	if (!m) return { name: line.replace(/^\d+[.)]\s*/, '').trim() };
+	const project = (m[2] ?? m[1]!.split('/').pop() ?? '').trim();
+	return { name: project, project };
+}

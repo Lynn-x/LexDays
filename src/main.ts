@@ -1,0 +1,234 @@
+import { Events, Platform, Plugin, TFile, getLanguage, type WorkspaceLeaf } from 'obsidian';
+import { LexDaysSettingTab } from './settings/tab';
+import { closeSlotPicker } from './settings/groups';
+import { cleanColorPalette, cleanProjectWidgets, defaultInboxExclude, DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type LexDaysSettings } from './settings/defaults';
+import { cleanCategories } from './domain/category';
+import { setLang, t, getLang, storageDefaults } from './i18n';
+import { applyAppearance, clearAppearance } from './appearance';
+import { TaskIndex } from './data/index';
+import { Actions } from './data/actions';
+import { Projects } from './data/projects';
+import { coreDailyNoteSettings, dailyNoteSettings, legacyDailyNoteSettings, normalizeFolder, weeklyNoteDefaults } from './data/dailyNotes';
+import { hideToast } from './data/toast';
+import { todayYmd } from './domain/dates';
+import { TODAY_VIEW, TodayView } from './views/TodayView';
+import { PLANNER_VIEW, PlannerView, type PlannerShowOptions } from './views/PlannerView';
+import { TourRunner } from './tour/runner';
+import { createTourHost } from './tour/plugin';
+import { shouldWelcome } from './tour/steps';
+
+export default class LexDaysPlugin extends Plugin {
+	settings!: LexDaysSettings;
+	index!: TaskIndex;
+	actions!: Actions;
+	/** 项目与它的标签 */
+	projects!: Projects;
+	/** 'refresh'：索引、设置、日期变了，视图重画 */
+	bus = new Events();
+	private day = todayYmd();
+	private firstToday = false;
+	private firstInstall = false;
+	private tour: TourRunner | null = null;
+
+	async onload(): Promise<void> {
+		await this.loadSettings();
+		this.applyLanguage();
+		this.index = new TaskIndex(this.app, () => this.settings);
+		this.projects = new Projects(this.app);
+		this.actions = new Actions(this.app, this.index, () => this.settings, this.projects);
+		this.tour = new TourRunner(createTourHost(this));
+		this.registerEvent(this.index.on('updated', () => this.refresh()));
+
+		this.registerView(TODAY_VIEW, (leaf) => new TodayView(leaf, this));
+		this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
+		this.registerHoverLinkSource(PLANNER_VIEW, { display: 'LexDays', defaultMod: false });
+		this.addSettingTab(new LexDaysSettingTab(this.app, this));
+
+		this.registerEvent(this.app.workspace.on('window-open', (win) => applyAppearance(win.doc, this.settings, this.showLunar())));
+
+		this.addRibbonIcon('book-open', t('打开手账'), () => void this.openPlanner());
+		this.addCommand({ id: 'open-today', name: t('打开「今天」'), callback: () => void this.openToday(true) });
+		this.addCommand({ id: 'open-planner', name: t('打开手账'), callback: () => void this.openPlanner() });
+		this.addCommand({ id: 'open-projects', name: t('打开项目'), callback: () => void this.openProject(null) });
+		this.addCommand({ id: 'new-project', name: t('新建项目'), callback: async () => {
+			const { NewProjectModal } = await import('./views/project/ProjectPicker');
+			new NewProjectModal(this).open();
+		} });
+		this.addCommand({ id: 'show-project', name: t('查看项目'), callback: async () => {
+			const { ProjectSwitchModal } = await import('./views/project/ProjectPicker');
+			new ProjectSwitchModal(this).open();
+		} });
+		this.addCommand({ id: 'start-tour', name: t('新手引导', undefined, 'command'), callback: () => void this.startTour() });
+		this.addCommand({ id: 'quick-note', name: t('记一条快速笔记'), callback: async () => {
+			const { QuickNoteModal } = await import('./views/today/QuickNoteModal');
+			new QuickNoteModal(this.app, this).open();
+		} });
+
+		this.app.workspace.onLayoutReady(async () => {
+			await this.index.build();
+			this.registerEvent(this.app.metadataCache.on('changed', (file, data, cache) => {
+				void this.index.onChanged(file, data, cache);
+				// 项目主页标签或属性改了：刷新项目索引和视图
+				if (this.projects.isProjectFile(file) || this.projects.list().some((p) => p.path === file.path)) { this.projects.invalidate(); this.refresh(); }
+				else if (this.isSideFile(file.path)) this.refresh();
+			}));
+			this.registerEvent(this.app.vault.on('delete', (f) => { this.index.onDeleted(f.path); this.projects.invalidate(); this.refresh(); }));
+			this.registerEvent(this.app.vault.on('rename', (f, old) => { this.projects.invalidate(); if (f instanceof TFile) void this.index.onRenamed(f, old); }));
+			this.registerEvent(this.app.vault.on('create', (f) => { if (f instanceof TFile) void this.index.onCreated(f); }));
+			// 过了零点，「今天」换一天
+			this.registerInterval(window.setInterval(() => {
+				// 核心日记没有公开的配置变更事件；轻量比对配置，变化才重建，不重复读正文。
+				void this.index.refreshStorageSettings();
+				const d = todayYmd();
+				if (d !== this.day) { this.day = d; this.refresh(); }
+			}, 5_000));
+			await this.openToday(this.firstToday && !Platform.isMobile);
+			this.firstToday = false;
+			if (shouldWelcome(this.firstInstall, Platform.isMobile, this.settings.tourSeen)) this.tour?.showWelcome();
+			this.firstInstall = false;
+		});
+	}
+
+	onunload(): void {
+		closeSlotPicker();
+		this.tour?.destroy();
+		this.tour = null;
+		for (const doc of this.docs()) clearAppearance(doc);
+		hideToast();
+		activeDocument.querySelectorAll('.lp-tabs.is-float').forEach((el) => el.remove());
+	}
+
+	/** 习惯、周记、月记改了也要重画；周记、月记使用与读写相同的有效目录。 */
+	private isSideFile(path: string): boolean {
+		return [this.settings.habitFolder, this.index.dailySettings().folder, this.settings.weeklyFolder, this.settings.monthlyFolder,
+			this.index.periodicSettings('weekly').folder, this.index.periodicSettings('monthly').folder].some((value) => {
+			const folder = normalizeFolder(value);
+			return folder ? path.startsWith(folder + '/') : !path.includes('/');
+		});
+	}
+
+	/** 主窗口和所有弹出窗口的文档（外观类要每个窗口各加一份） */
+	private docs(): Document[] {
+		const out = new Set<Document>([activeDocument]);
+		this.app.workspace.iterateAllLeaves((leaf) => { out.add(leaf.view.containerEl.doc); });
+		return [...out];
+	}
+
+	refresh(): void {
+		this.bus.trigger('refresh');
+	}
+
+	onRefresh(fn: () => void): () => void {
+		const ref = this.bus.on('refresh', fn);
+		return () => this.bus.offref(ref);
+	}
+
+	showLunar(): boolean {
+		return this.settings.showLunar ?? getLang() === 'zh';
+	}
+
+	private applyLanguage(): void {
+		const l = this.settings.language;
+		setLang(l === 'auto' ? (getLanguage().toLowerCase().startsWith('zh') ? 'zh' : 'en') : l);
+		for (const doc of this.docs()) applyAppearance(doc, this.settings, this.showLunar());
+	}
+
+	async loadSettings(): Promise<void> {
+		const raw = (await this.loadData()) as Record<string, unknown> | null;
+		const firstInstall = !raw || Object.keys(raw).length === 0;
+		this.firstInstall = firstInstall;
+		const lang = getLanguage().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+		const saved = !firstInstall ? (migrateSettings(raw, lang) as Partial<LexDaysSettings>) : null;
+		this.settings = Object.assign({}, firstInstall ? initialSettings(lang, !!coreDailyNoteSettings(this.app)) : DEFAULT_SETTINGS, saved ?? {});
+		this.settings.blocks = Object.assign({}, DEFAULT_SETTINGS.blocks, saved?.blocks ?? {});
+		this.settings.categories = cleanCategories(this.settings.categories);
+		let changed = firstInstall || (!!raw && raw.version !== SETTINGS_VERSION);
+		if (saved && !saved.dailyMode) {
+			const d = legacyDailyNoteSettings(this.app);
+			this.settings.dailyFolder = d.folder;
+			this.settings.dailyFormat = d.format;
+			this.settings.dailyTemplate = d.template;
+			changed = true;
+		}
+		if (saved && !saved.monthlySummaryHeading) {
+			this.settings.monthlySummaryHeading = storageDefaults(saved.language === 'zh' || saved.language === 'en' ? saved.language : lang).monthlySummaryHeading;
+		}
+		this.firstToday = !this.settings.overdueSince;
+		if (this.firstToday) { this.settings.overdueSince = todayYmd(); changed = true; }
+		this.settings.skipHeadings = [...this.settings.skipHeadings];
+		this.settings.inboxHidden = [...this.settings.inboxHidden];
+		this.settings.inboxExclude = !Array.isArray(raw?.inboxExclude)
+			? defaultInboxExclude(this.settings.habitFolder, dailyNoteSettings(this.app, this.settings).template)
+			: [...this.settings.inboxExclude];
+		if (firstInstall) {
+			const originalFolder = this.settings.weeklyFolder;
+			const originalFormat = this.settings.weeklyFormat;
+			// 只在首次安装做一次导入；以后重启、同步、保存不再探查第三方插件。
+			this.app.workspace.onLayoutReady(async () => {
+				if (this.settings.weeklyFolder !== originalFolder || this.settings.weeklyFormat !== originalFormat) return;
+				const w = weeklyNoteDefaults(this.app);
+				if (w) { this.settings.weeklyFolder = w.folder; this.settings.weeklyFormat = w.format; await this.saveSettings(); }
+			});
+		}
+		if (changed) await this.saveData(this.settings);
+	}
+
+	async saveSettings(): Promise<void> {
+		this.settings.categories = cleanCategories(this.settings.categories);
+		this.settings.colorPalette = cleanColorPalette(this.settings.colorPalette);
+		this.settings.projectWidgets = cleanProjectWidgets(this.settings.projectWidgets);
+		await this.saveData(this.settings);
+		this.applyLanguage();
+		await this.index?.refreshStorageSettings();
+		this.refresh();
+	}
+
+	/** 别的设备同步过来的设置（Obsidian 1.5.7+） */
+	async onExternalSettingsChange(): Promise<void> {
+		await this.loadSettings();
+		this.applyLanguage();
+		await this.index?.refreshStorageSettings();
+		this.refresh();
+	}
+
+	async openToday(reveal: boolean): Promise<void> {
+		const { workspace } = this.app;
+		let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(TODAY_VIEW)[0] ?? null;
+		if (!leaf) {
+			leaf = workspace.getRightLeaf(false);
+			if (!leaf) return;
+			await leaf.setViewState({ type: TODAY_VIEW, active: reveal });
+		}
+		if (reveal) await workspace.revealLeaf(leaf);
+	}
+
+	async openPlanner(date?: string, show: PlannerShowOptions = {}): Promise<void> {
+		const { workspace } = this.app;
+		const state = { ...(date ? { date } : {}), ...show };
+		let leaf = workspace.getLeavesOfType(PLANNER_VIEW)[0];
+		if (!leaf) {
+			leaf = workspace.getLeaf('tab');
+			await leaf.setViewState({ type: PLANNER_VIEW, active: true, state });
+		} else if (Object.keys(state).length) {
+			await leaf.setViewState({ type: PLANNER_VIEW, active: true, state });
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
+	/** 进项目页：给了路径就进那个项目的详情，null 进总览。手账没开就先打开（侧栏里点项目徽章就是这种情况） */
+	async openProject(path: string | null): Promise<void> {
+		await this.openPlanner(undefined, { mode: 'projects', project: path });
+	}
+
+	openSettings(): void {
+		const setting = (this.app as unknown as { setting?: { open: () => void; openTabById: (id: string) => void } }).setting;
+		setting?.open();
+		setting?.openTabById(this.manifest.id);
+	}
+
+	async startTour(): Promise<void> { await this.tour?.start(); }
+
+	closeSettings(): void {
+		(this.app as unknown as { setting?: { close: () => void } }).setting?.close();
+	}
+}

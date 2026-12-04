@@ -1,0 +1,10 @@
+{
+	"id": "lexdays",
+	"name": "LexDays",
+	"version": "1.0.0",
+	"minAppVersion": "1.13.0",
+	"description": "Turn daily notes into a paper-style planner: today, weekly, monthly and five-year views, tasks, events, habits and mood. Every change stays in your Markdown.",
+	"author": "Lynnx",
+	"authorUrl": "https://github.com/Lynn-x",
+	"isDesktopOnly": false
+}

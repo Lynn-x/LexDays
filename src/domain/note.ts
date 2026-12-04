@@ -1,0 +1,438 @@
+// 按标题找段落、往标题下插行、待办块、整篇的待办和快速笔记（纯函数）。
+import { moodOf } from './mood';
+import { MEMO_RE, locateLine, parseTaskLine, type ParsedTask } from './task';
+
+export function splitLines(content: string): { lines: string[]; eol: string } {
+	const eol = content.includes('\r\n') ? '\r\n' : '\n';
+	return { lines: content.split(/\r?\n/), eol };
+}
+
+export function joinLines(lines: string[], eol: string): string {
+	return lines.join(eol);
+}
+
+/** 属性区（YAML）占到哪一行为止（不含）；没有属性区返回 0 */
+export function frontmatterEnd(lines: string[]): number {
+	if (lines[0]?.trim() !== '---') return 0;
+	for (let i = 1; i < lines.length; i++) {
+		if (lines[i]?.trim() === '---' || lines[i]?.trim() === '...') return i + 1;
+	}
+	return 0;
+}
+
+const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+
+export function parseHeading(line: string): { level: number; text: string } | null {
+	const m = HEADING_RE.exec(line);
+	return m ? { level: m[1]!.length, text: m[2]!.trim() } : null;
+}
+
+/** 设置里写的是「## 待办」；也接受只写「待办」（按二级标题算） */
+export function normalizeHeading(h: string): { level: number; text: string } {
+	return parseHeading(h.trim()) ?? { level: 2, text: h.trim() };
+}
+
+/** 仅新建且无模板的日记使用；已有笔记的结构不动。 */
+export function dailySkeleton(headings: string[]): string {
+	const lines = headings.filter((h) => h.trim()).map((h) => {
+		const { level, text } = normalizeHeading(h);
+		return `${'#'.repeat(level)} ${text}`;
+	});
+	return [...new Set(lines)].map((h) => `${h}\n\n`).join('');
+}
+
+/** 不在代码块里的标题行 */
+function headingAt(lines: string[], from: number): Map<number, { level: number; text: string }> {
+	const out = new Map<number, { level: number; text: string }>();
+	let fence = false;
+	for (let i = from; i < lines.length; i++) {
+		const l = lines[i] ?? '';
+		if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+		if (fence) continue;
+		const h = parseHeading(l);
+		if (h) out.set(i, h);
+	}
+	return out;
+}
+
+export function findHeading(lines: string[], heading: string): number {
+	const want = normalizeHeading(heading);
+	for (const [i, h] of headingAt(lines, frontmatterEnd(lines))) {
+		if (h.level === want.level && h.text === want.text) return i;
+	}
+	return -1;
+}
+
+/** 段落结束在哪一行（不含）：下一个同级或更高级标题，或文件末尾 */
+export function sectionEnd(lines: string[], headingLine: number): number {
+	const level = parseHeading(lines[headingLine] ?? '')?.level ?? 6;
+	for (const [i, h] of headingAt(lines, headingLine + 1)) {
+		if (h.level <= level) return i;
+	}
+	return lines.length;
+}
+
+/** 往某个标题下面的最后追加几行；没有这个标题就在文件末尾补上标题 */
+export function insertUnderHeading(content: string, heading: string, add: string[]): string {
+	const { lines, eol } = splitLines(content);
+	const h = findHeading(lines, heading);
+	if (h < 0) {
+		const out = [...lines];
+		while (out.length > 0 && out[out.length - 1] === '') out.pop();
+		if (out.length > 0) out.push('');
+		const { level, text } = normalizeHeading(heading);
+		out.push(`${'#'.repeat(level)} ${text}`, '', ...add, '');
+		return joinLines(out, eol);
+	}
+	const end = sectionEnd(lines, h);
+	let last = -1;
+	for (let i = end - 1; i > h; i--) {
+		if ((lines[i] ?? '').trim() !== '') { last = i; break; }
+	}
+	const out = [...lines];
+	if (last >= 0) {
+		out.splice(last + 1, 0, ...add);
+		return joinLines(out, eol);
+	}
+	// 标题下还是空的（模板刚建好那样）：标题、空行、新行、空行、下一个标题
+	if (out[h + 1] === '' && h + 1 < out.length) {
+		const needBlankAfter = h + 2 < out.length && out[h + 2] !== '';
+		out.splice(h + 2, 0, ...add, ...(needBlankAfter ? [''] : []));
+	} else {
+		const needBlankAfter = h + 1 < out.length;
+		out.splice(h + 1, 0, '', ...add, ...(needBlankAfter ? [''] : []));
+	}
+	return joinLines(out, eol);
+}
+
+function indentWidth(s: string): number {
+	let w = 0;
+	for (const ch of s) {
+		if (ch === ' ') w += 1;
+		else if (ch === '\t') w += 4;
+		else break;
+	}
+	return w;
+}
+
+/** 一条待办连同它下面缩进更深的子行（子待办、续行），返回 [起, 止) */
+export function blockRange(lines: string[], line: number): [number, number] {
+	const base = indentWidth(lines[line] ?? '');
+	let end = line + 1;
+	while (end < lines.length) {
+		const l = lines[end] ?? '';
+		if (l.trim() === '' || indentWidth(l) <= base) break;
+		end++;
+	}
+	return [line, end];
+}
+
+export interface FileTask extends ParsedTask {
+	line: number;
+	raw: string;
+}
+
+/** 快速笔记可以是多段列表项：空行后仍有缩进的续行时，一起算进块。 */
+function memoEnd(lines: string[], line: number): number {
+	let end = line + 1;
+	while (end < lines.length) {
+		let at = end;
+		while (at < lines.length && !lines[at]!.trim()) at++;
+		if (at === lines.length || indentWidth(lines[at]!) === 0) break;
+		end = at + 1;
+	}
+	return end;
+}
+
+export interface FileMemo {
+	line: number;
+	/** 结束行号，不含；与 raw 一起用来核对整块。 */
+	end: number;
+	raw: string[];
+	timed: boolean;
+	time: string;
+	text: string;
+	/** 时间后面带的心情（1–5），没有就空 */
+	mood?: number;
+}
+
+/** 要跳过的段落：设置里列的标题（如「## 今日会议概要」），以及 LexVoice 的会议概要注释块 */
+export function skippedLines(lines: string[], skipHeadings: string[]): Set<number> {
+	const skip = new Set<number>();
+	for (const [h, heading] of headingAt(lines, frontmatterEnd(lines))) {
+		if (!skipHeadings.some((sh) => { const n = normalizeHeading(sh); return n.text === heading.text && n.level === heading.level; })) continue;
+		for (let i = h; i < sectionEnd(lines, h); i++) skip.add(i);
+	}
+	let inBlock = false;
+	lines.forEach((l, i) => {
+		if (/<!--\s*lexvoice-daily-overview(?!-end)/.test(l)) inBlock = true;
+		if (inBlock) skip.add(i);
+		if (/<!--\s*lexvoice-daily-overview-end/.test(l)) inBlock = false;
+	});
+	return skip;
+}
+
+/** 整篇里的待办：只取不挂在别的待办下面的（子待办跟着父待办走） */
+export function parseFileTasks(content: string, skipHeadings: string[] = []): FileTask[] {
+	const { lines } = splitLines(content);
+	const skip = skippedLines(lines, skipHeadings);
+	const out: FileTask[] = [];
+	const stack: { w: number; task: boolean }[] = [];
+	let fence = false;
+	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
+		const l = lines[i] ?? '';
+		if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
+		if (fence || l.trim() === '') continue;
+		const isList = /^\s*([-*+]|\d+[.)])\s/.test(l);
+		if (!isList) { if (indentWidth(l) === 0) stack.length = 0; continue; }
+		const w = indentWidth(l);
+		while (stack.length > 0 && stack[stack.length - 1]!.w >= w) stack.pop();
+		const p = parseTaskLine(l);
+		const underTask = stack.some((s) => s.task);
+		stack.push({ w, task: !!p });
+		if (!p || underTask || skip.has(i)) continue;
+		out.push({ ...p, line: i, raw: l });
+	}
+	return out;
+}
+
+/** 整篇里的快速笔记：顶格的「- HH:mm 内容」，下面缩进的续行算同一条 */
+export function parseMemos(content: string, skipHeadings: string[] = [], notesHeading = '## 快速笔记', excludeHeadings: string[] = ['## 日程', '## 待办']): FileMemo[] {
+	const { lines } = splitLines(content);
+	const skip = skippedLines(lines, [...skipHeadings, ...excludeHeadings]);
+	const out: FileMemo[] = [];
+	const noteLines = new Set<number>();
+	const want = normalizeHeading(notesHeading);
+	for (const [h, heading] of headingAt(lines, frontmatterEnd(lines))) {
+		if (heading.text === want.text && heading.level === want.level) for (let i = h + 1; i < sectionEnd(lines, h); i++) noteLines.add(i);
+	}
+	let fence = false;
+	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
+		const line = lines[i] ?? '';
+		if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
+		if (fence || skip.has(i) || parseTaskLine(line)) continue;
+		const item = noteLines.has(i) ? /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line) : null;
+		const m = MEMO_RE.exec(line) ?? (item ? /^(\d{1,2}:\d{2})(?:\s+(.*))?$/.exec(item[1]!) : null);
+		if (!m && !item) continue;
+		const end = memoEnd(lines, i);
+		const more = lines.slice(i + 1, end).map((s) => s.trim());
+		const { mood, text } = moodOf([m ? m[2] ?? '' : item![1]!, ...more].join('\n').trim());
+		out.push({ line: i, end, raw: lines.slice(i, end), timed: !!m, time: m?.[1]?.padStart(5, '0') ?? '', text, mood });
+		i = end - 1;
+	}
+	return out;
+}
+
+/** 整块核对；首行搬过位置时也必须唯一匹配，续行增删或变化都不覆盖。 */
+export function replaceBlock(content: string, line: number, expected: string[], next: string[]): string | null {
+	if (!expected.length) return null;
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, line, expected[0]!);
+	if (at < 0 || memoEnd(lines, at) !== at + expected.length
+		|| expected.some((raw, i) => lines[at + i] !== raw)) return null;
+	lines.splice(at, expected.length, ...next);
+	return joinLines(lines, eol);
+}
+
+/** 「## 本周重点」下面的几条（列表项去掉序号和 ①②） */
+export function sectionItems(content: string, heading: string): string[] {
+	const { lines } = splitLines(content);
+	const h = findHeading(lines, heading);
+	if (h < 0) return [];
+	const end = sectionEnd(lines, h);
+	const out: string[] = [];
+	for (let i = h + 1; i < end; i++) {
+		const m = /^([-*+]|\d+[.)])\s+(?:\[.\]\s+)?(.*)$/.exec(lines[i] ?? '');
+		if (!m) continue;
+		const t = (m[2] ?? '').replace(/^[①②③④⑤⑥⑦⑧⑨⑩]\s*/, '').trim();
+		if (t) out.push(t);
+	}
+	return out;
+}
+
+const LIST_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+/** 总结占哪几行 [起, 止)：第一段；这一段里有分点时，隔着空行接着写的分点也算进来。没有返回 null */
+function paragraphRange(lines: string[], from: number, end: number, skipHeadings: boolean): [number, number] | null {
+	let s = -1;
+	let e = -1;
+	let list = false;
+	for (let i = from; i < end; i++) {
+		const l = (lines[i] ?? '').trim();
+		if (!l) {
+			if (s < 0) continue;
+			if (!list) break;
+			let next = i + 1;
+			while (next < end && !(lines[next] ?? '').trim()) next++;
+			if (next >= end || !LIST_RE.test(lines[next]!)) break;
+			i = next - 1;
+			continue;
+		}
+		if (parseHeading(l)) { if (s >= 0 || !skipHeadings) break; continue; }
+		if (s < 0) s = i;
+		e = i;
+		if (LIST_RE.test(lines[i]!)) list = true;
+	}
+	return s < 0 ? null : [s, e + 1];
+}
+
+/** 「## 今日总结」下第一段（没有这一节取正文第一段）：普通段落并成一行；分点写的一条一行，保留缩进 */
+export function firstParagraph(content: string, heading: string): string {
+	const { lines } = splitLines(content);
+	const h = findHeading(lines, heading);
+	const range = paragraphRange(lines, h >= 0 ? h + 1 : frontmatterEnd(lines), h >= 0 ? sectionEnd(lines, h) : lines.length, true);
+	if (!range) return '';
+	const para = lines.slice(range[0], range[1]).filter((l) => l.trim());
+	if (!para.some((l) => LIST_RE.test(l))) return para.map((l) => l.trim()).join(' ');
+	const base = Math.min(...para.map(indentWidth));
+	return para.map((l) => (base ? ' '.repeat(indentWidth(l) - base) + l.trim() : l.trimEnd())).join('\n');
+}
+
+export interface SummaryLine {
+	text: string;
+	/** 「- 」「* 」「+ 」开头的分点：前面画圆点，不显示符号 */
+	bullet: boolean;
+	/** 缩进的下一级 */
+	sub: boolean;
+}
+
+/** 总结拆成显示用的几行；只有一行普通文字时也是一行 */
+export function summaryLines(text: string): SummaryLine[] {
+	return text.split(/\r?\n/).filter((l) => l.trim()).map((l) => {
+		const m = /^[-*+]\s+(.*)$/.exec(l.trim());
+		return { text: m ? m[1]!.trim() : l.trim(), bullet: !!m, sub: indentWidth(l) > 0 };
+	});
+}
+
+// ---------- 对某一行的改动：先核对那一行，再改；核对不上返回 null，不改 ----------
+
+export function editLine(content: string, line: number, expected: string, fn: (l: string) => string | null): string | null {
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, line, expected);
+	if (at < 0) return null;
+	const next = fn(lines[at]!);
+	if (next === null) return null;
+	lines[at] = next;
+	return joinLines(lines, eol);
+}
+
+/** 剪走一条待办连同子行，返回剪后的全文和剪下的几行 */
+export function takeBlock(content: string, line: number, expected: string): { content: string; block: string[] } | null {
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, line, expected);
+	if (at < 0) return null;
+	const [s, e] = blockRange(lines, at);
+	const block = lines.splice(s, e - s);
+	return { content: joinLines(lines, eol), block };
+}
+
+/** 在某条待办（连同子行）下面插几行，缩进和它一样 */
+export function insertAfterBlock(content: string, line: number, expected: string, add: string[]): string | null {
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, line, expected);
+	if (at < 0) return null;
+	const [, e] = blockRange(lines, at);
+	lines.splice(e, 0, ...add);
+	return joinLines(lines, eol);
+}
+
+/** 只取配置标题或旧标题「## 五年日记」下第一段（分点写的一条一行）；没有总结节就返回空串。 */
+export function ownSummary(content: string, heading: string): string {
+	const { lines } = splitLines(content);
+	for (const h of [heading, '## 五年日记']) {
+		if (findHeading(lines, h) >= 0) return firstParagraph(content, h);
+	}
+	return '';
+}
+
+/** 今日总结（日记模板设计第十一节）：「## 今日总结」下第一段；早先写成「## 五年日记」的也认；都没有时取正文第一段（不算列表、引用、注释） */
+export function summaryOf(content: string, heading: string): string {
+	const summary = ownSummary(content, heading);
+	if (summary) return summary;
+	const { lines } = splitLines(content);
+	// 总结节存在但为空时仍返回空串，保留旧行为，不带出别处的正文。
+	if ([heading, '## 五年日记'].some((h) => findHeading(lines, h) >= 0)) return '';
+	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
+		const l = (lines[i] ?? '').trim();
+		if (!l || parseHeading(l)) continue;
+		if (/^([-*+>|]|\d+[.)]|<!--)/.test(l)) continue;
+		return l;
+	}
+	return '';
+}
+
+/** 写今日总结：换掉「## 今日总结」下第一段（分点写的换掉整组分点）；没有这一段就插在标题下；没有这个标题就在属性区后面补上标题。
+ * 写进来的文字里有分点就一条一行原样写，否则并成一行 */
+export function setFirstParagraph(content: string, heading: string, text: string): string {
+	const { lines, eol } = splitLines(content);
+	const rows = text.split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim());
+	const one = rows.some((l) => LIST_RE.test(l)) ? rows : rows.length ? [rows.map((l) => l.trim()).join(' ')] : [];
+	const h = findHeading(lines, heading);
+	if (h < 0) {
+		const at = frontmatterEnd(lines);
+		const { level, text: ht } = normalizeHeading(heading);
+		const add = [`${'#'.repeat(level)} ${ht}`, '', ...one, ''];
+		let pos = at;
+		if (at > 0) {
+			if (lines[at] === '') pos = at + 1;
+			else add.unshift('');
+		}
+		lines.splice(pos, 0, ...add);
+		return joinLines(lines, eol);
+	}
+	const range = paragraphRange(lines, h + 1, sectionEnd(lines, h), false);
+	if (range) {
+		lines.splice(range[0], range[1] - range[0], ...one);
+	} else if (one.length) {
+		if (lines[h + 1] === '') lines.splice(h + 2, 0, ...one, ...(lines[h + 2] !== undefined && lines[h + 2] !== '' ? [''] : []));
+		else lines.splice(h + 1, 0, '', ...one, '');
+	}
+	return joinLines(lines, eol);
+}
+
+/** 往某个标题下追加；没有这个标题时补在另一个标题前面（「## 日程」放在「## 待办」前面，期间与日程.md 第六节）；那个也没有就补在文末 */
+export function insertUnderHeadingBefore(content: string, heading: string, add: string[], before: string): string {
+	const { lines, eol } = splitLines(content);
+	if (findHeading(lines, heading) >= 0) return insertUnderHeading(content, heading, add);
+	const b = findHeading(lines, before);
+	if (b < 0) return insertUnderHeading(content, heading, add);
+	const { level, text } = normalizeHeading(heading);
+	lines.splice(b, 0, `${'#'.repeat(level)} ${text}`, '', ...add, '');
+	return joinLines(lines, eol);
+}
+
+/** 整篇里「## 日程」下面的日程行（行号是整篇里的） */
+export function parseSchedules(content: string, heading: string): { line: number; raw: string }[] {
+	const { lines } = splitLines(content);
+	const h = findHeading(lines, heading);
+	if (h < 0) return [];
+	const end = sectionEnd(lines, h);
+	const out: { line: number; raw: string }[] = [];
+	for (let i = h + 1; i < end; i++) {
+		const l = lines[i] ?? '';
+		if (/^[-*+] \d{1,2}:\d{2}/.test(l)) out.push({ line: i, raw: l });
+	}
+	return out;
+}
+
+/** 删掉一行（日程）：先核对那一行还是读到时那样；对不上返回 null */
+export function removeLine(content: string, line: number, expected: string): string | null {
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, line, expected);
+	if (at < 0) return null;
+	lines.splice(at, 1);
+	return joinLines(lines, eol);
+}
+
+/** 文字里归到项目：去掉原来指向项目的 [[链接]]，在末尾加 [[项目名]]；name 为空＝只去掉 */
+export function withProjectLink(text: string, name: string | null, isProject: (target: string) => boolean, linktext = name): string {
+	const cleaned = text.replace(/\s*\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]/g, (m, target: string) =>
+		(isProject(target) || isProject(target.split('/').pop() ?? target) ? '' : m)).trim();
+	return name ? `${cleaned} [[${linktext === name ? name : `${linktext}|${name}`}]]` : cleaned;
+}
+
+/** 总结是不是分点写的（有分点，或不止一行）：是就一条一行显示 */
+export function isListSummary(text: string): boolean {
+	const lines = summaryLines(text);
+	return lines.length > 1 || lines.some((l) => l.bullet);
+}

@@ -1,0 +1,46 @@
+{
+	"name": "lexdays",
+	"version": "1.0.0",
+	"description": "A local Markdown planner for Obsidian: today, weekly, monthly, five-year and project views.",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && svelte-check --tsconfig ./tsconfig.json --threshold error && node esbuild.config.mjs production",
+		"test": "vitest run",
+		"check": "tsc -noEmit -skipLibCheck && svelte-check --tsconfig ./tsconfig.json --threshold error",
+		"lint": "eslint src manifest.json --max-warnings 0 && node scripts/check-styles.mjs",
+		"version": "node version-bump.mjs && git add manifest.json versions.json"
+	},
+	"keywords": [
+		"obsidian",
+		"planner",
+		"bullet-journal",
+		"daily-notes"
+	],
+	"license": "MIT",
+	"devDependencies": {
+		"@eslint/js": "^9.39.5",
+		"@types/node": "^22.20.7",
+		"esbuild": "^0.28.2",
+		"esbuild-svelte": "^0.9.5",
+		"eslint": "^9.39.5",
+		"eslint-plugin-obsidianmd": "^0.6.0",
+		"globals": "^17.14.0",
+		"jiti": "^2.7.0",
+		"obsidian": "^1.14.4",
+		"svelte": "^5.59.2",
+		"svelte-check": "^4.7.8",
+		"typescript": "^5.9.3",
+		"typescript-eslint": "^8.74.0",
+		"vitest": "4.1.12"
+	},
+	"homepage": "https://github.com/Lynn-x/LexDays",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Lynn-x/LexDays.git"
+	},
+	"bugs": {
+		"url": "https://github.com/Lynn-x/LexDays/issues"
+	}
+}

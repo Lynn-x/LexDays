@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+scratch/
+.vscode
+.idea
+# 构建产物：main.js、styles.css 由 npm run build 生成
+/main.js
+/styles.css
+*.map
+# Obsidian 存的设置
+data.json
