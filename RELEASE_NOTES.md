@@ -1,5 +1,31 @@
 # Release notes / 版本说明
 
+## 1.0.1
+
+### English
+
+- Use Obsidian's CSS and element APIs for font suggestions, settings, project menus and tooltips, and the guided tour.
+- Narrow the host date and daily-note configuration types; safely ignore malformed core daily-note options.
+- Keep the repository license as the standard MIT text. Font licenses remain in the third-party notices.
+- Publish the three plugin files with GitHub build provenance attestations. SHA-256 checksums are listed below.
+
+### 中文
+
+- 字体建议、设置、项目菜单与提示、新手引导统一使用 Obsidian 的样式和元素接口。
+- 明确日期与核心日记配置的读取类型，异常配置安全回退。
+- LICENSE 保留标准 MIT 原文，字体授权继续见第三方声明。
+- Release 仅提供插件三件套，并附 GitHub 构建来源证明；SHA-256 校验值见下方。
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+2185cc799e9ce43178ec5d1e7ae2331f37a238af7c558206a3eac4b4ea73a8d2  main.js
+925ba105253264bbb78e53751da2bdd5a9f85e0208f7a03af8fbbe5dee362709  manifest.json
+7da6b5f41315b6503cadd2dd80ba512cf99e6058b63030f6d0578c3d9e1ceeb4  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.0.0
 
 Initial release. Community-directory availability depends on listing approval.

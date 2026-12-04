@@ -3212,3 +3212,4 @@ body.theme-dark .lp-ptip { --lp-ptip-bg: color-mix(in oklab, var(--lp-ptip-pc) 7
 @media (prefers-reduced-motion: reduce) {
   .lp-pdot::before, .lp-ptip { transition: none; }
 }
+.lp-font-suggest { font-family: var(--lp-suggest-font); }

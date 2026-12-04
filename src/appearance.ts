@@ -64,7 +64,7 @@ export function applyAppearance(doc: Document, s: LexDaysSettings, showLunar: bo
 	if (s.inkBold) on.push('planner-ink-bold');
 	if (s.scriptFont !== 'mrs') on.push(`planner-script-${s.scriptFont}`);
 	b.addClasses(on);
-	const set = (k: string, v: string) => (v ? b.style.setProperty(k, v) : b.style.removeProperty(k));
+	const set = (k: string, v: string) => b.setCssProps({ [k]: v });
 	// 整体缩放：百分比 → 倍数；100% 时不设，走样式里的默认 1
 	const zoom = (v: number) => (Number.isFinite(v) && v !== 100 ? String(Math.min(140, Math.max(80, v)) / 100) : '');
 	set('--lp-side-zoom', zoom(s.sideZoom));
@@ -79,5 +79,5 @@ export function clearAppearance(doc: Document): void {
 	doc.body.removeAttribute('data-lp-palette');
 	doc.getElementById(MARKER_ID)?.remove();
 	doc.body.removeClasses(CLASSES);
-	for (const v of VARS) doc.body.style.removeProperty(v);
+	for (const v of VARS) doc.body.setCssProps({ [v]: '' });
 }

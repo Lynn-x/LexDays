@@ -89,7 +89,7 @@ describe('项目圆点的气泡位置', () => {
 describe('项目圆点的气泡：只有一个、只写项目名、和圆点同色', () => {
 	const read = (path: string) => readFileSync(path, 'utf8');
 	/** 够用的假节点：没有 DOM 环境，只记属性、子节点和监听 */
-	function fakeEl(attrs: Record<string, string> = {}, parent: unknown = null) {
+	function baseEl(attrs: Record<string, string> = {}, parent: unknown = null) {
 		const map = new Map(Object.entries(attrs));
 		const on = new Map<string, (e: unknown) => void>();
 		return {
@@ -103,6 +103,9 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 			removeEventListener: (name: string) => { on.delete(name); },
 		};
 	}
+	function fakeEl(attrs: Record<string, string> = {}, parent: unknown = null) {
+		return withDomHelpers(baseEl(attrs, parent), () => withDomHelpers(baseEl(), () => baseEl()));
+	}
 
 	it('圆点上没有 aria-label、title：不招来 Obsidian 自己的提示', () => {
 		const markup = read('src/views/ProjectDot.svelte').split('</script>')[1]!.replace(/<!--[\s\S]*?-->/g, '');
@@ -110,7 +113,7 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 		expect(markup).not.toMatch(/aria-label|title/);
 	});
 	it('气泡里只有项目名，不带待办或日程的正文', () => {
-		const doc = { createElement: () => fakeEl() } as unknown as Document;
+		const doc = { body: fakeEl() } as unknown as Document;
 		const el = tipElement(doc, { project: '冬季半马体能计划', tone: 'lp-pc-green' }) as unknown as ReturnType<typeof fakeEl>;
 		expect(el.className).toBe('lp-ptip lp-pc-green');
 		expect(el.getAttribute('aria-label')).toBeNull();
@@ -161,3 +164,4 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 		expect(read('src/views/projectTip.ts')).toContain("'--lp-pc'");
 	});
 });
+import { withDomHelpers } from './dom-helpers';

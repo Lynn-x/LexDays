@@ -31,7 +31,8 @@ export class FontSuggest extends AbstractInputSuggest<string> {
 
 	renderSuggestion(name: string, el: HTMLElement): void {
 		el.setText(name);
-		el.setCssProps({ 'font-family': `"${name.replace(/"/g, '')}"` });
+		el.addClass('lp-font-suggest');
+		el.setCssProps({ '--lp-suggest-font': `"${name.replace(/["\\\r\n]/g, '')}"` });
 	}
 
 	selectSuggestion(name: string): void {

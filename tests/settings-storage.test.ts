@@ -281,7 +281,7 @@ describe('设置页存储入口', () => {
 				blur: () => el.emit('blur'),
 				focus: vi.fn(),
 			};
-			return el;
+			return withDomHelpers(el, makeEl);
 		};
 		const docListeners: Record<string, ((e: Record<string, unknown>) => void)[]> = {};
 		const doc: Record<string, unknown> & { body: FakeEl } = {
@@ -354,3 +354,4 @@ describe('设置页存储入口', () => {
 		expect(DEFAULT_SETTINGS.skipHeadings).toEqual(['## 今日会议概要']); expect(DEFAULT_SETTINGS.blocks.todo).toBe(true);
 	});
 });
+import { withDomHelpers } from './dom-helpers';

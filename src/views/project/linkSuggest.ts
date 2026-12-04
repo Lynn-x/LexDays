@@ -117,15 +117,15 @@ export function projectSuggest(node: HTMLInputElement | HTMLTextAreaElement, ini
 		const rect = node.getBoundingClientRect();
 		const win = node.ownerDocument.defaultView ?? window;
 		const maxW = Math.min(280, Math.max(200, Math.round(rect.width)));
-		container.style.width = `${maxW}px`;
+		container.setCssStyles({ width: `${maxW}px` });
 		const left = Math.max(8, Math.min(rect.left, win.innerWidth - maxW - 8));
-		container.style.left = `${Math.round(left)}px`;
+		container.setCssStyles({ left: `${Math.round(left)}px` });
 		const popH = Math.min(240, container.offsetHeight || 160);
 		const spaceBelow = win.innerHeight - rect.bottom - 8;
 		if (spaceBelow < popH && rect.top > spaceBelow + 24) {
-			container.style.top = `${Math.max(8, Math.round(rect.top - popH - 4))}px`;
+			container.setCssStyles({ top: `${Math.max(8, Math.round(rect.top - popH - 4))}px` });
 		} else {
-			container.style.top = `${Math.round(rect.bottom + 4)}px`;
+			container.setCssStyles({ top: `${Math.round(rect.bottom + 4)}px` });
 		}
 	}
 
@@ -154,7 +154,7 @@ export function projectSuggest(node: HTMLInputElement | HTMLTextAreaElement, ini
 		if (!items.length) { close(); return; }
 		const doc = node.ownerDocument;
 		if (!container) {
-			container = doc.createElement('div');
+			container = doc.body.createDiv();
 			container.className = 'suggestion-container lp-pj-suggest';
 			container.setAttribute('role', 'listbox');
 			doc.body.appendChild(container);

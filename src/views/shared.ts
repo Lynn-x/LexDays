@@ -370,16 +370,14 @@ function menuDoc(at: MenuTrigger): Document | null {
 function categoryMenuTitle(doc: Document | null, category: Pick<Category, 'name' | 'color'>): string | DocumentFragment {
 	if (!doc) return category.name;
 	const frag = doc.createDocumentFragment();
-	const row = doc.createElement('span');
+	const row = doc.body.createSpan();
 	row.className = 'lp-cat-menu-item';
-	const dot = doc.createElement('span');
+	const dot = row.createSpan();
 	dot.className = `lp-cat-menu-dot lp-pc-${category.color}`;
 	dot.setAttribute('aria-hidden', 'true');
-	const label = doc.createElement('span');
+	const label = row.createSpan();
 	label.className = 'lp-cat-menu-label';
 	label.textContent = category.name;
-	row.appendChild(dot);
-	row.appendChild(label);
 	frag.appendChild(row);
 	return frag;
 }

@@ -21,13 +21,12 @@ export function placeTip(anchor: TipAnchor, size: TipSize, viewport: TipSize, ga
 
 /** 气泡里只有项目名一行字；正文就在圆点旁边，不再重复。 */
 export function tipElement(doc: Document, info: ProjectTipInfo): HTMLElement {
-	const el = doc.createElement('div');
+	const el = doc.body.createDiv();
 	el.className = `lp-ptip ${info.tone}`;
 	el.setAttribute('role', 'tooltip');
-	const name = doc.createElement('span');
+	const name = el.createSpan();
 	name.className = 'lp-ptip-n';
 	name.textContent = info.project;
-	el.appendChild(name);
 	return el;
 }
 
@@ -61,14 +60,13 @@ export function projectTip(node: HTMLElement, info: ProjectTipInfo) {
 		const cs = win().getComputedStyle(node);
 		for (const v of ['--lp-k', '--lp-pc']) {
 			const val = cs.getPropertyValue(v).trim();
-			if (val) el.style.setProperty(v, val);
+			if (val) el.setCssProps({ [v]: val });
 		}
 		doc.body.appendChild(el);
 		const place = placeTip(node.getBoundingClientRect(), { width: el.offsetWidth, height: el.offsetHeight },
 			{ width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight }, TIP_GAP);
-		el.style.left = `${place.left}px`;
-		el.style.top = `${place.top}px`;
-		el.style.setProperty('--lp-ptip-ax', `${place.arrow}px`);
+		el.setCssStyles({ left: `${place.left}px`, top: `${place.top}px` });
+		el.setCssProps({ '--lp-ptip-ax': `${place.arrow}px` });
 		el.classList.toggle('is-down', !place.up);
 		tip = el;
 		node.classList.add('is-open');

@@ -50,9 +50,10 @@ it('分类菜单用原生 DocumentFragment 在每项前绘制对应色槽圆点'
 			setAttribute: (k, v) => { node.attrs[k] = v; },
 			appendChild: (c) => { node.children.push(c); return c; },
 		};
-		return node;
+		return withDomHelpers(node, makeNode);
 	};
 	const doc = {
+		body: makeNode('body'),
 		createDocumentFragment: () => {
 			const frag = makeNode('#fragment');
 			Object.defineProperty(frag, 'textContent', {
@@ -77,3 +78,4 @@ it('分类菜单用原生 DocumentFragment 在每项前绘制对应色槽圆点'
 	expect(dots).toEqual(['lp-cat-menu-dot lp-pc-blue', 'lp-cat-menu-dot lp-pc-green', 'lp-cat-menu-dot lp-pc-orange']);
 	expect(Menu.latest.items[3]!.titleFragment).toBeUndefined();
 });
+import { withDomHelpers } from './dom-helpers';

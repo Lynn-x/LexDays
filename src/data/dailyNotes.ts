@@ -1,8 +1,12 @@
 // 日记存储的唯一入口：独立配置，或跟随已启用的 Obsidian 核心日记。
-import { type App, moment, normalizePath, TFile, TFolder } from 'obsidian';
+import { type App, moment as hostMoment, normalizePath, TFile, TFolder } from 'obsidian';
 import type { FolderLayout, LexDaysSettings } from '../settings/defaults';
 import { getLang, storageDefaults } from '../i18n';
 import { addDays, isoWeek, weekStart } from '../domain/dates';
+
+// Keep the host date API narrow even when a review environment lacks Moment's declarations.
+interface NoteMoment { format(pattern: string): string; isValid(): boolean }
+const moment = hostMoment as unknown as (input?: string, format?: string, strict?: boolean) => NoteMoment;
 
 export interface DailyNoteSettings {
 	folder: string;
@@ -17,7 +21,7 @@ export interface DailyStorageSettings extends DailyNoteSettings {
 
 interface InternalPlugins {
 	internalPlugins?: {
-		getPluginById?: (id: string) => { enabled?: boolean; instance?: { options?: Partial<DailyNoteSettings> } } | null;
+		getPluginById?: (id: string) => { enabled?: boolean; instance?: { options?: unknown } } | null;
 	};
 	plugins?: { getPlugin?: (id: string) => { settings?: Record<string, unknown> } | null };
 }
@@ -34,11 +38,12 @@ export function legacyDailyNoteSettings(app: App): DailyNoteSettings {
 	return normalizeSettings((app as unknown as InternalPlugins).internalPlugins?.getPluginById?.('daily-notes')?.instance?.options ?? {});
 }
 
-function normalizeSettings(opts: Partial<DailyNoteSettings>): DailyNoteSettings {
+function normalizeSettings(value: unknown): DailyNoteSettings {
+	const opts = value && typeof value === 'object' ? value as Record<string, unknown> : {};
 	return {
-		folder: normalizeFolder(opts.folder ?? ''),
-		format: opts.format?.trim() || 'YYYY-MM-DD',
-		template: opts.template?.trim() ?? '',
+		folder: normalizeFolder(typeof opts.folder === 'string' ? opts.folder : ''),
+		format: typeof opts.format === 'string' && opts.format.trim() ? opts.format.trim() : 'YYYY-MM-DD',
+		template: typeof opts.template === 'string' ? opts.template.trim() : '',
 	};
 }
 

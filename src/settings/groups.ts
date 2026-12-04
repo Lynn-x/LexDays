@@ -236,12 +236,12 @@ function openSlotPicker(anchor: HTMLButtonElement, current: ColorKey, onPick: (c
 	closeSlotPicker();
 	const doc = anchor.ownerDocument;
 	const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
-	const pop = doc.createElement('div');
+	const pop = doc.body.createDiv();
 	pop.className = 'lp-slot-pop';
 	pop.setAttribute('role', 'dialog');
 	pop.setAttribute('aria-label', t('颜色'));
 
-	const grid = doc.createElement('div');
+	const grid = pop.createDiv();
 	grid.className = 'lp-slot-grid';
 
 	let closed = false;
@@ -273,7 +273,7 @@ function openSlotPicker(anchor: HTMLButtonElement, current: ColorKey, onPick: (c
 	anchor.setAttribute('aria-expanded', 'true');
 
 	for (const [key, label] of COLORS) {
-		const btn = doc.createElement('button');
+		const btn = grid.createEl('button');
 		btn.type = 'button';
 		const active = key === current;
 		btn.className = active ? `lp-slot-btn lp-pc-${key} is-active` : `lp-slot-btn lp-pc-${key}`;
@@ -285,11 +285,10 @@ function openSlotPicker(anchor: HTMLButtonElement, current: ColorKey, onPick: (c
 			close();
 			if (key !== current) onPick(key);
 		});
-		grid.appendChild(btn);
+
 	}
 
-	pop.appendChild(grid);
-	doc.body?.appendChild(pop);
+
 
 	if (typeof anchor.getBoundingClientRect === 'function' && typeof pop.getBoundingClientRect === 'function') {
 		const ar = anchor.getBoundingClientRect();
@@ -299,8 +298,7 @@ function openSlotPicker(anchor: HTMLButtonElement, current: ColorKey, onPick: (c
 		const left = Math.max(8, Math.min(ar.left, vw - pr.width - 8));
 		const below = ar.bottom + 6;
 		const top = below + pr.height <= vh - 8 ? below : Math.max(8, ar.top - pr.height - 6);
-		pop.style.left = `${left}px`;
-		pop.style.top = `${top}px`;
+		pop.setCssStyles({ left: `${left}px`, top: `${top}px` });
 	}
 
 	const bind = () => {
@@ -335,8 +333,7 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 		name: t('色板'),
 		render: (setting) => {
 			setting.settingEl.addClass('lp-palette-item');
-			const doc = setting.controlEl.ownerDocument;
-			const grid = doc.createElement('div');
+			const grid = setting.controlEl.createDiv();
 			grid.className = 'lp-palette-grid';
 			grid.setAttribute('role', 'radiogroup');
 			grid.setAttribute('aria-label', t('色板'));
@@ -350,35 +347,34 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 				}
 			};
 			for (const [id, label] of PALETTES) {
-				const btn = doc.createElement('button');
+				const btn = grid.createEl('button');
 				btn.type = 'button';
 				btn.className = 'lp-palette-card';
 				btn.setAttribute('data-lp-palette', id);
 				btn.setAttribute('role', 'radio');
-				const nameEl = doc.createElement('span');
+				const nameEl = btn.createSpan();
 				nameEl.className = 'lp-palette-name';
 				nameEl.textContent = t(label);
-				const dotsEl = doc.createElement('span');
+				const dotsEl = btn.createSpan();
 				dotsEl.className = 'lp-palette-dots';
 				dotsEl.setAttribute('aria-hidden', 'true');
 				for (const color of CHROMATIC_COLORS) {
-					const dot = doc.createElement('span');
+					const dot = dotsEl.createSpan();
 					dot.className = `lp-palette-dot lp-pc-${color}`;
-					dotsEl.appendChild(dot);
+
 				}
-				btn.appendChild(nameEl);
-				btn.appendChild(dotsEl);
+
 				btn.addEventListener('click', () => {
 					if (activeId === id) return;
 					activeId = id;
 					sync();
 					void setVal('colorPalette', id);
 				});
-				grid.appendChild(btn);
+
 				cards.set(id, btn);
 			}
 			sync();
-			setting.controlEl.appendChild(grid);
+
 		},
 	});
 
@@ -387,20 +383,19 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 		name: t('分类'),
 		render: (setting) => {
 			setting.settingEl.addClass('lp-cat-block');
-			const doc = setting.controlEl.ownerDocument;
-			const wrap = doc.createElement('div');
+			const wrap = setting.controlEl.createDiv();
 			wrap.className = 'lp-cat-wrap';
-			const list = doc.createElement('div');
+			const list = wrap.createDiv();
 			list.className = 'lp-cat-list';
 
 			const updateCategory = (id: string, patch: { name?: string; color?: ColorKey }) =>
 				setVal('categories', plugin.settings.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)));
 
 			for (const category of plugin.settings.categories) {
-				const row = doc.createElement('div');
+				const row = list.createDiv();
 				row.className = 'lp-cat-item';
 
-				const dotBtn = doc.createElement('button');
+				const dotBtn = row.createEl('button');
 				dotBtn.type = 'button';
 				dotBtn.className = `lp-cat-dot-btn lp-pc-${category.color}`;
 				dotBtn.setAttribute('aria-label', `${category.name} · ${t(colorLabel(category.color))}`);
@@ -412,10 +407,10 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 					openSlotPicker(dotBtn, category.color, (color) => void updateCategory(category.id, { color }));
 				});
 
-				const main = doc.createElement('div');
+				const main = row.createDiv();
 				main.className = 'lp-cat-main';
 
-				const input = doc.createElement('input');
+				const input = main.createEl('input');
 				input.type = 'text';
 				input.className = 'lp-cat-name-input';
 				input.value = category.name;
@@ -441,16 +436,16 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 						input.blur();
 					}
 				});
-				main.appendChild(input);
+
 
 				if (category.name !== category.id) {
-					const idEl = doc.createElement('span');
+					const idEl = main.createSpan();
 					idEl.className = 'lp-cat-id';
 					idEl.textContent = `#${category.id}`;
-					main.appendChild(idEl);
+
 				}
 
-				const delBtn = doc.createElement('button');
+				const delBtn = row.createEl('button');
 				delBtn.type = 'button';
 				delBtn.className = 'clickable-icon lp-cat-del';
 				delBtn.setAttribute('aria-label', t('删除'));
@@ -461,26 +456,23 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 					void setVal('categories', plugin.settings.categories.filter((c) => c.id !== category.id));
 				});
 
-				row.appendChild(dotBtn);
-				row.appendChild(main);
-				row.appendChild(delBtn);
-				list.appendChild(row);
+
 			}
 
-			const addRow = doc.createElement('div');
+			const addRow = wrap.createDiv();
 			addRow.className = 'lp-cat-add';
-			const addIcon = doc.createElement('span');
+			const addIcon = addRow.createSpan();
 			addIcon.className = 'lp-cat-add-ic';
 			addIcon.setAttribute('aria-hidden', 'true');
 			setIcon(addIcon, 'plus');
 
-			const addInput = doc.createElement('input');
+			const addInput = addRow.createEl('input');
 			addInput.type = 'text';
 			addInput.className = 'lp-cat-add-input';
 			addInput.placeholder = t('添加分类');
 			addInput.setAttribute('aria-label', t('添加分类'));
 
-			const addBtn = doc.createElement('button');
+			const addBtn = addRow.createEl('button');
 			addBtn.type = 'button';
 			addBtn.className = 'lp-cat-add-btn';
 			addBtn.textContent = t('添加');
@@ -514,13 +506,8 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 			});
 			addBtn.addEventListener('click', submitAdd);
 
-			addRow.appendChild(addIcon);
-			addRow.appendChild(addInput);
-			addRow.appendChild(addBtn);
 
-			wrap.appendChild(list);
-			wrap.appendChild(addRow);
-			setting.controlEl.appendChild(wrap);
+
 		},
 	});
 

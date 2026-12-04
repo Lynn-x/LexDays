@@ -48,26 +48,27 @@ jobs:
       - run: npm run check
       - run: npm run lint
       - run: npm run build
-      - name: Package release files and licenses
+      - name: Write release asset checksums into notes
         run: |
-          mkdir release
-          cp main.js styles.css manifest.json versions.json LICENSE PRIVACY.md README.md README.zh-CN.md THIRD_PARTY_NOTICES.md RELEASE_NOTES.md release/
-          cp -R licenses release/
-          cd release
-          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../SHA256SUMS.txt
-          cp ../SHA256SUMS.txt .
-          zip -qr "../LexDays-${GITHUB_REF_NAME}.zip" .
-      - uses: actions/attest-build-provenance@v4.2.2
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          const sums = ['main.js', 'manifest.json', 'styles.css'].map((name) =>
+            createHash('sha256').update(readFileSync(name)).digest('hex') + '  ' + name).join('\n');
+          const block = '<!-- release-sha256:start -->\n```text\n' + sums + '\n```\n<!-- release-sha256:end -->';
+          const notes = readFileSync('RELEASE_NOTES.md', 'utf8');
+          writeFileSync('RELEASE_NOTES.md', notes.replace(/<!-- release-sha256:start -->[\s\S]*?<!-- release-sha256:end -->/, block));
+          NODE
+      - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             main.js
             manifest.json
             styles.css
-            SHA256SUMS.txt
-      - name: Create draft release
+      - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" --verify-tag \
-            --title "${GITHUB_REF_NAME}" --draft --notes-file RELEASE_NOTES.md \
-            main.js manifest.json styles.css SHA256SUMS.txt "LexDays-${GITHUB_REF_NAME}.zip"
+            --title "${GITHUB_REF_NAME}" --notes-file RELEASE_NOTES.md \
+            main.js manifest.json styles.css

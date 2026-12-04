@@ -9,6 +9,7 @@ function documentFixture() {
 		removeAttribute: (key: string) => attrs.delete(key),
 		removeClasses: vi.fn(), addClasses: vi.fn(),
 		style: { setProperty: vi.fn(), removeProperty: vi.fn() },
+		setCssProps: vi.fn(),
 	};
 	const doc = { body, getElementById: () => ({ remove: vi.fn() }) } as unknown as Document;
 	return { doc, attrs };

@@ -30,7 +30,7 @@ export const mountTourRenderer: TourRendererFactory = (callbacks) => {
 				return;
 			}
 			const doc = state.targetDoc;
-			if (!doc?.body || typeof doc.body.appendChild !== 'function' || !('createElement' in doc)) {
+			if (!doc?.body || typeof doc.body.createDiv !== 'function') {
 				teardown();
 				return;
 			}
@@ -39,9 +39,7 @@ export const mountTourRenderer: TourRendererFactory = (callbacks) => {
 				return;
 			}
 			teardown();
-			const container = doc.createElement('div');
-			container.className = 'lp-tour-mount';
-			doc.body.appendChild(container);
+			const container = doc.body.createDiv({ cls: 'lp-tour-mount' });
 			host = container;
 			mountedDoc = doc;
 			component = mount(TourOverlay, {

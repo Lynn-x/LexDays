@@ -23,14 +23,14 @@ function fakeDoc() {
 		isConnected: boolean;
 		remove: ReturnType<typeof vi.fn>;
 	}
-	const body = {
+	const body = withDomHelpers({
 		children,
 		appendChild: vi.fn((el: FakeEl) => {
 			el.isConnected = true;
 			children.push(el);
 			return el;
 		}),
-	};
+	}, () => createElement());
 	const createElement = vi.fn(() => {
 		const el: FakeEl = {
 			className: '',
@@ -106,7 +106,7 @@ describe('新手引导渲染器挂载与跨窗口迁移', () => {
 		// First active render mounts into main document body
 		const s1 = makeState(main.doc, { phase: 'welcome' });
 		renderer.render(s1);
-		expect(main.createElement).toHaveBeenCalledWith('div');
+		expect(main.createElement).toHaveBeenCalledOnce();
 		expect(main.children).toHaveLength(1);
 		expect(main.children[0]?.className).toBe('lp-tour-mount');
 		expect(mountMock).toHaveBeenCalledOnce();
@@ -287,3 +287,4 @@ describe('TourOverlay 分点正文与洞内结构渲染', () => {
 		expect(done.match(/<li/g)).toHaveLength(2); expect(done).not.toContain('lp-tour-body');
 	});
 });
+import { withDomHelpers } from './dom-helpers';
