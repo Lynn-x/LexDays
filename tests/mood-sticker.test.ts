@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import esbuild from 'esbuild';
+import esbuildSvelte from 'esbuild-svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => import('./support/obsidian'));
 import type LexDaysPlugin from '../src/main';
+import type { PlannerView } from '../src/views/PlannerView';
 import { TaskIndex } from '../src/data/index';
+import { Projects } from '../src/data/projects';
 import { MOODS, moodSticker, stickerTilt } from '../src/domain/mood';
 import { initialSettings } from '../src/settings/defaults';
 import { setLang } from '../src/i18n';
 import { fiveModel } from '../src/stores/five';
+import { monthModel } from '../src/stores/month';
 import { vaultHarness } from './support/obsidian';
 
 describe('心情 → 贴纸', () => {
@@ -120,5 +126,122 @@ describe('五年视图带出心情贴纸', () => {
 		const years = fiveModel(h.plugin, '2026-11-30').days[0]!.years;
 		expect(years.at(-1)?.mood).toEqual({ kind: 'calm', label: 'Good' });
 		expect(years[2]?.mood?.label).toBe('开心');
+	});
+});
+
+describe('月视图日期数字旁缩小版心情贴纸（Item #70：移除 lp-mood-* 整格底色，复用 MoodSticker）', () => {
+	type MonthProps = { plugin: LexDaysPlugin; view: PlannerView; anchor: string; tick: number; onWeek: (d: string) => void };
+	let renderMonth: ((props: MonthProps) => { body: string }) | undefined;
+
+	async function loadMonthRenderer(): Promise<(props: MonthProps) => { body: string }> {
+		if (renderMonth) return renderMonth;
+		const support = JSON.stringify(path.resolve('tests/support/obsidian.ts'));
+		const built = await esbuild.build({
+			stdin: {
+				contents: `import { render } from 'svelte/server'; import Month from './src/views/planner/Month.svelte'; export const renderMonth = (props) => render(Month, { props });`,
+				resolveDir: process.cwd(),
+				loader: 'ts',
+			},
+			bundle: true,
+			write: false,
+			format: 'esm',
+			platform: 'node',
+			conditions: ['svelte', 'node'],
+			plugins: [
+				{
+					name: 'obsidian-stub',
+					setup(b) {
+						b.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'stub' }));
+						b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+							contents: `export * from ${support}; export class ItemView {} export const Keymap = { isModEvent: () => false };`,
+							loader: 'ts',
+							resolveDir: process.cwd(),
+						}));
+					},
+				},
+				esbuildSvelte({ compilerOptions: { generate: 'server' } }),
+			],
+		});
+		const code = built.outputFiles[0]!.text;
+		const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`) as { renderMonth: (props: MonthProps) => { body: string } };
+		renderMonth = mod.renderMonth;
+		return renderMonth;
+	}
+
+	beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 11, 5, 12)); setLang('zh'); });
+	afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); setLang('zh'); });
+
+	async function setupMonth(showLunar = true) {
+		const h = vaultHarness();
+		const settings = initialSettings('zh', false);
+		settings.folderLayout = 'flat';
+		const index = new TaskIndex(h.app, () => settings);
+		const projects = new Projects(h.app);
+		const plugin = { app: h.app, settings, index, projects, showLunar: () => showLunar } as unknown as LexDaysPlugin;
+		h.add('日记/2026-11-30.md', '---\n心情: 4\n---\n');
+		h.add('日记/2026-12-01.md', '---\n心情: 4\n---\n');
+		h.add('日记/2026-12-02.md', '---\n心情: 开心\n---\n');
+		h.add('日记/2026-12-03.md', '---\nmood: tired\n---\n');
+		h.add('日记/2026-12-04.md', '## 待办\n- [ ] 没写心情的日子\n');
+		h.add('日记/2026-12-05.md', '---\n心情: 5\n---\n');
+		await index.build();
+		return { ...h, index, plugin };
+	}
+
+	it('monthModel 同时归一整数 1..5 与手写心情词；跨月灰格与无心情日留空；五档随语言翻译', async () => {
+		const h = await setupMonth();
+		const reads = h.cachedRead.mock.calls.length;
+		const days = monthModel(h.plugin, '2026-12-05').rows.flatMap((r) => r.days);
+		const moodOfDate = (d: string) => days.find((x) => x.date === d)?.mood;
+		expect(moodOfDate('2026-11-30')).toBeUndefined();
+		expect(moodOfDate('2026-12-01')).toEqual({ kind: 'calm', label: '不错' });
+		expect(moodOfDate('2026-12-02')).toEqual({ kind: 'happy', label: '开心' });
+		expect(moodOfDate('2026-12-03')).toEqual({ kind: 'tired', label: 'tired' });
+		expect(moodOfDate('2026-12-04')).toBeUndefined();
+		expect(moodOfDate('2026-12-05')).toEqual({ kind: 'happy', label: '很好' });
+		expect(h.cachedRead.mock.calls).toHaveLength(reads);
+
+		setLang('en');
+		const enDays = monthModel(h.plugin, '2026-12-05').rows.flatMap((r) => r.days);
+		expect(enDays.find((x) => x.date === '2026-12-01')?.mood).toEqual({ kind: 'calm', label: 'Good' });
+		expect(enDays.find((x) => x.date === '2026-12-02')?.mood).toEqual({ kind: 'happy', label: '开心' });
+	});
+
+	it('Month.svelte 在顶栏 .dh 右侧渲染放大版 MoodSticker，今天红圆圈旁正常展示，全表零 lp-mood-*', async () => {
+		const h = await setupMonth(true);
+		const renderSSR = await loadMonthRenderer();
+		const { body } = renderSSR({ plugin: h.plugin, view: {} as PlannerView, anchor: '2026-12-05', tick: 0, onWeek: vi.fn() });
+		expect(body).not.toContain('lp-mood-');
+		const headers = [...body.matchAll(/<div class="(dh[^"]*)"[^>]*>([\s\S]*?)<\/div>/g)];
+		const headerOf = (n: number, inMonth = true) => headers.find(([, cls, hd]) => cls!.includes('is-out') !== inMonth && hd!.includes(`>${n}</span>`))?.[2];
+		expect(headerOf(30, false)).not.toContain('lp-sticker');
+		expect(headerOf(1)).toContain('class="lp-sticker is-calm is-compact"');
+		expect(headerOf(1)).toContain('title="不错"');
+		expect(headerOf(1)).toContain(`--lp-stk-tilt: ${stickerTilt('2026-12-01')}deg`);
+		expect(headerOf(2)).toContain('class="lp-sticker is-happy is-compact"');
+		expect(headerOf(2)).toContain('title="开心"');
+		expect(headerOf(4)).not.toContain('lp-sticker');
+		const todayHeader = headers.find(([, , hd]) => hd!.includes('lp-n is-today'))?.[2] ?? '';
+		expect(todayHeader).toContain('>5</span>');
+		expect(todayHeader).toContain('class="lp-sticker is-happy is-compact"');
+		expect(todayHeader).toContain('title="很好"');
+	});
+
+	it('样式与检查器彻底移除 lp-mood-*，Month.svelte 单一复用 MoodSticker，顶栏右对齐且 2.0–2.2em 尺寸不撑高日期圆', () => {
+		const monthView = readFileSync('src/views/planner/Month.svelte', 'utf8');
+		const fullCss = readFileSync('src/styles.src.css', 'utf8');
+		const styleCheck = readFileSync('scripts/check-styles.mjs', 'utf8');
+		expect(monthView).toContain('<MoodSticker');
+		expect(monthView).not.toMatch(/<(svg|path)\b/);
+		expect(monthView).not.toContain('lp-mood-');
+		expect(fullCss).not.toContain('lp-mood-');
+		expect(styleCheck).not.toContain('lp-mood-');
+		const sm = /--lp-sticker-sm:\s*([\d.]+)em/.exec(fullCss);
+		expect(sm).not.toBeNull();
+		const em = Number(sm![1]);
+		expect(em).toBeGreaterThanOrEqual(2.0);
+		expect(em).toBeLessThanOrEqual(2.2);
+		expect(fullCss).toContain('.lp-sticker.is-compact { width: var(--lp-sticker-sm); height: var(--lp-sticker-sm); }');
+		expect(fullCss).toContain('.lp-mrow .dh > .lp-sticker { margin-left: auto; }');
 	});
 });

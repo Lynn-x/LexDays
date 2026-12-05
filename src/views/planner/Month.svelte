@@ -24,6 +24,7 @@
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { inPending, pending, startPending } from '../range.svelte';
 	import PendingInput from './PendingInput.svelte';
+	import MoodSticker from '../MoodSticker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
 	import TagPills from '../TagPills.svelte';
 
@@ -309,7 +310,7 @@
 				<div class="lp-mrow" style:grid-template-rows={`auto ${'auto '.repeat(lanes)}1fr`}>
 					<div class="wk" style="grid-row: 1 / -1">W{row.wk}</div>
 					{#each row.days as d, c (d.date)}
-						{@const cls = `${d.inMonth ? '' : ' is-out'}${inSel(d.date) ? ' is-range' : ''}${dropDate === d.date ? ' is-range' : ''}${d.mood ? ` lp-mood-${d.mood}` : ''}`}
+						{@const cls = `${d.inMonth ? '' : ' is-out'}${inSel(d.date) ? ' is-range' : ''}${dropDate === d.date ? ' is-range' : ''}`}
 						<div class={`dh${cls}`} style:grid-column={c + 2} role="gridcell" tabindex="-1"
 							onpointerdown={(e) => down(e, d)} onpointerenter={() => enter(d)} onpointerup={(e) => { e.stopPropagation(); up(d); }}
 							ondblclick={(e) => onBlankDblClick(e, d)}
@@ -321,6 +322,7 @@
 							<span class="lp-n {d.cls}" role="link" tabindex="-1" onmouseover={(e) => hoverDate(e, d)} onfocus={() => {}}
 								onclick={(e) => void plugin.actions.openDaily(d.date, e.ctrlKey || e.metaKey)} onkeydown={() => {}}>{d.n}</span>
 							{#if d.lunar}<span class="lp-lu">{d.lunar}</span>{/if}
+							{#if d.mood}<MoodSticker kind={d.mood.kind} label={d.mood.label} date={d.date} compact />{/if}
 						</div>
 						<div class={`dc${cls}`} style:grid-column={c + 2} style:grid-row={`${2 + lanes} / span 1`} role="gridcell" tabindex="-1"
 							onpointerdown={(e) => down(e, d)} onpointerenter={() => enter(d)} onpointerup={(e) => { e.stopPropagation(); up(d); }}

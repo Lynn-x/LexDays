@@ -35,7 +35,7 @@ const EN: Record<string, string> = {
 	'切换到「记成今日总结」，编写或修改当日总结。': "Switch to Save as today's summary to write or edit your summary.",
 	'同时显示在输入框上方、周视图与「五年」视图。': 'Shown above the input box, in the week view, and in 5 Years.',
 	'选定心情后输入，图标会附在该条快速笔记前。': 'Pick a mood before typing to attach its icon to that note.',
-	'当日心情同步显示在「五年」贴纸与月视图底色中。': 'Also shown as a sticker in 5 Years and a tint in Month view.',
+	'当日心情同步显示在「五年」与月视图的表情贴纸中。': 'Also shown as a mood sticker in 5 Years and Month view.',
 	'分类占比': 'Category share',
 	'按时长比例统计本周各分类的日程与待办。': 'Shows the weekly time share of events and timed tasks by category.',
 	'分类与配色可在设置中修改。': 'Edit categories and colors in Settings.',

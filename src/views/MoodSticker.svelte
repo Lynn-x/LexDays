@@ -3,7 +3,7 @@
 	// 全部是不填色的线；同一条线叠几遍、越往中段越粗，起笔收笔就细、行笔处就重，看着像笔画的而不是机器描的。
 	import { stickerTilt, type StickerKind } from '../domain/mood';
 
-	let { kind, label, date = '' }: { kind: StickerKind; label: string; date?: string } = $props();
+	let { kind, label, date = '', compact = false }: { kind: StickerKind; label: string; date?: string; compact?: boolean } = $props();
 
 	/** 一遍笔：线宽、从这条线的百分之几画到百分之几 */
 	type Pass = [width: number, from: number, to: number];
@@ -33,11 +33,11 @@
 
 {#snippet ink(d: string, passes: Pass[])}
 	{#each passes as [w, from, to] (w)}
-		<path {d} pathLength="100" stroke-width={w} stroke-dasharray="{to - from} 200" stroke-dashoffset={-from} />
+		<path {d} pathLength="100" stroke-width={compact ? +(w * 1.1).toFixed(2) : w} stroke-dasharray="{to - from} 200" stroke-dashoffset={-from} />
 	{/each}
 {/snippet}
 
-<span class="lp-sticker is-{kind}" role="img" title={label} style:--lp-stk-tilt="{stickerTilt(date)}deg">
+<span class="lp-sticker is-{kind}" class:is-compact={compact} role="img" title={label} style:--lp-stk-tilt="{stickerTilt(date)}deg">
 	<svg viewBox="0 0 32 32" aria-hidden="true" fill="none">
 		{@render ink(RING, RING_PASSES)}
 		{#each FACES[kind] as d (d)}{@render ink(d, FACE_PASSES)}{/each}

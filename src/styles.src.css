@@ -80,7 +80,8 @@ body {
   --lp-day: 1.75em;   /* 日期圆（月视图、本周条） */
   --lp-hit: 1.75em;   /* 图标按钮点击区 */
   --lp-row-brush: 2em; /* 荧光笔期间条、时间轴「全天」行：字高的 2 倍（笔触和字的比例 11-27 定稿） */
-  --lp-sticker: 2.8em; /* 心情简笔画 */
+  --lp-sticker: 2.8em;     /* 心情简笔画（五年视图） */
+  --lp-sticker-sm: 2.15em; /* 心情简笔画紧凑版（月视图日期顶栏右侧） */
 }
 body, .lp-today, .lp-view, .lp-ptip {
   /* 四级字号。同一格里的正文（待办、日程、期间、快速笔记、今日总结、本周重点）跨视图都是 body，
@@ -395,10 +396,10 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-page.is-single { border-radius: var(--lp-rd-2); display: flex; flex-direction: column; }
 .lp-mword2 { font-size: var(--lp-t-display); line-height: var(--lp-lh-heading); font-weight: var(--lp-fw-medium); }
 .lp-myear { font-family: var(--lp-num); font-size: var(--lp-t-heading); line-height: var(--lp-lh-tight); color: var(--lp-ink-3); }
-.lp-n { font-family: var(--lp-num); font-size: var(--lp-t-ui); font-variant-numeric: tabular-nums; width: var(--lp-day); height: var(--lp-day); line-height: var(--lp-day); text-align: center; border-radius: 50%; }
+.lp-n { flex: none; font-family: var(--lp-num); font-size: var(--lp-t-ui); font-variant-numeric: tabular-nums; width: var(--lp-day); height: var(--lp-day); line-height: var(--lp-day); text-align: center; border-radius: 50%; }
 .lp-n.is-sat { color: var(--lp-sat); } .lp-n.is-sun { color: var(--lp-sun); }
 .lp-n.is-today { background: var(--lp-accent); color: var(--lp-on-accent); }
-.lp-lu { font-size: var(--lp-t-meta); color: var(--lp-ink-3); } .lp-lu.is-term { color: var(--lp-ink-2); }
+.lp-lu { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lp-t-meta); color: var(--lp-ink-3); } .lp-lu.is-term { color: var(--lp-ink-2); }
 /* 月视图格子里的一行（待办、截止日）：--lp-row-dense 一格 */
 .lp-mt { display: flex; align-items: center; gap: var(--lp-sp-1); min-height: var(--lp-row-dense); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-mt.is-done, .lp-mt.is-cancel { color: var(--lp-ink-3); text-decoration: line-through; }
@@ -620,12 +621,6 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 /* 设置页顶上的插件名（界面稿 设置-插件设置页.png：「LexDays」一行大字，下面才是页签） */
 .setting-item.lp-settings-title { border: 0; padding: var(--lp-sp-2) 0 0; font-size: var(--lp-t-heading); font-weight: var(--lp-fw-strong); color: var(--lp-ink-1); }
 .setting-group:has(> .setting-items > .lp-settings-title), .setting-items:has(> .lp-settings-title) { background: none; box-shadow: none; padding: 0; border: 0; }
-/* 月视图按当天心情给格子上色（照 Year in Pixels）：取主题强调色，心情越好越深；没记心情的不上色 */
-.lp-mrow .lp-mood-1 { background: color-mix(in oklab, var(--lp-accent) 4%, transparent); }
-.lp-mrow .lp-mood-2 { background: color-mix(in oklab, var(--lp-accent) 8%, transparent); }
-.lp-mrow .lp-mood-3 { background: color-mix(in oklab, var(--lp-accent) 13%, transparent); }
-.lp-mrow .lp-mood-4 { background: color-mix(in oklab, var(--lp-accent) 19%, transparent); }
-.lp-mrow .lp-mood-5 { background: color-mix(in oklab, var(--lp-accent) 26%, transparent); }
 
 /* ---------- 周视图·时间轴二版（11-27 用户：「太丑了，设计细节也不如我纸质的，纸质是法文格」，照她发的纸质周计划重画） ----------
    两页：左页四天，右页三天加「本周」一栏；栏和栏之间留白不画竖线；每栏栏头一道线；
@@ -3153,6 +3148,9 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   display: inline-block; flex: none; width: var(--lp-sticker); height: var(--lp-sticker); font-size: var(--lp-t-body); line-height: var(--lp-lh-tight);
   color: var(--lp-accent); opacity: .78; transform: rotate(var(--lp-stk-tilt, 0deg));
 }
+.lp-sticker.is-compact { width: var(--lp-sticker-sm); height: var(--lp-sticker-sm); }
+/* 月视图：贴在每天顶栏右侧留白处，与左侧日期数字 + 农历两端对齐；尺寸不超过日期圆（--lp-day），不顶高顶栏或期间条 */
+.lp-mrow .dh > .lp-sticker { margin-left: auto; }
 .lp-sticker:hover { opacity: .95; }
 .lp-sticker svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .lp-sticker path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }

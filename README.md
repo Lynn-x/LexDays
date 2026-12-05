@@ -1,3 +1,5 @@
+![LexDays](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/hero-banner.png)
+
 # LexDays
 
 **English** | [简体中文](README.zh-CN.md) · [Release notes](RELEASE_NOTES.md)
@@ -15,9 +17,41 @@ A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes
 | Five-year diary | Compare the same date across five years. Read and edit bullet summaries alongside hand-drawn mood stickers, or open the original daily note. |
 | Projects | Open an overview, then a project's detail page for its goal, status, deadline, milestones, tasks and events. Use the paper-style calendar to pick dates. |
 
-The project overview has four sections: key figures, an eight-week stacked chart with time shares across projects, upcoming milestones and events, and a project list with each project's next task. Switch the chart between hours and completed tasks, and highlight a project across the charts and legend. Each overview module can be hidden separately. Detail pages add a daily activity heatmap, weekly or monthly trends and a milestone track. Weekly planning also shows time shares by category.
+Each project overview module can be hidden separately in settings.
 
 No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Repeating tasks support daily, weekday, weekly and monthly rules; completing or cancelling an occurrence can create the next one.
+
+## Core views
+
+### Weekly spread and Today sidebar
+
+![Weekly focus, seven daily cells and the Today sidebar](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/week-grid.jpg)
+
+The eight-cell spread puts weekly focus beside seven days of spans, events, tasks, quick-note timelines and bullet summaries; Today adds a mini week calendar, due and overdue tasks, habits, an undated inbox and a composer. Edit entries on the page, check tasks, or use the sidebar composer for quick notes, tasks and daily summaries. Edits return to the source Markdown line or record block, new daily entries go into that day's note, and weekly focus stays in the weekly note.
+
+### Weekly timeline
+
+![Hourly weekly timeline with category shares, events, tasks and habit check-ins](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/week-timeline.png)
+
+The category bar shows this week's time shares, spans and untimed tasks sit above the hours, and solid event blocks and timed tasks line up below; weekly focus and habit check-ins stay on the right. Drag across dates to add a span, drag through hours to create an event, or move a task or event to another slot. These actions update Markdown span tags, event lines or task dates and times in the relevant notes.
+
+### Five-year diary
+
+![Daily summaries and mood stickers stacked by year from 2022 to 2026](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/five-year.jpg)
+
+Each date stacks five years of bullet summaries and hand-drawn mood stickers, so you can read the same day from 2022 to 2026 down a column. Edit a summary in place, or select a year to open its daily note. Each year's summary and mood stay in that day's Markdown note; this view brings them together without keeping a separate diary.
+
+### Project overview
+
+![Project figures, eight-week trends, time shares, milestones, events and project list](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/projects-overview.png)
+
+Key figures, an eight-week stacked chart and 30-day time shares sit above upcoming milestones and events; project rows show milestone progress and 56 days of activity. Switch the charts between hours and completed tasks, highlight a project, or open its detail page. The overview reads project notes and their linked Markdown tasks and events, so entries you edit keep their original notes as the source.
+
+### Project detail
+
+![Project activity heatmap, trends, milestone track and dated task and event timeline](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/project-detail.jpg)
+
+A 16-week daily activity heatmap, weekly or monthly trends and a milestone track sit above tasks and events collected from daily notes and grouped by year and month. Change the project's status, add or complete a milestone, filter the timeline, or edit an entry. Project details and milestones are written to the project note, while linked tasks and events are updated in their source Markdown notes.
 
 ## Appearance and categories
 
@@ -101,7 +135,7 @@ Once the public release is available, install [BRAT](https://github.com/TfTHacke
 2. Copy them into `<your vault>/.obsidian/plugins/lexdays/`.
 3. Reload Obsidian and enable LexDays under Community plugins.
 
-When updating, replace only those three files and keep `data.json` and your notes. Release bundles include `SHA256SUMS.txt` for checking downloads and the applicable third-party licenses.
+When updating, replace only those three files and keep `data.json` and your notes. Release notes list SHA-256 checksums for checking downloads; third-party licenses are in the repository.
 
 ## Privacy and write safety
 

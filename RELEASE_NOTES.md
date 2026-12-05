@@ -1,5 +1,31 @@
 # Release notes / 版本说明
 
+## 1.0.2
+
+### English
+
+- Show a hand-drawn mood sticker at the upper right of each month-view date header, replacing the full-cell mood tint. The compact sticker uses a 2.15em size.
+- Update the mood step in the first-run guide to describe the stickers in Month and 5 Years.
+- Add the new LexDays banner and five screenshots covering the weekly spread with Today, weekly timeline, five-year diary, project overview and project detail. Both READMEs use full image URLs.
+- Install the same three plugin files as before. This release includes GitHub build provenance attestations and the SHA-256 checksums below.
+
+### 中文
+
+- 月视图取消整格心情底色，改在日期顶栏右上角显示手绘心情小表情，紧凑尺寸为 2.15em。
+- 首次引导的心情步骤同步说明月视图与「五年」中的表情贴纸。
+- 加入 LexDays 宣传主图和五张界面实机图，介绍周八格与今天侧栏、周时间轴、五年同日、项目总览和项目详情，两份 README 均使用完整图片地址。
+- 仍只需安装插件三件套，本次发布附 GitHub 构建来源证明，SHA-256 校验值见下方。
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+55648871c913472e9f0f11e1fc2f13d0bb1d64f272fa63d3730fc7dcd5f487b2  main.js
+f195c9505bd8e5595faa88d4702d14350ab9e2a27f6a959015bd86e01cd63099  manifest.json
+5693c52c193c4b7bae320314beac32a645f30345cb59ca87f454e68ab6b9f44c  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.0.1
 
 ### English

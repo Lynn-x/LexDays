@@ -26,7 +26,7 @@ export interface DayInfo {
 	tags: string[];
 	habits: string[];
 	mood?: number;
-	/** 属性「心情」里手写的词或表情（不是 1–5 时才有），五年视图贴纸用 */
+	/** 属性「心情」里手写的词或表情（不是 1–5 时才有），五年与月视图贴纸用 */
 	moodWord?: string;
 	summary: string;
 	ownSummary: string;

@@ -5,10 +5,11 @@ import type LexDaysPlugin from '../main';
 import type { Task } from '../data/index';
 import { listHabits } from '../data/habits';
 import { addDays, daysInMonth, isoWeek, lunarShort, todayYmd, weekStart, weekday } from '../domain/dates';
+import { moodSticker, type MoodSticker } from '../domain/mood';
 import { rangesInRow, spanNames, spansInRow, type SpanSeg } from '../domain/spans';
 import { isMultiDay, type Schedule } from '../domain/schedule';
 import { isDone } from '../domain/task';
-import { words } from '../i18n';
+import { t, words } from '../i18n';
 
 export const MONTH_CELL_MAX = 4;
 
@@ -16,7 +17,8 @@ export interface MonthDay {
 	date: string; n: number; inMonth: boolean; today: boolean; cls: string; lunar: string;
 	tasks: Task[]; more: number; dailyPath?: string;
 	schedules: import('../domain/schedule').Schedule[];
-	mood?: number;
+	/** 那天记了心情才有：贴哪枚贴纸、悬停显示的心情名 */
+	mood?: MoodSticker;
 }
 
 export interface MonthSpan extends SpanSeg {
@@ -52,6 +54,8 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 			const wd = weekday(date);
 			const inMonth = date.slice(0, 7) === first.slice(0, 7);
 			const all = inMonth ? idx.tasksOn(date) : [];
+			const info = inMonth ? idx.dayInfo(date) : undefined;
+			const sticker = moodSticker(info?.mood ?? info?.moodWord);
 			return {
 				date, inMonth,
 				n: Number(date.slice(8)),
@@ -62,7 +66,7 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 				more: Math.max(0, all.length - MONTH_CELL_MAX),
 				dailyPath: idx.dailyPath(date),
 				schedules: inMonth ? idx.schedulesOn(date).filter((sc) => !isMultiDay(sc)) : [],
-				mood: inMonth ? idx.dayInfo(date)?.mood : undefined,
+				mood: sticker && info?.mood ? { ...sticker, label: t(sticker.label) } : sticker,
 			};
 		});
 		const prevSpans = new Set(spanNames(tagsOf(addDays(dates[0]!, -1)), s.spanPrefix));
