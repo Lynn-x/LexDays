@@ -2,7 +2,7 @@
 // 顺序照官方准则：常规的放最上面、不加标题；其余分组（完整度与架构.md 第五节）。
 // 只放已经做了的项；P2、P3 的项等功能做了再加（docs/BACKLOG.md）。
 import { setIcon, type App, type SettingDefinitionItem, type SettingGroupItem } from 'obsidian';
-import { t } from '../i18n';
+import { displayCategoryName, getLang, showLunarDates, storageDefaults, t } from '../i18n';
 import { coreDailyNoteSettings, dailyNoteSettings } from '../data/dailyNotes';
 import { SCRIPT_FONTS, type ColorPaletteId, type LexDaysSettings } from './defaults';
 import { FontSuggest } from './fontSuggest';
@@ -39,12 +39,12 @@ export function generalItems(): SettingGroupItem[] {
 	return [
 		{
 			name: t('界面语言'),
-			desc: t('跟随 Obsidian 时，Obsidian 是中文就显示中文，否则显示英文'),
-			control: { type: 'dropdown', key: 'language', options: { auto: t('跟随 Obsidian'), zh: '中文', en: 'English' } },
+			desc: t('跟随 Obsidian'),
 		},
 		{
 			name: t('显示农历'),
 			desc: t('中文界面默认打开'),
+			visible: () => showLunarDates(null),
 			control: { type: 'toggle', key: 'showLunar' },
 		},
 		{
@@ -112,16 +112,16 @@ export function dailyGroup(app: App, settings: () => LexDaysSettings): SettingDe
 			{ name: t('日记放在'), visible: independent, control: { type: 'folder', key: 'dailyFolder', placeholder: '/' } },
 			{ name: t('日记命名'), visible: independent, control: { type: 'text', key: 'dailyFormat', placeholder: 'YYYY-MM-DD', validate: notEmpty } },
 			{ name: t('日记模板'), visible: independent, control: { type: 'text', key: 'dailyTemplate' } },
-			{ name: t('今日总结写在'), control: { type: 'text', key: 'summaryHeading', placeholder: settings().summaryHeading, validate: notEmpty } },
-			{ name: t('待办写在'), control: { type: 'text', key: 'tasksHeading', placeholder: settings().tasksHeading, validate: notEmpty } },
-			{ name: t('快速笔记写在'), desc: t('格式 - HH:mm 内容'), control: { type: 'text', key: 'notesHeading', placeholder: settings().notesHeading, validate: notEmpty } },
+			{ name: t('今日总结写在'), control: { type: 'text', key: 'summaryHeading', placeholder: storageDefaults(getLang()).summaryHeading, validate: notEmpty } },
+			{ name: t('待办写在'), control: { type: 'text', key: 'tasksHeading', placeholder: storageDefaults(getLang()).tasksHeading, validate: notEmpty } },
+			{ name: t('快速笔记写在'), desc: t('格式 - HH:mm 内容'), control: { type: 'text', key: 'notesHeading', placeholder: storageDefaults(getLang()).notesHeading, validate: notEmpty } },
 			{ name: t('周记放在'), visible: flat, desc: t('留空则与日记同目录'), control: { type: 'folder', key: 'weeklyFolder', placeholder: t('留空则与日记同目录') } },
 			{ name: t('周记命名'), control: { type: 'text', key: 'weeklyFormat', placeholder: 'GGGG-[W]WW', validate: notEmpty } },
-			{ name: t('本周重点写在'), control: { type: 'text', key: 'focusHeading', placeholder: settings().focusHeading, validate: notEmpty } },
+			{ name: t('本周重点写在'), control: { type: 'text', key: 'focusHeading', placeholder: storageDefaults(getLang()).focusHeading, validate: notEmpty } },
 			{ name: t('月记放在'), visible: flat, desc: t('留空则与日记同目录'), control: { type: 'folder', key: 'monthlyFolder', placeholder: t('留空则与日记同目录') } },
 			{ name: t('月记命名'), control: { type: 'text', key: 'monthlyFormat', placeholder: 'YYYY-MM', validate: notEmpty } },
-			{ name: t('本月目标写在'), control: { type: 'text', key: 'goalsHeading', placeholder: settings().goalsHeading, validate: notEmpty } },
-			{ name: t('月度总结写在'), control: { type: 'text', key: 'monthlySummaryHeading', placeholder: settings().monthlySummaryHeading, validate: notEmpty } },
+			{ name: t('本月目标写在'), control: { type: 'text', key: 'goalsHeading', placeholder: storageDefaults(getLang()).goalsHeading, validate: notEmpty } },
+			{ name: t('月度总结写在'), control: { type: 'text', key: 'monthlySummaryHeading', placeholder: storageDefaults(getLang()).monthlySummaryHeading, validate: notEmpty } },
 		],
 	};
 }
@@ -140,8 +140,8 @@ export function spansGroup(): SettingDefinitionItem {
 		type: 'group',
 		heading: t('期间和日程'),
 		items: [
-			{ name: t('日程写在'), control: { type: 'text', key: 'scheduleHeading', placeholder: '## 日程', validate: notEmpty } },
-			{ name: t('期间的标签前缀'), desc: t('日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条'), control: { type: 'text', key: 'spanPrefix', placeholder: '期间/', validate: notEmpty } },
+			{ name: t('日程写在'), control: { type: 'text', key: 'scheduleHeading', placeholder: storageDefaults(getLang()).scheduleHeading, validate: notEmpty } },
+			{ name: t('期间的标签前缀'), desc: t('日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条'), control: { type: 'text', key: 'spanPrefix', placeholder: storageDefaults(getLang()).spanPrefix, validate: notEmpty } },
 		],
 	};
 }
@@ -151,7 +151,7 @@ export function habitsGroup(): SettingDefinitionItem {
 		type: 'group',
 		heading: t('习惯'),
 		items: [
-			{ name: t('习惯笔记放在'), desc: t('每个习惯一篇笔记，属性里写频率和起止日期'), control: { type: 'folder', key: 'habitFolder', placeholder: '习惯' } },
+			{ name: t('习惯笔记放在'), desc: t('每个习惯一篇笔记，属性里写频率和起止日期'), control: { type: 'folder', key: 'habitFolder', placeholder: storageDefaults(getLang()).habitFolder } },
 		],
 	};
 }
@@ -201,7 +201,7 @@ export function appearanceGroup(io: SettingIO): SettingDefinitionItem {
 			{ name: t('周六周日着色'), desc: t('周六用蓝，周日和节假日用红（取主题的红、蓝）'), control: { type: 'toggle', key: 'weekendColor' } },
 			{ name: t('用红色做强调色'), desc: t('关掉时用主题的强调色'), control: { type: 'toggle', key: 'accentRed' } },
 			{ name: t('月份和星期用手写体'), desc: t('中文界面把「11 月」「周四」换成手写的 November、Thursday'), control: { type: 'toggle', key: 'scriptWords' } },
-			fontItem(io, t('内容字体'), t('待办、期间、日程、笔记这些你写的内容用这款（中英文都是），界面文字不变；点开选本机装的字体，留空跟随 Obsidian 的界面字体'), 'cnFont', '微软雅黑'),
+			fontItem(io, t('内容字体'), t('待办、期间、日程、笔记这些你写的内容用这款（中英文都是），界面文字不变；点开选本机装的字体，留空跟随 Obsidian 的界面字体'), 'cnFont', t('微软雅黑')),
 			{ name: t('内容字体大小'), desc: t('手写体看着偏小时调大'), control: { type: 'slider', key: 'inkScale', min: 80, max: 180, step: 5, displayFormat: (v) => `${v}%` } },
 			{ name: t('内容字体加粗'), desc: t('手写体笔画太细时打开'), control: { type: 'toggle', key: 'inkBold' } },
 			fontItem(io, t('日期数字字体'), t('留空用界面字体'), 'numberFont', ''),
@@ -395,10 +395,11 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 				const row = list.createDiv();
 				row.className = 'lp-cat-item';
 
+				const shownName = displayCategoryName(category.name);
 				const dotBtn = row.createEl('button');
 				dotBtn.type = 'button';
 				dotBtn.className = `lp-cat-dot-btn lp-pc-${category.color}`;
-				dotBtn.setAttribute('aria-label', `${category.name} · ${t(colorLabel(category.color))}`);
+				dotBtn.setAttribute('aria-label', `${shownName} · ${t(colorLabel(category.color))}`);
 				dotBtn.setAttribute('aria-haspopup', 'dialog');
 				dotBtn.setAttribute('aria-expanded', 'false');
 				dotBtn.title = t(colorLabel(category.color));
@@ -413,22 +414,22 @@ export function colorsGroup(plugin: LexDaysPlugin, io?: SettingIO): SettingDefin
 				const input = main.createEl('input');
 				input.type = 'text';
 				input.className = 'lp-cat-name-input';
-				input.value = category.name;
-				input.setAttribute('aria-label', category.id);
+				input.value = shownName;
+				input.setAttribute('aria-label', shownName);
 				const commit = () => {
 					const next = input.value.trim();
 					if (!next) {
-						input.value = category.name;
+						input.value = shownName;
 						return;
 					}
 					input.value = next;
-					if (next !== category.name) void updateCategory(category.id, { name: next });
+					if (next !== shownName && next !== category.name) void updateCategory(category.id, { name: next });
 				};
 				input.addEventListener('blur', commit);
 				input.addEventListener('keydown', (e) => {
 					if (e.isComposing) return;
 					if (e.key === 'Escape') {
-						input.value = category.name;
+						input.value = shownName;
 						e.preventDefault();
 						input.blur();
 					} else if (e.key === 'Enter') {

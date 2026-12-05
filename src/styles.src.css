@@ -110,7 +110,7 @@ body, .lp-today, .lp-view, .lp-ptip {
 /* 行首槽：会换行的行，行首的图标、圆点放在和第一行字一样高的槽里居中，换行后仍对第一行的中线 */
 .lp-lead { flex: none; display: inline-flex; align-items: center; justify-content: center; height: calc(var(--lp-lh-body) * 1em); }
 /* lp-tokens:end */
-.lp-view, .lp-today, .lp-tour, .lp-ptip {
+.lp-view, .lp-today, .lp-tour, .lp-ptip, .lp-dp, .lp-dp-pop {
   --lp-red: color-mix(in oklab, var(--color-red) 72%, var(--text-normal));
   --lp-blue: color-mix(in oklab, var(--color-blue) 55%, var(--text-muted));
   --lp-accent: var(--interactive-accent);
@@ -141,7 +141,7 @@ body.planner-ink-bold .lp-ink, body.planner-ink-bold .lp-ink-box { -webkit-text-
 /* 输入框：压过 Obsidian 自己 input[type='text'] 的字体和字号 */
 input[type='text'].lp-ink, input[type='text'].lp-ink:focus { font-family: var(--lp-cn-font); font-size: calc(var(--lp-t-body) * var(--lp-ink-k)); }
 body.planner-weekend .lp-view, body.planner-weekend .lp-today { --lp-sun: var(--lp-red); --lp-sat: var(--lp-blue); }
-body.planner-accent-red .lp-view, body.planner-accent-red .lp-today, body.planner-accent-red .lp-actions, body.planner-accent-red .lp-tour {
+body.planner-accent-red .lp-view, body.planner-accent-red .lp-today, body.planner-accent-red .lp-actions, body.planner-accent-red .lp-tour, body.planner-accent-red .lp-dp, body.planner-accent-red .lp-dp-pop {
   --lp-accent: var(--lp-red); --lp-on-accent: var(--text-on-accent);
   --checkbox-color: var(--lp-accent); --checkbox-color-hover: var(--lp-accent);
   --text-accent: var(--lp-accent); --text-accent-hover: var(--lp-accent);
@@ -1535,15 +1535,17 @@ textarea.lp-memo-edit:focus { box-shadow: none; }
 .lp-sched-edit { display: flex; align-items: center; gap: var(--lp-sp-0); margin: var(--lp-sp-0) 0; padding: var(--lp-sp-0) var(--lp-sp-1);
   border-left: 2px solid var(--lp-accent); border-radius: 0 var(--lp-rd-1) var(--lp-rd-1) 0;
   background: color-mix(in oklab, var(--lp-accent) 10%, var(--background-primary)); font-size: var(--lp-t-body); min-width: 0; }
-.lp-sched-edit input[type='time'] {
-  width: auto; min-width: 0; height: auto; padding: 0 var(--lp-sp-0); border: 0; border-radius: var(--lp-rd-1);
-  background: transparent; box-shadow: none; font-family: var(--lp-num); font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
-.lp-sched-edit input[type='time']:focus {
+.lp-sched-edit input.lp-time-input {
+  flex: none; width: 3.4em; min-width: 0; height: auto; padding: 0 var(--lp-sp-0); border: 0; border-radius: var(--lp-rd-1);
+  background: transparent; box-shadow: none; font-family: var(--lp-num); font-size: var(--lp-t-meta); color: var(--lp-ink-2);
+  font-variant-numeric: tabular-nums; text-align: center; }
+.lp-sched-edit input.lp-time-input:focus {
   box-shadow: none; background: var(--background-modifier-hover); color: var(--lp-ink-1); }
 .lp-sched-edit .lp-time-sep { color: var(--lp-ink-3); flex: none; font-size: var(--lp-t-meta); }
-.lp-sched-edit input[type='text'] { flex: 1; min-width: 3em; height: auto; padding: 0 var(--lp-sp-0); border: 0; background: transparent;
+.lp-sched-edit input[type='text']:not(.lp-time-input) { flex: 1; min-width: 3em; height: auto; padding: 0 var(--lp-sp-0); border: 0; background: transparent;
   box-shadow: none; font-family: var(--font-interface); font-size: var(--lp-t-body); color: var(--lp-ink-1); }
-.lp-sched-edit input[type='text']:focus { box-shadow: none; }
+.lp-sched-edit input[type='text']:not(.lp-time-input):focus { box-shadow: none; }
+input.lp-time-field { width: 5.5em; font-family: var(--font-interface); font-variant-numeric: tabular-nums; text-align: center; }
 
 /* 五年视图：年份可点开原日记，空日占位用最淡字色 */
 .lp-fv-yl.is-link { cursor: pointer; }
@@ -1625,11 +1627,11 @@ body .lp-view input[type='text'].lp-pending:hover,
 body .lp-view input[type='text'].lp-pending:active,
 body .lp-view input[type='text'].lp-pending:focus,
 body .lp-view input[type='text'].lp-pending:focus-visible,
-body .lp-view .lp-sched-edit input[type='text'],
-body .lp-view .lp-sched-edit input[type='text']:hover,
-body .lp-view .lp-sched-edit input[type='text']:active,
-body .lp-view .lp-sched-edit input[type='text']:focus,
-body .lp-view .lp-sched-edit input[type='text']:focus-visible,
+body .lp-view .lp-sched-edit input[type='text']:not(.lp-time-input),
+body .lp-view .lp-sched-edit input[type='text']:not(.lp-time-input):hover,
+body .lp-view .lp-sched-edit input[type='text']:not(.lp-time-input):active,
+body .lp-view .lp-sched-edit input[type='text']:not(.lp-time-input):focus,
+body .lp-view .lp-sched-edit input[type='text']:not(.lp-time-input):focus-visible,
 body .lp-compose .lp-compose-box textarea,
 body .lp-compose .lp-compose-box textarea:hover,
 body .lp-compose .lp-compose-box textarea:active,
@@ -1669,11 +1671,11 @@ body .lp-today textarea.lp-memo-edit:focus-visible {
   background: var(--background-primary);
   background-color: var(--background-primary);
 }
-body .lp-view .lp-sched-edit input[type='time'],
-body .lp-view .lp-sched-edit input[type='time']:hover,
-body .lp-view .lp-sched-edit input[type='time']:active,
-body .lp-view .lp-sched-edit input[type='time']:focus,
-body .lp-view .lp-sched-edit input[type='time']:focus-visible {
+body .lp-view .lp-sched-edit input.lp-time-input,
+body .lp-view .lp-sched-edit input.lp-time-input:hover,
+body .lp-view .lp-sched-edit input.lp-time-input:active,
+body .lp-view .lp-sched-edit input.lp-time-input:focus,
+body .lp-view .lp-sched-edit input.lp-time-input:focus-visible {
   border: none;
   outline: none;
   box-shadow: none;
@@ -2342,10 +2344,10 @@ body .lp-view .lp-pj button.lp-pj-open-toggle.is-active:not(.clickable-icon) {
 .lp-pj-track-tip { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; color: var(--lp-ink-2); }
 .lp-pj-track-tip.is-over { color: var(--lp-red); }
 
-/* ---------- 日历选择器 DatePicker（代替浏览器自带的日期弹窗）：浮层画在按钮下面，一张带细边的小纸，跟主题变量和所在项目的分类色走 ---------- */
-.lp-dp { position: relative; display: inline-flex; flex: none; --lp-dp-cell: calc(var(--lp-t-body) * 2.2); }
-body .lp-view button.lp-dp-trigger:not(.clickable-icon),
-body .lp-today button.lp-dp-trigger:not(.clickable-icon) {
+/* ---------- 日历选择器 DatePicker（代替浏览器自带的日期弹窗）：普通视图画在按钮下面，弹窗内挂到 body 浮在弹窗之上 ---------- */
+.lp-dp, .lp-dp-pop { --lp-dp-cell: calc(var(--lp-t-body) * 2.2); }
+.lp-dp { position: relative; display: inline-flex; flex: none; }
+body .lp-dp button.lp-dp-trigger:not(.clickable-icon) {
   appearance: none; -webkit-appearance: none;
   display: inline-flex; align-items: center; gap: var(--lp-sp-1);
   height: auto; min-height: 0; min-width: 0; margin: 0; padding: var(--lp-sp-0) var(--lp-sp-1);
@@ -2355,15 +2357,25 @@ body .lp-today button.lp-dp-trigger:not(.clickable-icon) {
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
   transition: color .14s ease, background-color .14s ease, opacity .14s ease;
 }
-body .lp-view button.lp-dp-trigger:not(.clickable-icon):hover,
-body .lp-today button.lp-dp-trigger:not(.clickable-icon):hover,
-body .lp-view .lp-dp.is-open > button.lp-dp-trigger:not(.clickable-icon),
-body .lp-today .lp-dp.is-open > button.lp-dp-trigger:not(.clickable-icon) {
+body .lp-dp button.lp-dp-trigger:not(.clickable-icon):hover,
+body .lp-dp.is-open > button.lp-dp-trigger:not(.clickable-icon) {
   color: var(--lp-ink-1);
   background: var(--background-modifier-hover); background-color: var(--background-modifier-hover); box-shadow: none;
 }
-body .lp-view button.lp-dp-trigger:not(.clickable-icon):focus-visible,
-body .lp-today button.lp-dp-trigger:not(.clickable-icon):focus-visible {
+body .lp-dp button.lp-dp-trigger.lp-dp-field:not(.clickable-icon) {
+  gap: var(--lp-sp-2); padding: var(--lp-sp-1) var(--lp-sp-2);
+  border: var(--border-width) solid var(--background-modifier-border);
+  background: var(--background-modifier-form-field); background-color: var(--background-modifier-form-field);
+  color: var(--lp-ink-1); font-size: var(--lp-t-ui);
+}
+body .lp-dp button.lp-dp-trigger.lp-dp-field.is-empty:not(.clickable-icon) { color: var(--lp-ink-2); }
+body .lp-dp button.lp-dp-trigger.lp-dp-field:not(.clickable-icon):hover,
+body .lp-dp.is-open > button.lp-dp-trigger.lp-dp-field:not(.clickable-icon) {
+  border-color: var(--background-modifier-border-hover, var(--background-modifier-border));
+  background: var(--background-modifier-hover); background-color: var(--background-modifier-hover);
+  color: var(--lp-ink-1);
+}
+body .lp-dp button.lp-dp-trigger:not(.clickable-icon):focus-visible {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 30%, transparent);
 }
 .lp-dp-ic { display: inline-flex; align-items: center; }
@@ -2376,9 +2388,13 @@ body .lp-today button.lp-dp-trigger:not(.clickable-icon):focus-visible {
   border: var(--border-width) solid var(--lp-line); border-radius: var(--lp-rd-2);
   background: var(--background-primary); box-shadow: var(--shadow-s);
   color: var(--lp-ink-1); font-family: var(--font-interface); font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); line-height: var(--lp-lh-body);
-  text-align: left; white-space: normal; cursor: default;
+  text-align: left; white-space: normal; cursor: default; outline: none;
 }
 .lp-dp-pop.is-up { top: auto; bottom: calc(100% + .35em); }
+.lp-dp-pop.is-fixed {
+  position: fixed; top: var(--lp-dp-top, 0px); left: var(--lp-dp-left, 0px); bottom: auto;
+  z-index: var(--layer-menu, 65); transform: none;
+}
 .lp-dp-head { display: flex; align-items: center; gap: var(--lp-sp-0); padding: 0 0 var(--lp-sp-1) var(--lp-sp-1); }
 .lp-dp-title { flex: 1; font-size: var(--lp-t-ui); font-weight: var(--lp-fw-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lp-dp-week, .lp-dp-row { display: grid; grid-template-columns: repeat(7, var(--lp-dp-cell)); }
@@ -2392,9 +2408,9 @@ body .lp-today button.lp-dp-trigger:not(.clickable-icon):focus-visible {
   margin-top: var(--lp-sp-1); padding-top: var(--lp-sp-1);
   border-top: var(--border-width) solid color-mix(in oklab, var(--lp-line) 75%, transparent);
 }
-body .lp-view button.lp-dp-nav:not(.clickable-icon), body .lp-today button.lp-dp-nav:not(.clickable-icon),
-body .lp-view button.lp-dp-day:not(.clickable-icon), body .lp-today button.lp-dp-day:not(.clickable-icon),
-body .lp-view button.lp-dp-act:not(.clickable-icon), body .lp-today button.lp-dp-act:not(.clickable-icon) {
+body .lp-dp-pop button.lp-dp-nav:not(.clickable-icon),
+body .lp-dp-pop button.lp-dp-day:not(.clickable-icon),
+body .lp-dp-pop button.lp-dp-act:not(.clickable-icon) {
   appearance: none; -webkit-appearance: none;
   display: inline-flex; align-items: center; justify-content: center;
   height: auto; min-height: 0; min-width: 0; margin: 0; padding: 0;
@@ -2403,15 +2419,15 @@ body .lp-view button.lp-dp-act:not(.clickable-icon), body .lp-today button.lp-dp
   color: var(--lp-ink-2); font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); line-height: var(--lp-lh-body);
   cursor: pointer; transition: color .12s ease, background-color .12s ease;
 }
-body .lp-view button.lp-dp-nav:not(.clickable-icon), body .lp-today button.lp-dp-nav:not(.clickable-icon) { width: var(--lp-hit); height: var(--lp-hit); border-radius: 50%; }
+body .lp-dp-pop button.lp-dp-nav:not(.clickable-icon) { width: var(--lp-hit); height: var(--lp-hit); border-radius: 50%; }
 .lp-dp-nav .svg-icon, .lp-dp-nav svg { width: var(--lp-ic); height: var(--lp-ic); }
-body .lp-view button.lp-dp-day:not(.clickable-icon), body .lp-today button.lp-dp-day:not(.clickable-icon) {
+body .lp-dp-pop button.lp-dp-day:not(.clickable-icon) {
   position: relative; width: var(--lp-dp-cell); height: var(--lp-dp-cell);
   border: 1.5px solid transparent; border-radius: 50%;
   color: var(--lp-ink-1); font-family: var(--lp-num); font-variant-numeric: tabular-nums;
 }
-body .lp-view button.lp-dp-day.is-out:not(.clickable-icon), body .lp-today button.lp-dp-day.is-out:not(.clickable-icon) { color: var(--lp-ink-3); }
-body .lp-view button.lp-dp-day.is-today:not(.clickable-icon), body .lp-today button.lp-dp-day.is-today:not(.clickable-icon) {
+body .lp-dp-pop button.lp-dp-day.is-out:not(.clickable-icon) { color: var(--lp-ink-3); }
+body .lp-dp-pop button.lp-dp-day.is-today:not(.clickable-icon) {
   color: var(--lp-accent, var(--interactive-accent));
 }
 /* 今天：数字下面一个小点 */
@@ -2419,23 +2435,23 @@ body .lp-view button.lp-dp-day.is-today:not(.clickable-icon), body .lp-today but
   content: ""; position: absolute; left: calc(50% - var(--lp-dot) / 4); bottom: .2em; width: calc(var(--lp-dot) / 2); height: calc(var(--lp-dot) / 2);
   border-radius: 50%; background: currentColor;
 }
-body .lp-view button.lp-dp-day.is-selected:not(.clickable-icon), body .lp-today button.lp-dp-day.is-selected:not(.clickable-icon) {
+body .lp-dp-pop button.lp-dp-day.is-selected:not(.clickable-icon) {
   border-color: var(--lp-pc, var(--lp-accent, var(--interactive-accent)));
   background: var(--lp-pc-bg, color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 14%, transparent));
   background-color: var(--lp-pc-bg, color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 14%, transparent));
   color: var(--lp-pc-ink, var(--lp-accent, var(--interactive-accent)));
 }
-body .lp-view button.lp-dp-act:not(.clickable-icon), body .lp-today button.lp-dp-act:not(.clickable-icon) { padding: var(--lp-sp-0) var(--lp-sp-1); }
-body .lp-view button.lp-dp-act:not(.is-clear):not(.clickable-icon), body .lp-today button.lp-dp-act:not(.is-clear):not(.clickable-icon) { color: var(--lp-accent, var(--interactive-accent)); }
-body .lp-view button.lp-dp-nav:not(.clickable-icon):hover, body .lp-today button.lp-dp-nav:not(.clickable-icon):hover,
-body .lp-view button.lp-dp-day:not(.is-selected):not(.clickable-icon):hover, body .lp-today button.lp-dp-day:not(.is-selected):not(.clickable-icon):hover,
-body .lp-view button.lp-dp-act:not(.clickable-icon):hover, body .lp-today button.lp-dp-act:not(.clickable-icon):hover {
+body .lp-dp-pop button.lp-dp-act:not(.clickable-icon) { padding: var(--lp-sp-0) var(--lp-sp-1); }
+body .lp-dp-pop button.lp-dp-act:not(.is-clear):not(.clickable-icon) { color: var(--lp-accent, var(--interactive-accent)); }
+body .lp-dp-pop button.lp-dp-nav:not(.clickable-icon):hover,
+body .lp-dp-pop button.lp-dp-day:not(.is-selected):not(.clickable-icon):hover,
+body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):hover {
   background: var(--background-modifier-hover); background-color: var(--background-modifier-hover); box-shadow: none;
 }
-body .lp-view button.lp-dp-act.is-clear:not(.clickable-icon):hover, body .lp-today button.lp-dp-act.is-clear:not(.clickable-icon):hover { color: var(--lp-ink-1); }
-body .lp-view button.lp-dp-nav:not(.clickable-icon):focus-visible, body .lp-today button.lp-dp-nav:not(.clickable-icon):focus-visible,
-body .lp-view button.lp-dp-day:not(.clickable-icon):focus-visible, body .lp-today button.lp-dp-day:not(.clickable-icon):focus-visible,
-body .lp-view button.lp-dp-act:not(.clickable-icon):focus-visible, body .lp-today button.lp-dp-act:not(.clickable-icon):focus-visible {
+body .lp-dp-pop button.lp-dp-act.is-clear:not(.clickable-icon):hover { color: var(--lp-ink-1); }
+body .lp-dp-pop button.lp-dp-nav:not(.clickable-icon):focus-visible,
+body .lp-dp-pop button.lp-dp-day:not(.clickable-icon):focus-visible,
+body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):focus-visible {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 34%, transparent);
 }
 

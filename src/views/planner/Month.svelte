@@ -24,6 +24,7 @@
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { inPending, pending, startPending } from '../range.svelte';
 	import PendingInput from './PendingInput.svelte';
+	import TimeInput from '../TimeInput.svelte';
 	import MoodSticker from '../MoodSticker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
 	import TagPills from '../TagPills.svelte';
@@ -39,7 +40,7 @@
 		void tick;
 		const { monthlyPath, first, last } = m;
 		const f = plugin.app.vault.getAbstractFileByPath(monthlyPath);
-		if (!(f instanceof TFile)) { goals = []; return; }
+		if (!(f instanceof TFile) || plugin.index.sandboxed) { goals = []; return; }
 		void plugin.app.vault.cachedRead(f).then((c) => {
 			goals = sectionItems(c, plugin.settings.goalsHeading).slice(0, 3).map((line) => {
 				const g = goalName(line);
@@ -335,16 +336,16 @@
 							{#each d.schedules as s (s.date + s.line)}
 								{#if schedEdit?.key === skey(s)}
 									<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
-										<input type="time" bind:value={schedEdit.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
+										<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
 										<span class="lp-time-sep">–</span>
-										<input type="time" bind:value={schedEdit.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, false)} />
+										<TimeInput bind:value={schedEdit.end} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, false)} />
 										<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
 											use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
 											onkeydown={(e) => schedKeydown(e, false)} />
 									</div>
 								{:else}
 									{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
-									<div class="lp-sched {schedTone(plugin, s.title)}" title={s.raw} role="button" tabindex="0" draggable="true"
+									<div class="lp-sched {schedTone(plugin, s.title)}" title={`${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex="0" draggable="true"
 										onclick={(e) => { e.stopPropagation(); startEditSched(s); }}
 										onkeydown={(e) => e.key === 'Enter' && startEditSched(s)}
 										ondragstart={(e) => startDragSchedule(e, plugin, s)} ondragend={endDrag}
@@ -356,9 +357,9 @@
 							{/each}
 							{#if schedDraft?.date === d.date}
 								<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
-									<input type="time" bind:value={schedDraft.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
+									<TimeInput bind:value={schedDraft.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
 									<span class="lp-time-sep">–</span>
-									<input type="time" bind:value={schedDraft.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, true)} />
+									<TimeInput bind:value={schedDraft.end} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, true)} />
 									<input type="text" bind:value={schedDraft.title} placeholder={t('名称')} use:focusEl
 										use:projectSuggest={{ plugin, sourcePath: d.dailyPath, onApply: (next, created) => { if (schedDraft) schedDraft.title = next; if (created) schedNewProjects.add(created); } }}
 										onkeydown={(e) => schedKeydown(e, true)} />
@@ -439,16 +440,16 @@
 							<div class="lp-sched-edit lp-mbar" role="group"
 								style:grid-column={`${x.start + 2} / ${x.end + 3}`} style:grid-row={2 + row.lanes + (pc.length ? 1 : 0) + x.lane}
 								onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
-								<input type="time" bind:value={schedEdit.start} aria-label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
+								<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
 								<span class="lp-time-sep">–</span>
-								<input type="time" bind:value={schedEdit.end} aria-label={t('结束')} onkeydown={(e) => schedKeydown(e, false)} />
+								<TimeInput bind:value={schedEdit.end} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, false)} />
 								<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
 									use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
 									onkeydown={(e) => schedKeydown(e, false)} />
 							</div>
 						{:else}
 							{@const lbl = scheduleParts(x.s.title, plugin.projects, plugin.settings.categories)}
-							<div class="lp-sched lp-sbar lp-mbar {schedTone(plugin, x.s.title)}" class:is-cont-l={x.cont} title={x.s.raw} role="button" tabindex="0" draggable="true"
+							<div class="lp-sched lp-sbar lp-mbar {schedTone(plugin, x.s.title)}" class:is-cont-l={x.cont} title={`${x.s.start}${x.s.end ? `–${x.s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex="0" draggable="true"
 								onclick={(e) => { e.stopPropagation(); startEditSched(x.s); }}
 								onkeydown={(e) => e.key === 'Enter' && startEditSched(x.s)}
 								ondragstart={(e) => startDragSchedule(e, plugin, x.s)} ondragend={endDrag}

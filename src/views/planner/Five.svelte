@@ -3,7 +3,7 @@
 	// 往年非未来且日期存在的天可直接点击原地写（仅写了字才按模板建日记），空日占位用「这天没有日记」最淡字色，点年份打开该年当日日记。
 	import type LexDaysPlugin from '../../main';
 	import { fiveModel, type FiveDay } from '../../stores/five';
-	import { getLang, t, words } from '../../i18n';
+	import { t, words } from '../../i18n';
 	import { isListSummary } from '../../domain/note';
 	import SummaryLines from '../SummaryLines.svelte';
 	import MoodSticker from '../MoodSticker.svelte';
@@ -27,14 +27,13 @@
 		await plugin.actions.setSummary(date, value);
 	}
 
-	const monthName = (m: number) => (getLang() === 'zh' ? `${m} 月` : words.monthEn(m));
 </script>
 
 {#snippet dayCol(d: FiveDay)}
 	<div class="lp-fv-day" data-lp-tour={d.date === f.days[0]!.date ? 'five-day' : undefined} data-date={d.date}>
 		<div class="lp-fv-head">
 			<!-- 月份已经写在最左那栏装饰里；这一栏换了月（跨月那几天）才再写一次 -->
-			<div class="m">{#if d.month !== f.days[0]!.month}<span class="lp-cnw">{monthName(d.month)}</span><span class="lp-sw">{words.monthEn(d.month)}</span>{:else}&nbsp;{/if}</div>
+			<div class="m">{#if d.month !== f.days[0]!.month}<span class="lp-cnw">{words.month(d.month)}</span><span class="lp-sw">{words.monthEn(d.month)}</span>{:else}&nbsp;{/if}</div>
 			<div class="d" role="link" tabindex="-1" onclick={(e) => void plugin.actions.openDaily(d.date, e.ctrlKey || e.metaKey)} onkeydown={() => {}}>{d.day}</div>
 		</div>
 		{#each d.years as y (y.year)}

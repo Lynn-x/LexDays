@@ -152,7 +152,7 @@ export class Writer {
 		} catch (e) {
 			// 已经写进去的一半先退回，免得只改了一半
 			try { await this.revert(tx.changes, true); }
-			catch (rollbackError) { console.error('LexDays: 回滚失败', rollbackError); }
+			catch (rollbackError) { console.error('LexDays: rollback failed', rollbackError); }
 			const msg = e instanceof LineChangedError ? e.message : t('写回失败：{e}', { e: e instanceof Error ? e.message : String(e) });
 			console.error('LexDays:', e);
 			showToast(msg);

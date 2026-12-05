@@ -31,6 +31,7 @@ export interface LexDaysSettings {
 	/** 设置的版本号，升级时迁移旧值用 */
 	version: number;
 	tourSeen: number;
+	/** 旧安装的值只保留兼容；显示语言始终跟随 Obsidian。 */
 	language: 'auto' | 'zh' | 'en';
 	/** null：按语言默认（中文开、英文关） */
 	showLunar: boolean | null;
@@ -96,40 +97,30 @@ export interface LexDaysSettings {
 export const SETTINGS_VERSION = 12;
 
 export const DEFAULT_SETTINGS: LexDaysSettings = {
+	...storageDefaults('zh'),
 	version: SETTINGS_VERSION,
 	tourSeen: TOUR_VERSION,
 	language: 'auto',
 	showLunar: null,
 	weekStart: 1,
 	blocks: { todo: true, habit: true, notes: true, inbox: true },
-	inboxExclude: ['习惯'],
+	inboxExclude: [storageDefaults('zh').habitFolder],
 	inboxHidden: [],
 	dailyMode: 'core',
 	folderLayout: 'flat',
 	monthFolderFormat: folderDefaults('zh').monthFolderFormat,
-	dailyFolder: '日记',
 	dailyFormat: 'YYYY-MM-DD',
 	dailyTemplate: '',
-	tasksHeading: '## 待办',
-	notesHeading: '## 快速笔记',
-	summaryHeading: '## 今日总结',
 	skipHeadings: ['## 今日会议概要'],
 	weeklyFolder: '',
 	weeklyFormat: 'GGGG-[W]WW',
-	focusHeading: '## 本周重点',
 	monthlyFolder: '',
 	monthlyFormat: 'YYYY-MM',
-	goalsHeading: '## 本月目标',
-	monthlySummaryHeading: '## 月度总结',
-	spanPrefix: '期间/',
 	colorPalette: 'theme',
 	categories: defaultCategories('zh'),
 	showCategoryDotLabel: false,
-	scheduleHeading: '## 日程',
 	defaultView: 'week',
 	weekStyle: 'grid',
-	habitFolder: '习惯',
-	projectFolder: '项目',
 	projectWidgets: cleanProjectWidgets(undefined),
 	fold: false,
 	sideZoom: 100,

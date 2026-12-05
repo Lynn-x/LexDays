@@ -10,7 +10,7 @@ import { weekShare, type TimedCategoryItem } from '../domain/share';
 import { toMinutes } from '../domain/timeline';
 import { listHabits } from '../data/habits';
 import { addDays, lunarShort, todayYmd, weekDays, weekNumber, weekday } from '../domain/dates';
-import { getLang, t, words } from '../i18n';
+import { dateRange, displayCategoryName, t } from '../i18n';
 
 export interface WeekDay {
 	date: string; wd: number; n: number; cls: string; lunar: string; today: boolean;
@@ -81,7 +81,10 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string) {
 				category: categoryOf(extractTags(task.body), s.categories, plugin.projects.ofTask(task)?.tags) });
 		}
 	}
-	const share = weekShare(timed, s.categories).map((seg) => seg.id === null ? { ...seg, name: t('其他') } : seg);
+	const share = weekShare(timed, s.categories).map((seg) => ({
+		...seg,
+		name: seg.id === null ? t('其他') : displayCategoryName(seg.name),
+	}));
 	// 一周跨两个月时按中间那天算月份
 	const mid = days[3]!.date;
 	// 本周的习惯打卡格（用户 11-27 参考的纸质周计划右下角那张 m t w t f s s 小格子）：这周有效的习惯，每天一个点
@@ -103,15 +106,5 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string) {
 
 /** 「2026 年 11 月 23 日 – 29 日」/「Nov 23 – 29, 2026」；跨月、跨年补上月、年 */
 export function weekTitle(a: string, b: string): string {
-	const [y1, m1, d1] = a.split('-').map(Number) as [number, number, number];
-	const [y2, m2, d2] = b.split('-').map(Number) as [number, number, number];
-	if (getLang() === 'zh') {
-		if (y1 !== y2) return `${y1} 年 ${m1} 月 ${d1} 日 – ${y2} 年 ${m2} 月 ${d2} 日`;
-		if (m1 !== m2) return `${y1} 年 ${m1} 月 ${d1} 日 – ${m2} 月 ${d2} 日`;
-		return `${y1} 年 ${m1} 月 ${d1} 日 – ${d2} 日`;
-	}
-	const ms = words.monthEnShort;
-	if (y1 !== y2) return `${ms(m1)} ${d1}, ${y1} – ${ms(m2)} ${d2}, ${y2}`;
-	if (m1 !== m2) return `${ms(m1)} ${d1} – ${ms(m2)} ${d2}, ${y1}`;
-	return `${ms(m1)} ${d1} – ${d2}, ${y1}`;
+	return dateRange(a, b);
 }

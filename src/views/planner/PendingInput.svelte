@@ -3,7 +3,7 @@
 	// 输入框前内联分类色点快选，回车或失焦保存为期间，Esc 或空着失焦放弃。
 	import type LexDaysPlugin from '../../main';
 	import { cancelPending, commitPending, pending, togglePendingCategory } from '../range.svelte';
-	import { t } from '../../i18n';
+	import { displayCategoryName, t } from '../../i18n';
 
 	let { plugin, width }: { plugin: LexDaysPlugin; width?: string } = $props();
 
@@ -58,21 +58,22 @@
 			>
 				{#each categories as cat (cat.id)}
 					{@const active = pending.categoryId?.toLowerCase() === cat.id.toLowerCase()}
+					{@const catLabel = displayCategoryName(cat.name)}
 					<button
 						type="button"
 						class="lp-pending-dot lp-pc-{cat.color}"
 						class:is-active={active}
 						class:has-label={showLabel}
 						tabindex="-1"
-						aria-label={cat.name}
+						aria-label={catLabel}
 						aria-pressed={active}
-						title={showLabel ? undefined : cat.name}
+						title={showLabel ? undefined : catLabel}
 						onmousedown={keepFocus}
 						onpointerdown={(e) => e.stopPropagation()}
 						onpointerup={(e) => e.stopPropagation()}
 						onclick={(e) => pickCategory(e, cat.id)}
 						ondblclick={(e) => e.stopPropagation()}
-					>{#if showLabel}<i class="lp-pending-dot-mark" aria-hidden="true"></i><span class="lp-pending-dot-name">{cat.name}</span>{/if}</button>
+					>{#if showLabel}<i class="lp-pending-dot-mark" aria-hidden="true"></i><span class="lp-pending-dot-name">{catLabel}</span>{/if}</button>
 				{/each}
 			</div>
 		{/if}

@@ -1,9 +1,9 @@
-import { Events, Platform, Plugin, TFile, getLanguage, type WorkspaceLeaf } from 'obsidian';
+import { Events, Platform, Plugin, TFile, getLanguage, moment, setTooltip, type Command, type WorkspaceLeaf } from 'obsidian';
 import { LexDaysSettingTab } from './settings/tab';
 import { closeSlotPicker } from './settings/groups';
 import { cleanColorPalette, cleanProjectWidgets, defaultInboxExclude, DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type LexDaysSettings } from './settings/defaults';
 import { cleanCategories } from './domain/category';
-import { setLang, t, getLang, storageDefaults } from './i18n';
+import { setLang, t, getLang, obsidianLanguage, showLunarDates, storageDefaults } from './i18n';
 import { applyAppearance, clearAppearance } from './appearance';
 import { TaskIndex } from './data/index';
 import { Actions } from './data/actions';
@@ -29,6 +29,14 @@ export default class LexDaysPlugin extends Plugin {
 	private firstToday = false;
 	private firstInstall = false;
 	private tour: TourRunner | null = null;
+	private settingsTab?: LexDaysSettingTab;
+	private ribbon?: HTMLElement;
+	private localizedCommands: { key: string; command: Command }[] = [];
+
+	private addLocalizedCommand(key: string, command: Omit<Command, 'name'>): void {
+		const definition = { ...command, name: t(key, undefined, 'command') };
+		this.localizedCommands.push({ key, command: this.addCommand(definition) });
+	}
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -42,24 +50,25 @@ export default class LexDaysPlugin extends Plugin {
 		this.registerView(TODAY_VIEW, (leaf) => new TodayView(leaf, this));
 		this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
 		this.registerHoverLinkSource(PLANNER_VIEW, { display: 'LexDays', defaultMod: false });
-		this.addSettingTab(new LexDaysSettingTab(this.app, this));
+		this.settingsTab = new LexDaysSettingTab(this.app, this);
+		this.addSettingTab(this.settingsTab);
 
 		this.registerEvent(this.app.workspace.on('window-open', (win) => applyAppearance(win.doc, this.settings, this.showLunar())));
 
-		this.addRibbonIcon('book-open', t('打开手账'), () => void this.openPlanner());
-		this.addCommand({ id: 'open-today', name: t('打开「今天」'), callback: () => void this.openToday(true) });
-		this.addCommand({ id: 'open-planner', name: t('打开手账'), callback: () => void this.openPlanner() });
-		this.addCommand({ id: 'open-projects', name: t('打开项目'), callback: () => void this.openProject(null) });
-		this.addCommand({ id: 'new-project', name: t('新建项目'), callback: async () => {
+		this.ribbon = this.addRibbonIcon('book-open', t('打开手账'), () => void this.openPlanner());
+		this.addLocalizedCommand('打开「今天」', { id: 'open-today', callback: () => void this.openToday(true) });
+		this.addLocalizedCommand('打开手账', { id: 'open-planner', callback: () => void this.openPlanner() });
+		this.addLocalizedCommand('打开项目', { id: 'open-projects', callback: () => void this.openProject(null) });
+		this.addLocalizedCommand('新建项目', { id: 'new-project', callback: async () => {
 			const { NewProjectModal } = await import('./views/project/ProjectPicker');
 			new NewProjectModal(this).open();
 		} });
-		this.addCommand({ id: 'show-project', name: t('查看项目'), callback: async () => {
+		this.addLocalizedCommand('查看项目', { id: 'show-project', callback: async () => {
 			const { ProjectSwitchModal } = await import('./views/project/ProjectPicker');
 			new ProjectSwitchModal(this).open();
 		} });
-		this.addCommand({ id: 'start-tour', name: t('新手引导', undefined, 'command'), callback: () => void this.startTour() });
-		this.addCommand({ id: 'quick-note', name: t('记一条快速笔记'), callback: async () => {
+		this.addLocalizedCommand('新手引导', { id: 'start-tour', callback: () => void this.startTour() });
+		this.addLocalizedCommand('记一条快速笔记', { id: 'quick-note', callback: async () => {
 			const { QuickNoteModal } = await import('./views/today/QuickNoteModal');
 			new QuickNoteModal(this.app, this).open();
 		} });
@@ -77,6 +86,7 @@ export default class LexDaysPlugin extends Plugin {
 			this.registerEvent(this.app.vault.on('create', (f) => { if (f instanceof TFile) void this.index.onCreated(f); }));
 			// 过了零点，「今天」换一天
 			this.registerInterval(window.setInterval(() => {
+				if (this.applyLanguage(false)) this.refresh();
 				// 核心日记没有公开的配置变更事件；轻量比对配置，变化才重建，不重复读正文。
 				void this.index.refreshStorageSettings();
 				const d = todayYmd();
@@ -124,20 +134,27 @@ export default class LexDaysPlugin extends Plugin {
 	}
 
 	showLunar(): boolean {
-		return this.settings.showLunar ?? getLang() === 'zh';
+		return showLunarDates(this.settings.showLunar);
 	}
 
-	private applyLanguage(): void {
-		const l = this.settings.language;
-		setLang(l === 'auto' ? (getLanguage().toLowerCase().startsWith('zh') ? 'zh' : 'en') : l);
-		for (const doc of this.docs()) applyAppearance(doc, this.settings, this.showLunar());
+	private applyLanguage(forceAppearance = true): boolean {
+		const next = obsidianLanguage(getLanguage, () => moment.locale());
+		const changed = getLang() !== next;
+		setLang(next);
+		if (changed) {
+			for (const { key, command } of this.localizedCommands) command.name = t(key, undefined, 'command');
+			if (this.ribbon) setTooltip(this.ribbon, t('打开手账'));
+			this.settingsTab?.update();
+		}
+		if (changed || forceAppearance) for (const doc of this.docs()) applyAppearance(doc, this.settings, this.showLunar());
+		return changed;
 	}
 
 	async loadSettings(): Promise<void> {
 		const raw = (await this.loadData()) as Record<string, unknown> | null;
 		const firstInstall = !raw || Object.keys(raw).length === 0;
 		this.firstInstall = firstInstall;
-		const lang = getLanguage().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+		const lang = obsidianLanguage(getLanguage, () => moment.locale());
 		const saved = !firstInstall ? (migrateSettings(raw, lang) as Partial<LexDaysSettings>) : null;
 		this.settings = Object.assign({}, firstInstall ? initialSettings(lang, !!coreDailyNoteSettings(this.app)) : DEFAULT_SETTINGS, saved ?? {});
 		this.settings.blocks = Object.assign({}, DEFAULT_SETTINGS.blocks, saved?.blocks ?? {});

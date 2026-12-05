@@ -4,7 +4,8 @@ import type { Schedule } from '../domain/schedule';
 import type { FileMemo } from '../domain/note';
 import { addDays, todayYmd, weekday } from '../domain/dates';
 import { REPEATS } from '../domain/repeat';
-import { t } from '../i18n';
+import { normalizeTimeInput, stepTimeInput } from '../domain/timeline';
+import { displayCategoryName, t } from '../i18n';
 import type { Task } from '../data/index';
 import type { Projects } from '../data/projects';
 import { plainLinks } from '../data/projects';
@@ -13,6 +14,7 @@ import type { Habit } from '../domain/habit';
 import { categoryOf, displayTags, extractTags, parseSpanName, type Category, type DisplayTags } from '../domain/category';
 import type { CategoryTarget } from '../data/actions';
 import type LexDaysPlugin from '../main';
+import { DateFieldGroup } from './dateField';
 import { HabitModal } from './today/HabitModal';
 import { ProjectPicker, type ProjectChoice, projectChoices } from './project/ProjectPicker';
 
@@ -190,6 +192,7 @@ function openTaskDateModal(plugin: LexDaysPlugin, task: Task, focus: 'date' | 't
 			start: initStart,
 			end: initEnd,
 			focus,
+			firstDay: plugin.settings.weekStart,
 			title: focus === 'time' ? t('改时间') : t('改日期'),
 			submitText: focus === 'time' ? t('保存') : t('改期'),
 		},
@@ -368,7 +371,8 @@ function menuDoc(at: MenuTrigger): Document | null {
 }
 
 function categoryMenuTitle(doc: Document | null, category: Pick<Category, 'name' | 'color'>): string | DocumentFragment {
-	if (!doc) return category.name;
+	const shown = displayCategoryName(category.name);
+	if (!doc) return shown;
 	const frag = doc.createDocumentFragment();
 	const row = doc.body.createSpan();
 	row.className = 'lp-cat-menu-item';
@@ -377,7 +381,7 @@ function categoryMenuTitle(doc: Document | null, category: Pick<Category, 'name'
 	dot.setAttribute('aria-hidden', 'true');
 	const label = row.createSpan();
 	label.className = 'lp-cat-menu-label';
-	label.textContent = category.name;
+	label.textContent = shown;
 	frag.appendChild(row);
 	return frag;
 }
@@ -453,6 +457,7 @@ export interface DateModalOptions {
 	start?: string;
 	end?: string;
 	focus?: 'date' | 'time';
+	firstDay?: 0 | 1;
 	title?: string;
 	submitText?: string;
 }
@@ -461,6 +466,7 @@ export class DateModal extends Modal {
 	private value: string;
 	private startVal: string;
 	private endVal: string;
+	private dates = new DateFieldGroup();
 
 	constructor(
 		app: App,
@@ -475,39 +481,73 @@ export class DateModal extends Modal {
 	}
 
 	onOpen(): void {
+		this.dates.destroy();
 		this.setTitle(this.opts.title ?? t('改日期'));
-		let dateInput: HTMLInputElement | null = null;
 		let startInput: HTMLInputElement | null = null;
 		const submit = () => {
 			if (!/^\d{4}-\d{2}-\d{2}$/.test(this.value)) return;
+			const startNorm = normalizeTimeInput(this.startVal, false);
+			const endNorm = normalizeTimeInput(this.endVal, true);
+			if (startNorm === null || endNorm === null) return;
 			this.close();
-			this.done(this.value, this.startVal || null, this.startVal && this.endVal ? this.endVal : null);
+			this.done(this.value, startNorm || null, startNorm && endNorm ? endNorm : null);
 		};
-		const onEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
-		new Setting(this.contentEl).setName(t('改日期')).addText((tx) => {
-			dateInput = tx.inputEl;
-			tx.inputEl.type = 'date';
-			tx.setValue(this.value).onChange((v) => { this.value = v; });
-			tx.inputEl.addEventListener('keydown', onEnter);
+		const bindTimeInput = (
+			el: HTMLInputElement,
+			allowEnd24: boolean,
+			getVal: () => string,
+			setVal: (v: string) => void,
+		) => {
+			el.type = 'text';
+			el.inputMode = 'numeric';
+			el.maxLength = 5;
+			el.addClass('lp-time-field');
+			el.addEventListener('blur', () => {
+				const norm = normalizeTimeInput(el.value, allowEnd24);
+				if (norm !== null) { el.value = norm; setVal(norm); }
+				else el.value = getVal();
+			});
+			el.addEventListener('keydown', (e) => {
+				if (!e.isComposing && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+					e.preventDefault();
+					const step = e.shiftKey ? 60 : 15;
+					const next = stepTimeInput(el.value, e.key === 'ArrowUp' ? step : -step);
+					el.value = next;
+					setVal(next);
+					return;
+				}
+				if (!e.isComposing && e.key === 'Enter') {
+					e.preventDefault();
+					const norm = normalizeTimeInput(el.value, allowEnd24);
+					if (norm !== null) { el.value = norm; setVal(norm); submit(); }
+				}
+			});
+		};
+		const dateRow = new Setting(this.contentEl).setName(t('改日期'));
+		const dateTrigger = this.dates.mount(dateRow.controlEl, {
+			value: this.value,
+			firstDay: this.opts.firstDay ?? 1,
+			label: t('改日期'),
+			clearable: false,
+			onChange: (v) => { this.value = v; },
 		});
 		new Setting(this.contentEl).setName(t('开始')).addText((tx) => {
 			startInput = tx.inputEl;
-			tx.inputEl.type = 'time';
-			tx.setValue(this.startVal).onChange((v) => { this.startVal = v; });
-			tx.inputEl.addEventListener('keydown', onEnter);
+			tx.setPlaceholder('HH:mm').setValue(this.startVal).onChange((v) => { this.startVal = v; });
+			bindTimeInput(tx.inputEl, false, () => this.startVal, (v) => { this.startVal = v; });
 		});
 		new Setting(this.contentEl).setName(t('结束')).addText((tx) => {
-			tx.inputEl.type = 'time';
-			tx.setValue(this.endVal).onChange((v) => { this.endVal = v; });
-			tx.inputEl.addEventListener('keydown', onEnter);
+			tx.setPlaceholder('HH:mm').setValue(this.endVal).onChange((v) => { this.endVal = v; });
+			bindTimeInput(tx.inputEl, true, () => this.endVal, (v) => { this.endVal = v; });
 		});
 		new Setting(this.contentEl)
 			.addButton((b) => b.setButtonText(this.opts.submitText ?? t('改期')).setCta().onClick(submit))
 			.addButton((b) => b.setButtonText(t('取消')).onClick(() => this.close()));
-		window.setTimeout(() => (this.opts.focus === 'time' ? startInput : dateInput)?.focus(), 0);
+		window.setTimeout(() => (this.opts.focus === 'time' ? startInput : dateTrigger)?.focus(), 0);
 	}
 
 	onClose(): void {
+		this.dates.destroy();
 		this.contentEl.empty();
 	}
 }

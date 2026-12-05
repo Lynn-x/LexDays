@@ -10,7 +10,7 @@
 	import { weekModel } from '../../stores/week';
 	import { stalledProjects } from '../../stores/projects';
 	import type { WeekShareSegment } from '../../domain/share';
-	import { getLang, t, words } from '../../i18n';
+	import { getLang, t, words, yearMonth } from '../../i18n';
 	import { sectionItems } from '../../domain/note';
 	import { icon } from '../shared';
 	import Word from '../Word.svelte';
@@ -171,7 +171,7 @@
 		{#if mode === 'week'}
 			<div class="lp-top-title">{week.title}<span class="lp-note-inline">{t('第 {n} 周', { n: week.num })}</span></div>
 		{:else if mode === 'month'}
-			<div class="lp-top-title is-big"><span class="lp-mword2"><Word cn={`${Number(anchor.slice(5, 7))} 月`} en={words.monthEn(Number(anchor.slice(5, 7)))} /></span><span class="lp-myear">{anchor.slice(0, 4)}</span></div>
+			<div class="lp-top-title is-big"><span class="lp-mword2"><Word cn={words.month(Number(anchor.slice(5, 7)))} en={words.monthEn(Number(anchor.slice(5, 7)))} /></span><span class="lp-myear">{anchor.slice(0, 4)}</span></div>
 		{:else if mode === 'five'}
 			<div class="lp-top-title">{weekTitle(anchor, addDays(anchor, FIVE_DAYS - 1))}<span class="lp-note-inline">{t('五年日记')}</span></div>
 		{:else if project}
@@ -254,7 +254,7 @@
 				<div class="lp-cell">
 					<div class="lp-mhead">
 						<span class="lp-mnum">{midMonth}</span>
-						<div class="lp-mword"><Word cn={`${midYear} 年 ${midMonth} 月`} en={words.monthEn(midMonth)} /></div>
+						<div class="lp-mword"><Word cn={yearMonth(`${midYear}-${midMonth}`)} en={words.monthEn(midMonth)} /></div>
 					</div>
 					<div class="lp-label">{t('本周重点')}</div>
 					<div class="lp-focus">

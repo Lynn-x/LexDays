@@ -5,27 +5,31 @@ import type LexDaysPlugin from '../../main';
 import { t } from '../../i18n';
 import { todayYmd } from '../../domain/dates';
 import type { Habit } from '../../domain/habit';
-import { frequencyValue } from '../../domain/properties';
+import { habitFrequencyKey } from '../../domain/properties';
 import { listHabits } from '../../data/habits';
+import { DateFieldGroup } from '../dateField';
 
 export class HabitModal extends Modal {
 	private v: { name: string; frequency: string; start: string; end: string; sidebar: boolean };
+	private dates = new DateFieldGroup();
 
 	constructor(private plugin: LexDaysPlugin, private editing?: Habit) {
 		super(plugin.app);
 		this.v = editing
 			? {
 				name: editing.name,
-				frequency: frequencyValue(editing.frequency) === '工作日' ? '工作日' : '每天',
+				frequency: habitFrequencyKey(editing.frequency),
 				start: editing.start ?? '',
 				end: editing.end ?? '',
 				sidebar: editing.sidebar,
 			}
-			: { name: '', frequency: '每天', start: todayYmd(), end: '', sidebar: true };
+			: { name: '', frequency: 'daily', start: todayYmd(), end: '', sidebar: true };
 	}
 
 	onOpen(): void {
+		this.dates.destroy();
 		const isEdit = !!this.editing;
+		const firstDay = this.plugin.settings.weekStart;
 		this.setTitle(isEdit ? t('编辑习惯') : t('新建习惯'));
 		const c = this.contentEl;
 		let err: HTMLElement | null = null;
@@ -36,17 +40,25 @@ export class HabitModal extends Modal {
 			else focusTarget = tx.inputEl;
 		});
 		new Setting(c).setName(t('频率')).addDropdown((d) => {
-			d.addOption('每天', t('每天')).addOption('工作日', t('工作日'))
+			d.addOption('daily', t('每天')).addOption('weekdays', t('工作日'))
 				.setValue(this.v.frequency).onChange((x) => { this.v.frequency = x; });
 			if (isEdit) focusTarget = d.selectEl;
 		});
-		new Setting(c).setName(t('开始日期')).addText((tx) => {
-			tx.inputEl.type = 'date';
-			tx.setValue(this.v.start).onChange((x) => { this.v.start = x; });
+		const startRow = new Setting(c).setName(t('开始日期'));
+		this.dates.mount(startRow.controlEl, {
+			value: this.v.start,
+			firstDay,
+			label: t('开始日期'),
+			clearable: false,
+			onChange: (x) => { this.v.start = x; },
 		});
-		new Setting(c).setName(t('结束日期')).setDesc(t('不填就是一直坚持')).addText((tx) => {
-			tx.inputEl.type = 'date';
-			tx.setValue(this.v.end).onChange((x) => { this.v.end = x; });
+		const endRow = new Setting(c).setName(t('结束日期')).setDesc(t('不填就是一直坚持'));
+		this.dates.mount(endRow.controlEl, {
+			value: this.v.end,
+			firstDay,
+			label: t('结束日期'),
+			clearable: true,
+			onChange: (x) => { this.v.end = x; },
 		});
 		new Setting(c).setName(t('显示在侧栏')).setDesc(t('「今天」侧栏的习惯里出现这一项'))
 			.addToggle((tg) => tg.setValue(this.v.sidebar).onChange((x) => { this.v.sidebar = x; }));
@@ -80,6 +92,7 @@ export class HabitModal extends Modal {
 	}
 
 	onClose(): void {
+		this.dates.destroy();
 		this.contentEl.empty();
 	}
 }

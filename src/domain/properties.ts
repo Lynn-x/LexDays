@@ -31,6 +31,10 @@ export function frequencyValue(value: unknown): string {
 	return value;
 }
 
+export function habitFrequencyKey(value: unknown): 'daily' | 'weekdays' {
+	return frequencyValue(value) === '工作日' ? 'weekdays' : 'daily';
+}
+
 export function frequencyForLanguage(value: string, lang: Lang): string {
 	const normalized = frequencyValue(value);
 	return lang === 'en' ? ({ '每天': 'daily', '工作日': 'weekdays' }[normalized] ?? value) : normalized;

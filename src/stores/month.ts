@@ -87,8 +87,8 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 	}
 	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
 
-	// 习惯：这个月有效的前 3 个；每天一个点，打了卡实心，今天以后空心
-	const habits: HabitDots[] = listHabits(plugin.app, s.habitFolder)
+	// 习惯：这个月有效的前 3 个；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
+	const habits: HabitDots[] = (idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
 		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first))
 		.slice(0, 3)
 		.map((h) => {

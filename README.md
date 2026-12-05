@@ -1,4 +1,4 @@
-![LexDays](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/hero-banner.png)
+![LexDays](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/hero-banner-en.png)
 
 # LexDays
 
@@ -25,31 +25,31 @@ No other community plugin is required. LexDays can create and manage daily notes
 
 ### Weekly spread and Today sidebar
 
-![Weekly focus, seven daily cells and the Today sidebar](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/week-grid.jpg)
+![Weekly focus, seven daily cells and the Today sidebar](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-week-grid.jpg)
 
 The eight-cell spread puts weekly focus beside seven days of spans, events, tasks, quick-note timelines and bullet summaries; Today adds a mini week calendar, due and overdue tasks, habits, an undated inbox and a composer. Edit entries on the page, check tasks, or use the sidebar composer for quick notes, tasks and daily summaries. Edits return to the source Markdown line or record block, new daily entries go into that day's note, and weekly focus stays in the weekly note.
 
-### Weekly timeline
+### Month spread
 
-![Hourly weekly timeline with category shares, events, tasks and habit check-ins](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/week-timeline.png)
+![Month spread with monthly goals, multi-day spans, mood stickers and a habit check-in matrix](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-month.jpg)
 
-The category bar shows this week's time shares, spans and untimed tasks sit above the hours, and solid event blocks and timed tasks line up below; weekly focus and habit check-ins stay on the right. Drag across dates to add a span, drag through hours to create an event, or move a task or event to another slot. These actions update Markdown span tags, event lines or task dates and times in the relevant notes.
+The month spread shows tasks and events by date, with multi-day spans across the calendar and mood stickers aligned to the right of each date header. Monthly goals and a habit check-in matrix sit below the calendar. Add or edit an entry on a date, or drag across dates to add a span; changes go back to the relevant Markdown notes and properties. In the weekly view, one click switches to Week Timeline for hourly planning.
 
 ### Five-year diary
 
-![Daily summaries and mood stickers stacked by year from 2022 to 2026](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/five-year.jpg)
+![Daily summaries and mood stickers stacked by year from 2022 to 2026](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-five-year.jpg)
 
 Each date stacks five years of bullet summaries and hand-drawn mood stickers, so you can read the same day from 2022 to 2026 down a column. Edit a summary in place, or select a year to open its daily note. Each year's summary and mood stay in that day's Markdown note; this view brings them together without keeping a separate diary.
 
 ### Project overview
 
-![Project figures, eight-week trends, time shares, milestones, events and project list](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/projects-overview.png)
+![Project figures, eight-week trends, time shares, milestones, events and project list](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-projects-overview.png)
 
 Key figures, an eight-week stacked chart and 30-day time shares sit above upcoming milestones and events; project rows show milestone progress and 56 days of activity. Switch the charts between hours and completed tasks, highlight a project, or open its detail page. The overview reads project notes and their linked Markdown tasks and events, so entries you edit keep their original notes as the source.
 
 ### Project detail
 
-![Project activity heatmap, trends, milestone track and dated task and event timeline](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/project-detail.jpg)
+![Project activity heatmap, trends, milestone track and dated task and event timeline](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-project-detail.jpg)
 
 A 16-week daily activity heatmap, weekly or monthly trends and a milestone track sit above tasks and events collected from daily notes and grouped by year and month. Change the project's status, add or complete a milestone, filter the timeline, or edit an entry. Project details and milestones are written to the project note, while linked tasks and events are updated in their source Markdown notes.
 

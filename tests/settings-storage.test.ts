@@ -43,6 +43,7 @@ describe('首次安装与旧配置迁移', () => {
 		h.plugin.settings.categories = [{ id: '工作', name: ' 办公 ', color: 'blue' }];
 		h.plugin.settings.colorPalette = 'chinese';
 		h.plugin.settings.language = 'en';
+		getLanguage.mockReturnValue('en');
 		await h.plugin.saveSettings();
 		expect(h.plugin.settings.categories).toEqual([{ id: '工作', name: '办公', color: 'blue' }]);
 		expect(applyAppearance).toHaveBeenLastCalledWith(activeDocument, expect.objectContaining({ colorPalette: 'chinese' }), false);
@@ -146,6 +147,7 @@ describe('首次安装与旧配置迁移', () => {
 		h.add('日记/2026-11-30.md', '- [ ] a'); h.add('B/2026-11-30.md', '- [ ] b');
 		await h.plugin.index.build();
 		h.plugin.settings.language = 'en';
+		getLanguage.mockReturnValue('en');
 		await h.plugin.saveSettings();
 		expect(getLang()).toBe('en'); expect(h.plugin.settings.dailyFolder).toBe('日记');
 		const raw = (h.plugin as unknown as Plugin).data!; raw.dailyFolder = 'B';
@@ -182,8 +184,8 @@ describe('设置页存储入口', () => {
 		expect(layout.name).toBe(lang === 'zh' ? '目录组织方式' : 'Folder layout');
 		expect(layout.control).toMatchObject({ key: 'folderLayout', options: lang === 'zh'
 			? { nested: '按月→周→日嵌套（推荐）', flat: '平铺（日记与复盘分开）' }
-			: { nested: 'Month → week → day (recommended)', flat: 'Flat (daily notes and reviews separately)' } });
-		expect(layout.desc).toContain(lang === 'zh' ? '写入或打开时才创建' : 'created only when you write or open');
+			: { nested: 'Month → week → day (recommended)', flat: 'Flat (separate daily notes and reviews)' } });
+		expect(layout.desc).toContain(lang === 'zh' ? '写入或打开时才创建' : 'created only when opened or written to');
 		const folders = group.items.filter((item) => ['weeklyFolder', 'monthlyFolder'].includes(item.control?.key ?? ''));
 		expect(folders.every((item) => item.visible?.() === false)).toBe(true);
 		settings.folderLayout = 'flat';
@@ -234,7 +236,7 @@ describe('设置页存储入口', () => {
 			const text = JSON.stringify(group);
 			expect(text).toContain('dailyMode'); expect(text).toContain('dailyTemplate'); expect(text).toContain('monthlySummaryHeading');
 			expect(text).not.toMatch(/Thino|Style Settings|Periodic Notes|Calendar/);
-			const hint = lang === 'zh' ? '留空则与日记同目录' : 'Leave blank to use daily notes folder';
+			const hint = lang === 'zh' ? '留空则与日记同目录' : 'Leave blank to use the daily notes folder';
 			for (const key of ['weeklyFolder', 'monthlyFolder']) {
 				expect(group).toMatchObject({ items: expect.arrayContaining([
 					expect.objectContaining({ desc: hint, control: expect.objectContaining({ key, placeholder: hint }) }),

@@ -138,7 +138,7 @@ export class TaskIndex extends Events {
 			this.error = null;
 		} catch (e) {
 			this.error = e instanceof Error ? e.message : String(e);
-			console.error('LexDays: 建索引失败', e);
+			console.error('LexDays: failed to build index', e);
 		}
 		this.trigger('updated');
 	}

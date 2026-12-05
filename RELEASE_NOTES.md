@@ -1,5 +1,33 @@
 # Release notes / 版本说明
 
+## 1.0.3
+
+### English
+
+- Follow Obsidian's language throughout the planner, Today sidebar, settings, menus and first-run guide. Built-in category labels also display in English in existing Chinese setups; stored tags, custom names and notes stay unchanged.
+- Use the paper-style mini calendar for date selection and a 24-hour HH:mm time input for events, independent of the operating system's regional date and time controls.
+- Enlarge the eyes and mouths on hand-drawn mood stickers by 32% for clearer expressions.
+- Give the English and Chinese guides separate banners and screenshots. The English guide now illustrates the month spread, monthly goals, spans, mood stickers and habit check-ins.
+- Install the same three plugin files: main.js, manifest.json and styles.css. GitHub Actions generates build provenance attestations; SHA-256 checksums are listed below.
+
+### 中文
+
+- 手账、今天侧栏、设置、菜单和首次引导完整跟随 Obsidian 语言。旧中文配置中的内置分类也可显示为英文，已存储标签、自定义名称和笔记保持原样。
+- 日期统一使用纸本迷你日历，日程时间使用 24 小时制 HH:mm 输入，不受操作系统日期与时间区域格式影响。
+- 手绘简笔画心情贴纸的眼睛与嘴巴放大 32%，表情更清晰。
+- 中英文指南分别使用各自的头图与实机截图；中文头图更新副标题，英文指南展示月视图、月目标、期间、心情贴纸与习惯打卡。
+- 仍只需安装 main.js、manifest.json、styles.css 三件套，GitHub Actions 提供构建来源证明，SHA-256 校验值见下方。
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+3e3d40398b23a25f4a02102dad5fd05684da03f25d92a559c691c19e30bb7609  main.js
+c25f02f58e29452979c10839b9e2ae3c917d54a699708770556b9cdd0b014f10  manifest.json
+99db8b64942e01a7c44a8900658f49b15ea73cd5c503f2d069cac7863e3b5b73  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.0.2
 
 ### English

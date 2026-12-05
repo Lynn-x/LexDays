@@ -1,5 +1,6 @@
 import { colorKey, type ColorKey } from './colors';
 import { parseTaskLine } from './task';
+import { categoryNames } from '../i18n';
 
 export interface Category {
 	id: string;
@@ -8,7 +9,7 @@ export interface Category {
 }
 
 export function defaultCategories(lang: 'zh' | 'en'): Category[] {
-	const names = lang === 'en' ? ['Work', 'Life', 'Personal'] : ['工作', '生活', '个人'];
+	const names = categoryNames(lang);
 	return names.map((name, i) => ({ id: name, name, color: (['blue', 'green', 'orange'] as const)[i]! }));
 }
 

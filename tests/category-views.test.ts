@@ -149,9 +149,12 @@ describe('周占比来自本周占钟点事项的分类', () => {
 		expect(weekModel(f.plugin, '2026-12-04').share).toMatchObject([{ id: '工作', minutes: 60, percent: 100 }]);
 		f.settings.categories = []; expect(weekModel(f.plugin, '2026-12-04').share).toEqual([]);
 	});
-	it('其他本地化不覆盖灰色分类显示名', async () => {
-		const f = fixture({ '2026-12-04.md': '## 日程\n- 09:00 记录 #工作\n- 11:00 无分类\n' }); await f.index.build();
-		f.settings.categories[0]!.color = 'gray'; setLang('en');
-		expect(weekModel(f.plugin, '2026-12-04').share.map((s) => s.name)).toEqual(['工作', 'Other']);
+	it('其他本地化不覆盖灰色分类显示名，内置预设分类按英文展示、自定义分类保持原名', async () => {
+		const f = fixture({ '2026-12-04.md': '## 日程\n- 09:00 记录 #工作\n- 10:00 读书 #阅读\n- 11:00 无分类\n' });
+		f.settings.categories[0]!.color = 'gray';
+		f.settings.categories.push({ id: '阅读', name: '阅读', color: 'gray' });
+		await f.index.build();
+		setLang('en');
+		expect(weekModel(f.plugin, '2026-12-04').share.map((s) => s.name)).toEqual(['Work', '阅读', 'Other']);
 	});
 });

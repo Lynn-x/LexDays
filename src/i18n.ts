@@ -1,5 +1,5 @@
 // 界面文字的唯一出处（日记模板设计第十三节）。画面里只写中文原文、经 t() 取当前语言；英文只在这里。
-// 语言来自插件设置「界面语言」：跟随 Obsidian（getLanguage()）/ 中文 / English。用户写的内容不翻译。
+// 语言只跟随 Obsidian；用户写的内容、已存目录和标题不翻译。
 
 export type Lang = 'zh' | 'en';
 
@@ -13,7 +13,25 @@ export function getLang(): Lang {
 	return lang;
 }
 
+/** 宿主 API 在入口注入；词典、纯规则和测试不依赖 Obsidian 运行时。 */
+export function obsidianLanguage(getLanguage?: () => string, momentLocale?: () => string): Lang {
+	for (const read of [getLanguage, momentLocale]) {
+		try {
+			const value = read?.();
+			if (typeof value === 'string' && value.trim()) return value.trim().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+		} catch { /* 旧宿主没有 API 时继续回退；不读取 Obsidian 的内部存储。 */ }
+	}
+	return 'en';
+}
+
+/** 中文农历没有英文展示；已有 showLunar: true 也不能把中文带进英文界面。 */
+export function showLunarDates(preference: boolean | null): boolean {
+	return lang === 'zh' && preference !== false;
+}
+
 const EN: Record<string, string> = {
+	'工作': 'Work', '生活': 'Life', '个人': 'Personal',
+	'微软雅黑': 'Microsoft YaHei',
 	'每日投入热力图': 'Daily activity heatmap',
 	'投入趋势': 'Activity trend',
 	'里程碑刻度线': 'Milestone track',
@@ -24,20 +42,20 @@ const EN: Record<string, string> = {
 	'没做完的待办': 'Open tasks', '本周活跃': 'Active this week', '小时': 'h',
 	'按周': 'Weekly', '按月': 'Monthly', '投入时长': 'Time spent', '完成待办': 'Completed tasks',
 	'近 30 天': 'Last 30 days', '完成待办 {n}': 'Completed {n}', '没有活动': 'No activity', '活跃度 {n} / 4': 'Activity {n} / 4', '少': 'Less', '多': 'More', '已超期': 'Overdue',
-	'清除日期': 'Clear date', '上个月': 'Previous month', '下个月': 'Next month',
+	'清除日期': 'Clear date', '选择日期': 'Select date', '上个月': 'Previous month', '下个月': 'Next month',
 	'新手引导': 'Tour',
-	'共 11 步，使用示例数据，不会改动你的笔记。': '11 steps with sample data—your notes stay untouched.',
-	'默认直接输入回车，按当前时间记入「快速笔记」。': 'Press Enter in the box to save a timestamped quick note.',
+	'共 11 步，使用示例数据，不会改动你的笔记。': '11 steps using sample data. Your notes will not be changed.',
+	'默认直接输入回车，按当前时间记入「快速笔记」。': 'Type a note and press Enter to save it under Notes with the current time.',
 	'同时显示在周视图对应日期内。': 'Also shown on that date in the week view.',
-	'当前为示例数据，结束后恢复你的笔记。': 'Sample data is shown now; your own notes return afterwards.',
-	'切换到「记成待办」后输入，添加今日待办。': 'Switch to Make it a task to add a task for today.',
+	'当前为示例数据，结束后恢复你的笔记。': 'This tour uses sample data. Your notes reappear when it ends.',
+	'切换到「记成待办」后输入，添加今日待办。': 'Choose "Make it a task" to add a task for today.',
 	'同时显示在侧栏「今天」与周视图中。': 'Shown under Today in the sidebar and in the week view.',
-	'切换到「记成今日总结」，编写或修改当日总结。': "Switch to Save as today's summary to write or edit your summary.",
+	'切换到「记成今日总结」，编写或修改当日总结。': 'Choose "Save as today\'s summary" to write or edit your summary.',
 	'同时显示在输入框上方、周视图与「五年」视图。': 'Shown above the input box, in the week view, and in 5 Years.',
 	'选定心情后输入，图标会附在该条快速笔记前。': 'Pick a mood before typing to attach its icon to that note.',
-	'当日心情同步显示在「五年」与月视图的表情贴纸中。': 'Also shown as a mood sticker in 5 Years and Month view.',
+	'当日心情同步显示在「五年」与月视图的表情贴纸中。': 'Your mood also appears in 5 Years and the month view.',
 	'分类占比': 'Category share',
-	'按时长比例统计本周各分类的日程与待办。': 'Shows the weekly time share of events and timed tasks by category.',
+	'按时长比例统计本周各分类的日程与待办。': 'Shows time spent on events and timed tasks this week, grouped by category.',
 	'分类与配色可在设置中修改。': 'Edit categories and colors in Settings.',
 	'展示当天的期间、日程、待办、快速笔记与总结。': "Shows the day's spans, events, tasks, notes, and summary.",
 	'单击条目原地编辑，空白处右键新建待办或日程。': 'Click an item to edit inline; right-click empty space to add tasks or events.',
@@ -53,14 +71,14 @@ const EN: Record<string, string> = {
 	'未定时间的待办可拖入下方时段排定时间。': 'Drag an untimed task into a time slot below to schedule it.',
 	'在空白时段竖向拖动，新建日程。': 'Drag vertically on an empty slot to create an event.',
 	'长按空白时段，选择「新建日程」。': 'Long-press an empty slot and choose New event.',
-	'选中后拖动上下边缘，调整起止时间。': 'Select a block and drag its top or bottom edge to resize.',
+	'选中后拖动上下边缘，调整起止时间。': 'Select a block and drag its top or bottom edge to change its start or end time.',
 	'杭州出差': 'Business trip',
 	'14:00 写方案': '14:00 Write a proposal',
-	'拖进钟点区，变成带时间的待办': 'Drag into the hours to make a timed task',
+	'拖进钟点区，变成带时间的待办': 'Drag a task into a time slot to set its time',
 	'月视图': 'Month view',
 	'跨天期间在月历上连成整条色带。': 'Multi-day spans appear as continuous bars on the month grid.',
 	'单击日期空白处跳回所在周，双击新建待办。': 'Click empty space on a day to open its week; double-click to add a task.',
-	'按年份纵向对照五年里同一天的今日总结与心情。': 'Compares the same date across five years with summaries and moods.',
+	'按年份纵向对照五年里同一天的今日总结与心情。': 'View summaries and moods for the same date across five years.',
 	'点击格子直接补写，点击年份数字打开原日记。': 'Click a box to write inline; click a year to open that daily note.',
 	'早上顺路买了热拿铁，今天天气真好': 'Grabbed a hot latte; great weather today',
 	'晚上回家记得顺路拿快递': 'Pick up a package on the way home',
@@ -96,7 +114,7 @@ const EN: Record<string, string> = {
 	// 侧栏和视图
 	'已过期': 'Overdue', '全部改到今天': 'Move all to today', '习惯': 'Habits', '全部习惯': 'All habits',
 	'快速笔记': 'Notes', '心情': 'Mood', '今日总结': "Today's summary", 	'本周重点': 'Focus', '本月目标': 'Goals', '写月度总结': 'Monthly review', '添加待办': 'Add task',
-	'记点什么，回车存进今天的日记': 'Jot something — Enter saves to today',
+	'记点什么，回车存进今天的日记': "Write a note; Enter saves to today's daily note",
 	'加标签': 'Add tag', '记成待办': 'Make it a task', '保存': 'Save', '新建': 'New', '已结束': 'Ended', '连续': 'Streak',
 	'全天': 'All day', '五年日记': 'Five years', '待办': 'Tasks',
 	'做完': 'Done', '改期': 'Reschedule', '不做': "Won't do", '打开原笔记': 'Open note',
@@ -114,23 +132,23 @@ const EN: Record<string, string> = {
 	'笔记在这之后又改过，没有撤销': 'The note changed since — undo skipped',
 	'写回失败：{e}': 'Could not write: {e}',
 	// 习惯弹窗
-	'名称': 'Name', '频率': 'Frequency', '开始日期': 'Start date', '结束日期': 'End date', '不填就是一直坚持': 'Leave empty to keep going',
+	'名称': 'Name', '频率': 'Frequency', '开始日期': 'Start date', '结束日期': 'End date', '不填就是一直坚持': 'Leave blank for no end date',
 	'显示在侧栏': 'Show in sidebar', '「今天」侧栏的习惯里出现这一项': 'Show it under Habits in Today', '建好': 'Create', '取消': 'Cancel',
 	'每天': 'Every day', '工作日': 'Weekdays', '已有同名习惯': 'A habit with this name exists',
 	// 设置页
 	'通用': 'General', '界面语言': 'Language', '跟随 Obsidian': 'Follow Obsidian',
-	'跟随 Obsidian 时，Obsidian 是中文就显示中文，否则显示英文': 'When following Obsidian, Chinese Obsidian shows Chinese; otherwise English',
+	'跟随 Obsidian 时，Obsidian 是中文就显示中文，否则显示英文': 'Uses Chinese when Obsidian is set to Chinese; otherwise, English',
 	'显示农历': 'Show lunar dates', '中文界面默认打开': 'On by default in Chinese', '每周从哪天开始': 'Week starts on',
-	'侧栏「今天」': 'Today sidebar', '显示的块': 'Blocks', '右键侧栏标签也能改': 'Also from the right-click menu on the tab',
+	'侧栏「今天」': 'Today sidebar', '显示的块': 'Sections', '右键侧栏标签也能改': 'Right-click the sidebar tab to change these settings',
 	'日记在哪、怎么命名': 'Daily note location and format', '跟随 Obsidian 的「日记」核心插件设置': "Follows Obsidian's Daily notes core plugin",
 	'待办写在': 'Tasks go under', '快速笔记写在': 'Notes go under', '格式 - HH:mm 内容': 'Format: - HH:mm text',
 	'周记放在': 'Weekly notes folder', '周记命名': 'Weekly note format', '本周重点写在': 'Focus goes under',
-	'留空则与日记同目录': 'Leave blank to use daily notes folder',
+	'留空则与日记同目录': 'Leave blank to use the daily notes folder',
 	'目录组织方式': 'Folder layout',
 	'按月→周→日嵌套（推荐）': 'Month → week → day (recommended)',
-	'平铺（日记与复盘分开）': 'Flat (daily notes and reviews separately)',
-	'嵌套时月记放月目录、周记放周目录，整周按周四所在月份归档；写入或打开时才创建，已有笔记不移动。': 'Nested: monthly notes go in month folders and weekly notes in week folders, grouped by the month of Thursday. Folders and notes are created only when you write or open them; existing notes stay in place.',
-	'习惯笔记放在': 'Habit notes folder', '每个习惯一篇笔记，属性里写频率和起止日期': 'One note per habit; frequency and dates in its properties',
+	'平铺（日记与复盘分开）': 'Flat (separate daily notes and reviews)',
+	'嵌套时月记放月目录、周记放周目录，整周按周四所在月份归档；写入或打开时才创建，已有笔记不移动。': "Monthly notes go in month folders; weekly notes go in week folders under the month containing that week's Thursday. Folders and notes are created only when opened or written to. Existing notes stay in place.",
+	'习惯笔记放在': 'Habit notes folder', '每个习惯一篇笔记，属性里写频率和起止日期': 'One note per habit, with frequency, start date, and end date in its properties',
 	'字体': 'Fonts', '手写字体': 'Script font', '月份和星期的手写字用哪款': 'Used for handwritten months and weekdays',
 	'用本机装的字体': 'A font installed on this computer', '本机字体名': 'Installed font name',
 	'外观': 'Appearance', '颜色': 'Colors', '跟随主题': 'Follow theme',
@@ -139,25 +157,25 @@ const EN: Record<string, string> = {
 	'添加分类': 'Add category', '分类名称': 'Category name', '添加': 'Add',
 	'色块点选显示分类名称': 'Show category names in dot picker', '拖选新建期间时，在每个分类色点后同时显示对应的分类名称': 'Display each category name next to its color dot when creating a span',
 	'{name} {hours} 小时（{p}%）': '{name} {hours}h ({p}%)',
-	'跟随主题的强调色和配色': 'Follows your theme accent and colors',
+	'跟随主题的强调色和配色': "Uses your theme's accent and colors",
 	'大小': 'Size', '侧栏的字整体放大或缩小，比例不变': 'Scale all sidebar text, keeping proportions', '手账大小': 'Planner size', '周视图的字整体放大或缩小，比例不变': 'Scale all week view text, keeping proportions',
 	'中缝折痕': 'Center fold', '左右两页中间画一道淡折痕': 'A faint fold between the two pages',
-	'周六周日着色': 'Color weekends', '周六用蓝，周日和节假日用红（取主题的红、蓝）': "Saturday blue, Sunday red (from the theme's red and blue)",
+	'周六周日着色': 'Color weekends', '周六用蓝，周日和节假日用红（取主题的红、蓝）': "Saturdays use your theme's blue; Sundays and holidays use its red",
 	'用红色做强调色': 'Red accent', '关掉时用主题的强调色': "Off: use the theme's accent",
 	'月份和星期用手写体': 'Handwritten months and weekdays', '中文界面把「11 月」「周四」换成手写的 November、Thursday': 'Shows November, Thursday in a script font',
-	'内容字体': 'Content font', '待办、期间、日程、笔记这些你写的内容用这款（中英文都是），界面文字不变；点开选本机装的字体，留空跟随 Obsidian 的界面字体': 'Used for what you write (tasks, periods, events, notes); interface text is unchanged. Pick an installed font; leave empty to follow the Obsidian interface font',
+	'内容字体': 'Content font', '待办、期间、日程、笔记这些你写的内容用这款（中英文都是），界面文字不变；点开选本机装的字体，留空跟随 Obsidian 的界面字体': 'Used for your tasks, spans, events, and notes in any language. Interface text keeps its font. Choose an installed font, or leave blank to use the Obsidian interface font',
 	'内容字体大小': 'Content font size', '手写体看着偏小时调大': 'Increase if a handwriting font looks small',
 	'已删除': 'Deleted', '已归到 {p}': 'Moved to {p}', '归到项目…': 'Move to project…', '归到哪个项目': 'Move to which project', '不归任何项目': 'No project', '打开那天的日记': "Open that day's note", '删除': 'Delete',
 	'红': 'Red', '橙': 'Orange', '黄': 'Yellow', '绿': 'Green', '青': 'Cyan', '蓝': 'Blue', '紫': 'Purple', '灰': 'Gray',
 	'内容字体加粗': 'Bold content font', '手写体笔画太细时打开': 'Turn on if handwriting strokes look too thin',
-	'日期数字字体': 'Date number font', '留空用界面字体': 'Empty: interface font',
+	'日期数字字体': 'Date number font', '留空用界面字体': 'Leave blank to use the interface font',
 	'（默认）': ' (default)', '不能为空': 'Cannot be empty', '周视图': 'Week view', '八格': 'Grid', '时间轴': 'Timeline', '八格：纸质手账那样两页八格；时间轴：写了钟点的待办和日程画成色块': 'Grid: two-page spread like a paper planner; Timeline: timed tasks and events as blocks', '改成时间轴': 'Switch to timeline', '改成八格': 'Switch to grid', '很差': 'Awful', '不太好': 'Bad', '一般': 'Meh', '不错': 'Good', '很好': 'Great', '侧栏大小': 'Sidebar size', '存储': 'Storage', '已添加日程': 'Event added', '日程': 'Event', '期间': 'Span', '新建日程': 'New event', '开始': 'Start', '结束': 'End', '日程写在': 'Events go under', '记成今日总结': "Save as today's summary", '已新建期间': 'Span created', '还没有本月目标': 'No goals this month', '新建期间': 'New span', '期间名称': 'Span name',
-	'写一句今天的总结': 'One line about today', '这天没有日记': 'No note this day',
+	'写一句今天的总结': 'One line about today', '这天没有日记': 'No daily note for this date',
 	'写进今天日记的「今日总结」': "Saved to today's summary", '改到 {d}': 'Move to {d}', '打开月记': 'Open monthly note',
-	'取自第一段': 'From first paragraph', '待办 {a} / {b}': 'Tasks {a} / {b}', 	'打开手账时先看': 'Open planner on', '月记放在': 'Monthly notes folder',
+	'取自第一段': 'From the first paragraph', '待办 {a} / {b}': 'Tasks {a} / {b}', 	'打开手账时先看': 'Open planner on', '月记放在': 'Monthly notes folder',
 	'月记命名': 'Monthly note format', '本月目标写在': 'Goals go under', '期间的标签前缀': 'Span tag prefix',
-	'日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条': 'Tags with this prefix on consecutive daily notes draw one bar on the month view',
-	'视图': 'Views', '期间和日程': 'Spans', '今日总结写在': 'Summary goes under', '收起': 'Show less', '还有 {n} 条': '{n} more',
+	'日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条': 'Tags with this prefix on consecutive daily notes appear as a continuous bar in the month view',
+	'视图': 'Views', '期间和日程': 'Spans and events', '今日总结写在': 'Summary goes under', '收起': 'Show less', '还有 {n} 条': '{n} more',
 	'日记存储': 'Daily note storage', '跟随 Obsidian 核心「日记」插件': 'Follow Obsidian Daily notes', '由 LexDays 独立管理': 'Manage with LexDays',
 	'日记放在': 'Daily notes folder', '日记命名': 'Daily note format', '日记模板': 'Daily note template',
 	'未启用核心日记时使用以下配置': 'Use these settings when Daily notes is disabled',
@@ -176,6 +194,24 @@ const EN: Record<string, string> = {
 	'最近 {d}': 'Last {d}', '{n} 天没动': 'No activity for {n} days', '全部': 'All', '只看没做完的': 'Open only',
 	'没有日期': 'No date', '更早': 'Earlier', '还有 {n} 个': '{n} more',
 };
+
+/** 中文原文就是键：从同一份词条导出双语字典，避免维护第二份键清单。 */
+export const translations = {
+	zh: Object.fromEntries(Object.keys(EN).map((key) => [key, key])),
+	en: EN,
+};
+
+const PRESET_CATEGORIES = new Set(['工作', '生活', '个人']);
+
+/** 只用于首装：分类 id 由首装语言固定，切换显示语言不改用户分类。 */
+export function categoryNames(l: Lang): string[] {
+	return ['工作', '生活', '个人'].map((key) => translations[l][key]!);
+}
+
+/** 内置预设分类名在界面显示层跟随当前语言（工作/生活/个人 → Work/Life/Personal），不改动已存 id 与用户自定义名。 */
+export function displayCategoryName(name: string): string {
+	return PRESET_CATEGORIES.has(name) ? t(name) : name;
+}
 
 /** 首装时固定目录命名；之后切换界面语言不改变存储路径。 */
 export function folderDefaults(l: Lang) {
@@ -222,7 +258,27 @@ export const words = {
 	weekday: (d: number) => t(WEEKDAYS_CN[d] ?? ''),
 	/** 窄表头（习惯格子）：中文「一」，英文只取首字母「M」，照纸质习惯表和苹果日历小月历 */
 	weekdayNarrow: (d: number) => (getLang() === 'zh' ? (WEEKDAYS_CN_SHORT[d] ?? '') : (WEEKDAYS_EN[d] ?? '').charAt(0)),
+	month: (m: number) => lang === 'zh' ? `${m} 月` : MONTHS_EN[m - 1] ?? '',
 };
+
+/** 侧栏月份与农历，由同一处控制显示语言。 */
+export function todayMonth(month: number, lunar: string): string {
+	return lang === 'zh' ? `${month} 月${lunar ? ' · 农历' + lunar : ''}` : words.monthEn(month);
+}
+
+/** 周区间也用于五年翻页：同月省略第二个月，跨年两端均写年份。 */
+export function dateRange(a: string, b: string): string {
+	const [y1, m1, d1] = a.split('-').map(Number) as [number, number, number];
+	const [y2, m2, d2] = b.split('-').map(Number) as [number, number, number];
+	if (lang === 'zh') {
+		if (y1 !== y2) return `${y1} 年 ${m1} 月 ${d1} 日 – ${y2} 年 ${m2} 月 ${d2} 日`;
+		if (m1 !== m2) return `${y1} 年 ${m1} 月 ${d1} 日 – ${m2} 月 ${d2} 日`;
+		return `${y1} 年 ${m1} 月 ${d1} 日 – ${d2} 日`;
+	}
+	if (y1 !== y2) return `${words.monthEnShort(m1)} ${d1}, ${y1} – ${words.monthEnShort(m2)} ${d2}, ${y2}`;
+	if (m1 !== m2) return `${words.monthEnShort(m1)} ${d1} – ${words.monthEnShort(m2)} ${d2}, ${y1}`;
+	return `${words.monthEnShort(m1)} ${d1} – ${d2}, ${y1}`;
+}
 
 /** 时间线的年月标题：「2026 年 12 月」/「December 2026」；ym = 'YYYY-MM' */
 export function yearMonth(ym: string): string {

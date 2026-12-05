@@ -213,14 +213,16 @@ export function projectDetail(host: ProjectsHost, path: string, today = todayYmd
 	};
 }
 
-/** 某天格子里的截止行：这天截止的项目（已完成的不画） */
+/** 某天格子里的截止行：这天截止的项目（已完成的不画；新手引导沙盒内不混入真实项目） */
 export function dayDeadlines(host: ProjectsHost, date: string, today = todayYmd()): { project: Project; category: Category | null; overdue: boolean }[] {
+	if ((host.index as { sandboxed?: boolean }).sandboxed) return [];
 	return host.projects.list().filter((p) => p.deadline === date && p.status !== 'done')
 		.map((project) => ({ project, category: categoryOf(project.tags, host.settings.categories), overdue: overdueDays(project.status, today, project.deadline) > 0 }));
 }
 
 /** 「本周重点」下面的提醒：进行中且很久没动、或已经超期的项目 */
 export function stalledProjects(host: ProjectsHost, today = todayYmd()): { project: Project; category: Category | null; days: number; overdue: number }[] {
+	if ((host.index as { sandboxed?: boolean }).sandboxed) return [];
 	return projectsOverview(host, today).active.filter((s) => s.stalled > 0 || (s.deadline?.overdue ?? 0) > 0)
 		.map((s) => ({ project: s.project, category: s.category, days: s.stalled, overdue: s.deadline?.overdue ?? 0 }));
 }

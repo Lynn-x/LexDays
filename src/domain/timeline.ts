@@ -14,6 +14,41 @@ export function fromMinutes(min: number): string {
 	return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
+/**
+ * 纯 24 小时钟点输入归一化（代替 Chromium 原生 <input type="time">，杜绝系统区域语言渲染中文「上午/下午」）：
+ * 空串返回 ''；支持 '9:30'、'09:30'、'930'、'1405'、'9'、全角冒号 '09：30'；非法返回 null。
+ */
+export function normalizeTimeInput(raw: string, allowEnd24 = false): string | null {
+	const s = raw.trim().replace(/：/g, ':');
+	if (!s) return '';
+	if (allowEnd24 && (s === '24:00' || s === '2400' || s === '24')) return '24:00';
+	let h: number;
+	let m: number;
+	const colon = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+	if (colon) {
+		h = Number(colon[1]);
+		m = Number(colon[2]);
+	} else if (/^\d{3,4}$/.test(s)) {
+		h = Number(s.slice(0, -2));
+		m = Number(s.slice(-2));
+	} else if (/^\d{1,2}$/.test(s)) {
+		h = Number(s);
+		m = 0;
+	} else {
+		return null;
+	}
+	if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** 上下方向键按分钟步进 24 小时钟点（默认 ±15 分钟） */
+export function stepTimeInput(current: string, deltaMinutes: number, fallback = '09:00'): string {
+	const norm = normalizeTimeInput(current, true) || fallback;
+	const base = norm === '24:00' ? 24 * 60 : toMinutes(norm);
+	const wrapped = ((base + deltaMinutes) % 1440 + 1440) % 1440;
+	return fromMinutes(wrapped);
+}
+
 /** 在时间轴上的位置（0–1）；早于开始的压到顶，晚于结束的压到底 */
 export function pos(min: number, start = DAY_START, end = DAY_END): number {
 	return Math.max(0, Math.min(1, (min - start * 60) / ((end - start) * 60)));

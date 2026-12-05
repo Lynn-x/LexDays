@@ -10,6 +10,7 @@ export const debounce = (fn: () => void) => {
 	return () => { clearTimeout(timer); timer = setTimeout(fn, 120); };
 };
 export const getLanguage = vi.fn(() => 'zh');
+export const setTooltip = vi.fn();
 export const Platform = { isMobile: false };
 
 export class TFile {
@@ -37,7 +38,7 @@ export class Plugin {
 	registerHoverLinkSource = vi.fn();
 	addSettingTab = vi.fn();
 	addRibbonIcon = vi.fn();
-	addCommand = vi.fn();
+	addCommand = vi.fn((command) => command);
 	registerInterval = vi.fn();
 	data: Record<string, unknown> | null = null;
 	saveData = vi.fn(async (value: Record<string, unknown>) => { this.data = structuredClone(value); });
@@ -50,10 +51,198 @@ export class PluginSettingTab {
 	update() { this.updates++; }
 }
 export class AbstractInputSuggest {}
-export class Modal {}
+export class ItemView {
+	contentEl = new MockElement('div');
+	constructor(public leaf?: unknown) {}
+	onPaneMenu(_menu: unknown, _source: string) {}
+}
+
+export class MockElement {
+	className = '';
+	textContent = '';
+	innerHTML = '';
+	title = '';
+	placeholder = '';
+	value = '';
+	type = '';
+	disabled = false;
+	hidden = false;
+	click?: () => void | Promise<void>;
+	attrs: Record<string, string> = {};
+	children: MockElement[] = [];
+	ownerDocument: { body: MockElement; createElement: (tag: string) => MockElement; addEventListener: () => void; removeEventListener: () => void };
+
+	constructor(public tag = 'div', doc?: MockElement['ownerDocument']) {
+		this.ownerDocument = doc ?? {
+			body: this,
+			createElement: (t: string) => new MockElement(t, this.ownerDocument),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+	}
+
+	appendChild<T extends MockElement>(child: T): T {
+		this.children.push(child);
+		return child;
+	}
+	createEl(tag: string, opts?: { cls?: string; text?: string; type?: string; placeholder?: string }): MockElement {
+		const el = new MockElement(tag, this.ownerDocument);
+		if (opts?.cls) el.className = opts.cls;
+		if (opts?.text !== undefined) el.textContent = opts.text;
+		if (opts?.type) el.type = opts.type;
+		if (opts?.placeholder) el.placeholder = opts.placeholder;
+		return this.appendChild(el);
+	}
+	createDiv(opts?: { cls?: string; text?: string }): MockElement { return this.createEl('div', opts); }
+	createSpan(opts?: { cls?: string; text?: string }): MockElement { return this.createEl('span', opts); }
+	setText(text: string): this { this.textContent = text; return this; }
+	setAttr(key: string, val: string): this { return this.setAttribute(key, val); }
+	setAttribute(key: string, val: string): this {
+		this.attrs[key] = val;
+		if (key === 'title') this.title = val;
+		if (key === 'placeholder') this.placeholder = val;
+		if (key === 'value') this.value = val;
+		if (key === 'type') this.type = val;
+		return this;
+	}
+	getAttribute(key: string): string | null { return this.attrs[key] ?? null; }
+	addClass(...cls: string[]): this {
+		this.className = [this.className, ...cls].filter(Boolean).join(' ');
+		return this;
+	}
+	hide(): void { this.hidden = true; }
+	show(): void { this.hidden = false; }
+	empty(): void { this.children = []; this.textContent = ''; this.innerHTML = ''; }
+	remove(): void {}
+	focus(): void {}
+	addEventListener(): void {}
+	removeEventListener(): void {}
+	querySelector(selector: string): MockElement | null {
+		for (const child of this.children) {
+			if (selector === 'textarea' && child.tag === 'textarea') return child;
+			if (selector.startsWith('.') && child.className.split(/\s+/).includes(selector.slice(1))) return child;
+			const found = child.querySelector(selector);
+			if (found) return found;
+		}
+		return null;
+	}
+}
+
+export class Modal {
+	titleEl = new MockElement('div');
+	contentEl = new MockElement('div');
+	modalEl = new MockElement('div');
+	constructor(public app: App) {
+		this.modalEl.appendChild(this.titleEl);
+		this.modalEl.appendChild(this.contentEl);
+	}
+	setTitle(title: string): this { this.titleEl.setText(title); return this; }
+	open(): void { this.onOpen(); }
+	close(): void { this.onClose(); }
+	onOpen(): void {}
+	onClose(): void {}
+}
 export class FuzzySuggestModal<_T> { constructor(public app: App) {} }
-export class SuggestModal<_T> { emptyStateText = ''; constructor(public app: App) {} setPlaceholder(_text: string) {} open() {} }
-export class Setting {}
+export class SuggestModal<_T> {
+	placeholder = '';
+	emptyStateText = '';
+	constructor(public app: App) {}
+	setPlaceholder(text: string): void { this.placeholder = text; }
+	open(): void {}
+}
+export class Setting {
+	settingEl: MockElement;
+	infoEl: MockElement;
+	nameEl: MockElement;
+	descEl: MockElement;
+	controlEl: MockElement;
+	constructor(containerEl?: MockElement) {
+		const root = containerEl instanceof MockElement ? containerEl : new MockElement('div');
+		this.settingEl = root.createDiv({ cls: 'setting-item' });
+		this.infoEl = this.settingEl.createDiv({ cls: 'setting-item-info' });
+		this.nameEl = this.infoEl.createDiv({ cls: 'setting-item-name' });
+		this.descEl = this.infoEl.createDiv({ cls: 'setting-item-description' });
+		this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
+	}
+	setName(name: string): this { this.nameEl.setText(name); return this; }
+	setDesc(desc: string): this { this.descEl.setText(desc); return this; }
+	setTooltip(tip: string): this { this.settingEl.setAttribute('title', tip); return this; }
+	addText(cb: (tx: {
+		inputEl: MockElement;
+		setPlaceholder: (p: string) => unknown;
+		setValue: (v: string) => unknown;
+		setDisabled: (d: boolean) => unknown;
+		onChange: (fn: (v: string) => void) => unknown;
+	}) => void): this {
+		const inputEl = this.controlEl.createEl('input', { type: 'text' });
+		const api = {
+			inputEl,
+			setPlaceholder: (p: string) => { inputEl.placeholder = p; inputEl.attrs.placeholder = p; return api; },
+			setValue: (v: string) => { inputEl.value = v; return api; },
+			setDisabled: (d: boolean) => { inputEl.disabled = d; return api; },
+			onChange: () => api,
+		};
+		cb(api);
+		return this;
+	}
+	addDropdown(cb: (dd: {
+		selectEl: MockElement;
+		addOption: (value: string, display: string) => unknown;
+		setValue: (v: string) => unknown;
+		onChange: (fn: (v: string) => void) => unknown;
+	}) => void): this {
+		const selectEl = this.controlEl.createEl('select', { cls: 'dropdown' });
+		const api = {
+			selectEl,
+			addOption: (value: string, display: string) => {
+				const opt = selectEl.createEl('option', { text: display });
+				opt.value = value;
+				opt.attrs.value = value;
+				return api;
+			},
+			setValue: (v: string) => { selectEl.value = v; return api; },
+			onChange: () => api,
+		};
+		cb(api);
+		return this;
+	}
+	addToggle(cb: (tg: {
+		toggleEl: MockElement;
+		setValue: (v: boolean) => unknown;
+		setTooltip: (t: string) => unknown;
+		onChange: (fn: (v: boolean) => void) => unknown;
+	}) => void): this {
+		const toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
+		const api = {
+			toggleEl,
+			setValue: () => api,
+			setTooltip: (t: string) => { toggleEl.setAttribute('title', t); return api; },
+			onChange: () => api,
+		};
+		cb(api);
+		return this;
+	}
+	addButton(cb: (btn: {
+		buttonEl: MockElement;
+		setButtonText: (t: string) => unknown;
+		setTooltip: (t: string) => unknown;
+		setCta: () => unknown;
+		setWarning: () => unknown;
+		onClick: (fn: () => void) => unknown;
+	}) => void): this {
+		const buttonEl = this.controlEl.createEl('button');
+		const api = {
+			buttonEl,
+			setButtonText: (t: string) => { buttonEl.setText(t); return api; },
+			setTooltip: (t: string) => { buttonEl.setAttribute('title', t); return api; },
+			setCta: () => { buttonEl.addClass('mod-cta'); return api; },
+			setWarning: () => { buttonEl.addClass('mod-warning'); return api; },
+			onClick: (fn: () => void) => { buttonEl.click = fn; return api; },
+		};
+		cb(api);
+		return this;
+	}
+}
 export const setIcon = () => {};
 
 class MenuItem {
@@ -72,6 +261,7 @@ class MenuItem {
 	}
 	checked = false;
 	setChecked(value: boolean) { this.checked = value; return this; }
+	setSection(_section: string) { return this; }
 	setIcon() { return this; }
 	setWarning() { return this; }
 	onClick(fn: () => void) { this.click = fn; return this; }

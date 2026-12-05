@@ -11,7 +11,7 @@
 	import { sidebarMeta } from '../../stores/labels';
 	import { OVERDUE_PREVIEW } from '../../domain/rules';
 	import { MOODS } from '../../domain/mood';
-	import { getLang, t, words } from '../../i18n';
+	import { getLang, t, todayMonth, words } from '../../i18n';
 	import Word from '../Word.svelte';
 	import InlineText from '../InlineText.svelte';
 	import TaskLine from './TaskLine.svelte';
@@ -129,7 +129,7 @@
 				<span class="lp-dnum">{view.d}</span>
 				<div class="lp-big-meta">
 					<div class="lp-l1"><Word cn={words.weekdayCn(view.wd)} en={words.weekdayEn(view.wd)} /></div>
-					<div class="lp-l2">{getLang() === 'zh' ? `${view.m} 月${view.lunar ? ' · 农历' + view.lunar : ''}` : words.monthEn(view.m)}</div>
+					<div class="lp-l2">{todayMonth(view.m, view.lunar)}</div>
 				</div>
 			</div>
 			<button

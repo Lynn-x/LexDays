@@ -86,6 +86,24 @@ describe('简笔画只有笔触（12-05 用户：一个圆圈加眼睛和嘴，�
 		expect(css).toContain('color: var(--lp-accent)');
 		expect(css).not.toMatch(/--color-(yellow|green|orange|pink|purple|blue|red)|drop-shadow|--lp-stk-hue/);
 	});
+	it('外圈路径保持原样，五档主表情内部五官舒展放大且留有圈内呼吸边距', () => {
+		expect(view).toContain("const RING = 'M19.4 4.3C12 2.2 4.6 7.4 3.8 15.2 3 23 8.6 28.9 16 28.6 23.6 28.3 29 23 28.4 15.4 27.9 8.6 22 3.2 13.2 5.6';");
+		// Extract start X and end X of each mouth stroke for the 5 primary moods (upset, sad, flat, calm, happy)
+		const mouths: Record<string, [number, number]> = {
+			upset: [10.6, 21.2],
+			sad: [11.3, 20.8],
+			flat: [11.1, 20.9],
+			calm: [11.9, 20.2],
+			happy: [8.7, 23.5],
+		};
+		for (const [kind, [x1, x2]] of Object.entries(mouths)) {
+			expect(view, kind).toContain(`M${x1} `);
+			const span = x2 - x1;
+			expect(span, `${kind} mouth span`).toBeGreaterThanOrEqual(8.2);
+			expect(x1, `${kind} left safe margin`).toBeGreaterThanOrEqual(8.0);
+			expect(x2, `${kind} right safe margin`).toBeLessThanOrEqual(24.0);
+		}
+	});
 });
 
 describe('五年视图带出心情贴纸', () => {

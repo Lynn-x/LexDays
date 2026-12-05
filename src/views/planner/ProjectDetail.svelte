@@ -11,7 +11,7 @@
 	import type { HeatmapCell, TrendPoint } from '../../domain/project-stats';
 	import type { Schedule } from '../../domain/schedule';
 	import { isCancelled, isDone, isOpen } from '../../domain/task';
-	import { monthDay, t, words, yearMonth } from '../../i18n';
+	import { displayCategoryName, monthDay, t, words, yearMonth } from '../../i18n';
 	import type { FeedItem, ProjectDetailModel } from '../../stores/projects';
 	import DatePicker from '../DatePicker.svelte';
 	import { categoryMenu, editableTaskText, icon, longpress, openLine, openPath, openTask, scheduleMenu, taskMenu, taskParts, type MenuTrigger } from '../shared';
@@ -259,7 +259,7 @@
 				<button type="button" class="lp-pj-chip"
 					onclick={(e) => categoryMenu(plugin, { kind: 'project', path: detail.project.path }, detail.category, e)}>
 					<span class="lp-pj-dot"></span>
-					<span>{detail.category?.name ?? t('无分类')}</span>
+					<span>{detail.category ? displayCategoryName(detail.category.name) : t('无分类')}</span>
 				</button>
 				<button type="button" class="lp-pj-status" onclick={(e) => statusMenu(e)}>
 					<span>{t(statusLabel(detail.project.status))}</span>

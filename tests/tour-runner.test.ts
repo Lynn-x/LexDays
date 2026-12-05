@@ -326,7 +326,7 @@ describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动�
 	it('英文界面下欢迎卡、每一步、结束卡、演示里的字、输入框里摆的字都翻译', async () => {
 		setLang('en'); const h = setup(); h.host.translate = t; await goto(h, 6);
 		expect(h.runner.renderState.title).toBe('Span'); expect(flat(h.runner.renderState)).toContain('For multi-day plans such as trips, vacations, or exam weeks.');
-		expect(h.runner.renderState.demoLabels).toEqual({ spanExample: 'Business trip', untimedTask: 'Plan the week', timedBlock: '14:00 Write a proposal', draggedHint: 'Drag into the hours to make a timed task' });
+		expect(h.runner.renderState.demoLabels).toEqual({ spanExample: 'Business trip', untimedTask: 'Plan the week', timedBlock: '14:00 Write a proposal', draggedHint: 'Drag a task into a time slot to set its time' });
 		for (const copy of [...copies, TOUR_DONE, TOUR_WELCOME]) for (const text of [copy.title, ...copy.groups.flatMap((group) => [group.heading ?? copy.title, ...group.items])]) expect(t(text)).not.toBe(text);
 		for (const step of TOUR_STEPS) if (step.compose) expect(t(step.compose.text)).not.toBe(step.compose.text);
 		expect(t(TOUR_WELCOME.body)).not.toBe(TOUR_WELCOME.body);
