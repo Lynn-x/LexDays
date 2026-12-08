@@ -1,5 +1,7 @@
 // 按标题找段落、往标题下插行、待办块、整篇的待办和快速笔记（纯函数）。
 import { moodOf } from './mood';
+import { calendarFields } from './calendarFields';
+import { parseScheduleLine } from './schedule';
 import { MEMO_RE, locateLine, parseTaskLine, type ParsedTask } from './task';
 
 export function splitLines(content: string): { lines: string[]; eol: string } {
@@ -210,7 +212,7 @@ export function parseMemos(content: string, skipHeadings: string[] = [], notesHe
 	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
 		const line = lines[i] ?? '';
 		if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
-		if (fence || skip.has(i) || parseTaskLine(line)) continue;
+		if (fence || skip.has(i) || parseTaskLine(line) || calendarFields(line).start) continue;
 		const item = noteLines.has(i) ? /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line) : null;
 		const m = MEMO_RE.exec(line) ?? (item ? /^(\d{1,2}:\d{2})(?:\s+(.*))?$/.exec(item[1]!) : null);
 		if (!m && !item) continue;
@@ -234,20 +236,128 @@ export function replaceBlock(content: string, line: number, expected: string[], 
 	return joinLines(lines, eol);
 }
 
-/** 「## 本周重点」下面的几条（列表项去掉序号和 ①②） */
-export function sectionItems(content: string, heading: string): string[] {
-	const { lines } = splitLines(content);
-	const h = findHeading(lines, heading);
-	if (h < 0) return [];
-	const end = sectionEnd(lines, h);
-	const out: string[] = [];
-	for (let i = h + 1; i < end; i++) {
-		const m = /^([-*+]|\d+[.)])\s+(?:\[.\]\s+)?(.*)$/.exec(lines[i] ?? '');
-		if (!m) continue;
-		const t = (m[2] ?? '').replace(/^[①②③④⑤⑥⑦⑧⑨⑩]\s*/, '').trim();
-		if (t) out.push(t);
+export interface SectionEntry {
+	/** 整篇笔记里的零基行号与未经清洗的原文，供 CAS 写回。 */
+	line: number; raw: string; text: string; checked: boolean; checkbox: boolean;
+}
+
+/** 周/月重点独立章节：任何下一标题都结束；注释、围栏中的伪标题不参与定位。 */
+function entrySection(content: string, heading: string): { heading: number; end: number; rows: number[] } {
+	const { lines } = splitLines(content), want = normalizeHeading(heading);
+	let at = -1, fence = '', comment = false;
+	const rows: number[] = [];
+	const from = lines[0]?.trim() === '---' ? frontmatterEnd(lines) || lines.length : 0;
+	for (let i = from; i < lines.length; i++) {
+		const raw = lines[i]!, text = raw.trim();
+		const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(raw);
+		if (f && !comment) {
+			if (!fence) fence = f[1]!;
+			else if (f[1]![0] === fence[0] && f[1]!.length >= fence.length && !f[2]!.trim()) fence = '';
+			continue;
+		}
+		if (fence) continue;
+		let hasComment = comment, pos = 0;
+		while (pos < raw.length) {
+			const next = raw.indexOf(comment ? '-->' : '<!--', pos);
+			if (next < 0) break;
+			hasComment = true; pos = next + (comment ? 3 : 4); comment = !comment;
+		}
+		if (hasComment) continue;
+		const h = parseHeading(text);
+		if (h) {
+			if (at >= 0) return { heading: at, end: i, rows };
+			if (h.level === want.level && h.text === want.text) at = i;
+			continue;
+		}
+		if (at < 0 || !text || /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(text)) continue;
+		rows.push(i);
 	}
-	return out;
+	return { heading: at, end: lines.length, rows };
+}
+
+/** 宽读：每个普通文本行或列表项都是一条，保留原行；段落默认未勾选。 */
+export function sectionEntries(content: string, heading: string): SectionEntry[] {
+	const { lines } = splitLines(content);
+	return entrySection(content, heading).rows.flatMap((line) => {
+		const raw = lines[line]!, m = /^(\s*(?:[-*+]|\d+[.)])\s+)(?:\[([ xX-])\]\s*)?(.*)$/.exec(raw);
+		const text = (m ? m[3]! : raw).replace(/^\s*[①②③④⑤⑥⑦⑧⑨⑩]\s*/, '').trim();
+		return text ? [{ line, raw, text, checked: m?.[2]?.toLowerCase() === 'x', checkbox: m?.[2] !== undefined }] : [];
+	});
+}
+
+/** 「## 本周重点」与「## 本月目标」的显示兼容入口。 */
+export function sectionItems(content: string, heading: string): string[] {
+	return sectionEntries(content, heading).map((entry) => entry.text);
+}
+
+/** 定位到章节第一行；缺章节时返回文末，供编辑器使用。 */
+export function sectionEntryLine(content: string, heading: string): number {
+	const section = entrySection(content, heading);
+	return section.heading < 0 ? splitLines(content).lines.length - 1 : Math.min(section.heading + 1, section.end - 1);
+}
+
+/** 只在末尾补缺失标题，已有正文和换行逐字保留。 */
+export function ensureEntryHeading(content: string, heading: string): string | null {
+	const section = entrySection(content, heading), { lines, eol } = splitLines(content);
+	if (section.heading >= 0) {
+		if (section.end !== section.heading + 1) return content;
+		// 标题紧挨下一标题或文件末尾：补一个可放光标的空行，不改原来的任何字。
+		const offset = entryLineOffset(content, section.heading) + lines[section.heading]!.length;
+		const separator = content.startsWith('\r\n', offset) ? 2 : content[offset] === '\n' ? 1 : 0;
+		const position = offset + separator;
+		return content.slice(0, position) + eol + content.slice(position);
+	}
+	const h = normalizeHeading(heading);
+	const next = content + (content ? (content.endsWith(eol) ? eol : eol + eol) : '') + `${'#'.repeat(h.level)} ${h.text}${eol}${eol}`;
+	// 不把标题写进未闭合的 YAML、代码或注释。
+	return entrySection(next, heading).heading >= 0 ? next : null;
+}
+
+function entryLineOffset(content: string, line: number): number {
+	let offset = 0;
+	for (let i = 0; i < line; i++) offset = content.indexOf('\n', offset) + 1;
+	return offset;
+}
+
+/** 严写：新增一律用标准列表；同一章节重复提交同文不插第二条。 */
+export function addSectionEntry(content: string, heading: string, text: string, checkbox: boolean): string | null {
+	if (!text.trim() || /[\r\n]/.test(text)) return null;
+	text = text.trim();
+	if (sectionEntries(content, heading).some((entry) => entry.text === text)) return content;
+	const next = ensureEntryHeading(content, heading);
+	if (next === null) return null;
+	const { lines, eol } = splitLines(next);
+	const { heading: at } = entrySection(next, heading);
+	const offset = entryLineOffset(next, at) + lines[at]!.length;
+	const separator = next.startsWith('\r\n', offset) ? '\r\n' : next[offset] === '\n' ? '\n' : '';
+	const position = offset + separator.length;
+	return next.slice(0, position) + (separator ? '' : eol) + eol + `${checkbox ? '- [ ]' : '-'} ${text}` + eol + next.slice(position);
+}
+
+export type SectionEntryChange = { text: string } | { checked: boolean } | { remove: true };
+
+/** 只改该章节的原行；行号/原文或所属章节变了均拒绝，不搜索相同文本以免改错条目。 */
+export function changeSectionEntry(content: string, heading: string, entry: SectionEntry, change: SectionEntryChange): string | null {
+	const current = sectionEntries(content, heading).find((row) => row.line === entry.line && row.raw === entry.raw);
+	if (!current) return null;
+	const offset = entryLineOffset(content, entry.line), end = offset + entry.raw.length;
+	if ('remove' in change) {
+		const separator = content.startsWith('\r\n', end) ? 2 : content[end] === '\n' ? 1 : 0;
+		return content.slice(0, offset) + content.slice(end + separator);
+	}
+	let next: string;
+	if ('text' in change) {
+		if (!change.text.trim() || /[\r\n]/.test(change.text)) return null;
+		const prefix = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX-]\]\s*)?(?:[①②③④⑤⑥⑦⑧⑨⑩]\s*)?)/.exec(entry.raw)?.[1]
+			?? /^\s*/.exec(entry.raw)![0];
+		next = prefix + change.text.trim();
+	} else {
+		if (current.checkbox && current.checked === change.checked) return content;
+		const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(?:\[[ xX-]\]\s*)?(.*)$/.exec(entry.raw);
+		const indent = /^\s*/.exec(entry.raw)![0];
+		next = `${m?.[1] ?? indent + '- '}[${change.checked ? 'x' : ' '}] ${m?.[2] ?? entry.raw.trim()}`;
+	}
+	return content.slice(0, offset) + next + content.slice(end);
 }
 
 const LIST_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
@@ -337,21 +447,21 @@ export function insertAfterBlock(content: string, line: number, expected: string
 }
 
 /** 只取配置标题或旧标题「## 五年日记」下第一段（分点写的一条一行）；没有总结节就返回空串。 */
-export function ownSummary(content: string, heading: string): string {
+export function ownSummary(content: string, heading: string, aliases = ''): string {
 	const { lines } = splitLines(content);
-	for (const h of [heading, '## 五年日记']) {
+	for (const h of [heading, ...aliases.split(/[,\uFF0C\n]/).map((s) => s.trim()).filter(Boolean), '## 五年日记']) {
 		if (findHeading(lines, h) >= 0) return firstParagraph(content, h);
 	}
 	return '';
 }
 
 /** 今日总结（日记模板设计第十一节）：「## 今日总结」下第一段；早先写成「## 五年日记」的也认；都没有时取正文第一段（不算列表、引用、注释） */
-export function summaryOf(content: string, heading: string): string {
-	const summary = ownSummary(content, heading);
+export function summaryOf(content: string, heading: string, aliases = ''): string {
+	const summary = ownSummary(content, heading, aliases);
 	if (summary) return summary;
 	const { lines } = splitLines(content);
 	// 总结节存在但为空时仍返回空串，保留旧行为，不带出别处的正文。
-	if ([heading, '## 五年日记'].some((h) => findHeading(lines, h) >= 0)) return '';
+	if ([heading, ...aliases.split(/[,\uFF0C\n]/).filter((h) => h.trim()), '## 五年日记'].some((h) => findHeading(lines, h) >= 0)) return '';
 	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
 		const l = (lines[i] ?? '').trim();
 		if (!l || parseHeading(l)) continue;
@@ -405,12 +515,13 @@ export function insertUnderHeadingBefore(content: string, heading: string, add: 
 export function parseSchedules(content: string, heading: string): { line: number; raw: string }[] {
 	const { lines } = splitLines(content);
 	const h = findHeading(lines, heading);
-	if (h < 0) return [];
-	const end = sectionEnd(lines, h);
+	const end = h < 0 ? -1 : sectionEnd(lines, h);
 	const out: { line: number; raw: string }[] = [];
-	for (let i = h + 1; i < end; i++) {
+	let fence = false;
+	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
 		const l = lines[i] ?? '';
-		if (/^[-*+] \d{1,2}:\d{2}/.test(l)) out.push({ line: i, raw: l });
+		if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
+		if (!fence && ((i > h && i < end) || calendarFields(l).start) && parseScheduleLine(l)) out.push({ line: i, raw: l });
 	}
 	return out;
 }

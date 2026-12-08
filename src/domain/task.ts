@@ -1,6 +1,8 @@
 // 待办行、快速笔记行的解析和写回规则（纯函数，不依赖 Obsidian，Vitest 覆盖）。
 // 写法依据：日记模板设计第三节（Tasks 插件写法：📅 截止、✅ 完成、❌ 取消、[-]；Thino：- HH:mm 内容）。
 
+import { calendarClock, calendarFields } from './calendarFields';
+
 export const TASK_RE = /^(\s*)([-*+]|\d+[.)])\s\[(.)\](?:\s(.*))?$/;
 
 /** Tasks 插件和 LexVoice 放在描述后面的字段标记；描述到第一个标记为止 */
@@ -34,6 +36,8 @@ export interface ParsedTask {
 	time?: string;
 	/** 结束钟点（时间轴上拖下边改出来的） */
 	end?: string;
+	eventDate?: string;
+	eventEndDate?: string;
 	due?: string;
 	done?: string;
 	cancelled?: string;
@@ -68,13 +72,15 @@ export function splitBody(body: string): { description: string; tail: string } {
 }
 
 export function parseTaskLine(line: string): ParsedTask | null {
-	const m = TASK_RE.exec(line);
+	const plain = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+	const m = TASK_RE.exec(line) ?? (plain && calendarFields(plain[3]!).allDay ? [line, plain[1], plain[2], ' ', plain[3]] : null);
 	if (!m) return null;
 	const [, indent = '', bullet = '-', status = ' ', rawBody = ''] = m;
 	const body = rawBody;
 	const { description, tail } = splitBody(body);
 	const pick = (mark: string) => DATE_FIELD(mark).exec(body)?.[1];
 	const timeM = TIME_RE.exec(description);
+	const calendar = calendarFields(body);
 	const fromMinutes = SOURCE_RE.test(body);
 	const bodyNoSource = body.replace(SOURCE_RE, '');
 	let project: string | undefined;
@@ -82,15 +88,17 @@ export function parseTaskLine(line: string): ParsedTask | null {
 		project = linkName(lm[1] ?? '', lm[2]);
 		break;
 	}
-	let shown = timeM ? description.slice(timeM[0].length) : description;
+	let shown = calendarFields(timeM ? description.slice(timeM[0].length) : description).clean;
 	// 描述末尾的链接就是项目，右边灰字已经显示，正文里去掉
 	shown = shown.replace(/(\s*\[\[[^\]]+\]\])+\s*$/, '');
 	shown = shown.replace(INLINE_FIELD_RE, '');
 	shown = shown.replace(WIKILINK_RE, (_s, t: string, a?: string) => linkName(t, a));
 	return {
 		indent, bullet, status, body, description, tail,
-		time: timeM?.[1],
-		end: timeM?.[2],
+		time: calendar.allDay ? undefined : calendar.start ?? timeM?.[1],
+		end: calendar.allDay ? undefined : calendar.end ?? timeM?.[2],
+		eventDate: calendar.date,
+		eventEndDate: calendar.allDay ? calendar.endDate : undefined,
 		due: pick('📅'),
 		done: pick('✅'),
 		cancelled: pick('❌'),
@@ -173,7 +181,9 @@ export function setDue(line: string, date: string): string | null {
 export function setDescription(line: string, description: string): string | null {
 	const p = parseTaskLine(line);
 	if (!p) return null;
-	const d = description.replace(/[\r\n]+/g, ' ').trim();
+	const input = description.replace(/[\r\n]+/g, ' ').trim();
+	const fields = calendarFields(p.description).fields.filter((f) => !input.includes(f));
+	const d = [input, ...fields].filter(Boolean).join(' ');
 	const tail = p.tail ? (p.tail.startsWith(' ') || !d ? p.tail : ' ' + p.tail) : '';
 	return rebuild(p, p.status, (d + tail).replace(/^\s+/, ''));
 }
@@ -262,6 +272,11 @@ export function setTime(line: string, time: string | null, end?: string | null):
 	const p = parseTaskLine(line);
 	if (!p) return null;
 	const m = TIME_RE.exec(p.description);
+	if (calendarFields(p.body).start) {
+		const movedEnd = end === undefined && time && p.time && p.end ? fromMin(Math.min(24 * 60 - 1, toMin(time) + toMin(p.end) - toMin(p.time))) : end;
+		const body = calendarClock(p.body, time, movedEnd);
+		return rebuild(p, p.status, body);
+	}
 	const rest = m ? p.description.slice(m[0].length) : p.description;
 	if (!time) return setDescription(line, rest);
 	let e: string | null | undefined = end;

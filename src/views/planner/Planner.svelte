@@ -3,25 +3,27 @@
 	import { onMount } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { Menu, TFile } from 'obsidian';
+	import { Menu } from 'obsidian';
 	import type LexDaysPlugin from '../../main';
 	import type { PlannerView, PlannerShowOptions } from '../PlannerView';
+	import type { WeeklyNoteState } from '../../data/periodicNotes';
 	import { addDays, addMonths, todayYmd } from '../../domain/dates';
-	import { weekModel } from '../../stores/week';
+	import { loadWeeklyNote, weekModel, weekTitle } from '../../stores/week';
 	import { stalledProjects } from '../../stores/projects';
 	import type { WeekShareSegment } from '../../domain/share';
 	import { getLang, t, words, yearMonth } from '../../i18n';
-	import { sectionItems } from '../../domain/note';
-	import { icon } from '../shared';
+	import { demoFocusEntries } from '../../tour/demo';
+	import { icon, openPath } from '../shared';
 	import Word from '../Word.svelte';
 	import DayCell from './DayCell.svelte';
 	import Month from './Month.svelte';
 	import Five from './Five.svelte';
 	import WeekTimeline from './WeekTimeline.svelte';
+	import WeekFocus from './WeekFocus.svelte';
 	import Projects from './Projects.svelte';
 	import { FIVE_DAYS } from '../../stores/five';
-	import { weekTitle } from '../../stores/week';
 	import { clearRange } from '../range.svelte';
+	import { openExportModal, type ExportContext } from '../ExportModal';
 
 	type Mode = 'week' | 'month' | 'five' | 'projects';
 	type WeekStyle = 'grid' | 'timeline';
@@ -65,6 +67,16 @@
 
 	export function setDate(d: string, m?: Mode) {
 		show({ date: d, mode: m });
+	}
+
+	export function getExportContext(): ExportContext {
+		return {
+			mode,
+			date: anchor,
+			weekStyle: displayedWeekStyle,
+			project: mode === 'projects' ? project : null,
+			doc: view.contentEl?.ownerDocument ?? activeDocument,
+		};
 	}
 
 	function go(d: string, m: Mode = mode) {
@@ -114,18 +126,60 @@
 		return isCurrentWeek && !plugin.index.sandboxed ? stalledProjects(plugin, todayYmd()) : [];
 	});
 
-	// 本周重点：周记「## 本周重点」下的几条
-	let focus = $state<string[]>([]);
+	// 本周重点：统一经 Store 读取原行模型、存在状态与同周错位候选；沙盒仅展示内存示例
+	let weeklyState = $state<WeeklyNoteState>({
+		expectedWeeklyPath: '',
+		weeklyNoteExists: false,
+		mismatchWeeklyPath: null,
+		focusEntries: [],
+	});
+	let weeklySeq = 0;
+
+	async function reloadWeekly(targetAnchor = anchor) {
+		const req = ++weeklySeq;
+		const next = await loadWeeklyNote(plugin, targetAnchor);
+		if (req !== weeklySeq || targetAnchor !== anchor) return;
+		if (next.expectedWeeklyPath !== weekModel(plugin, anchor).expectedWeeklyPath) return;
+		weeklyState = next;
+	}
+
 	$effect(() => {
 		void tick;
-		const path = week.weeklyPath;
-		const heading = plugin.settings.focusHeading;
-		const f = plugin.app.vault.getAbstractFileByPath(path);
-		if (!(f instanceof TFile) || plugin.index.sandboxed) { focus = []; return; }
-		void plugin.app.vault.cachedRead(f).then((c) => { if (week.weeklyPath === path) focus = sectionItems(c, heading); });
+		const curAnchor = anchor;
+		const expected = week.expectedWeeklyPath;
+		if (plugin.index.sandboxed) {
+			weeklySeq++;
+			weeklyState = {
+				expectedWeeklyPath: expected,
+				weeklyNoteExists: false,
+				mismatchWeeklyPath: null,
+				focusEntries: [],
+			};
+			return;
+		}
+		void reloadWeekly(curAnchor);
 	});
 
-	const NUMS = '①②③④⑤⑥⑦⑧⑨⑩';
+	const activeWeekly = $derived.by<WeeklyNoteState>(() => {
+		void tick;
+		void lang;
+		if (plugin.index.sandboxed) {
+			return {
+				expectedWeeklyPath: week.expectedWeeklyPath,
+				weeklyNoteExists: true,
+				mismatchWeeklyPath: null,
+				focusEntries: demoFocusEntries(t),
+			};
+		}
+		if (weeklyState.expectedWeeklyPath === week.expectedWeeklyPath) return weeklyState;
+		return {
+			expectedWeeklyPath: week.expectedWeeklyPath,
+			weeklyNoteExists: false,
+			mismatchWeeklyPath: null,
+			focusEntries: [],
+		};
+	});
+
 	const midMonth = $derived(week.month);
 	const midYear = $derived(week.year);
 
@@ -140,6 +194,8 @@
 			menu.addSeparator();
 		}
 		if (mode === 'month') menu.addItem((i) => i.setTitle(t('打开月记')).setIcon('calendar-days').onClick(() => void plugin.actions.openMonthly(anchor.slice(0, 8) + '01')));
+		menu.addItem((i) => i.setTitle(t('导出…')).setIcon('download').onClick(() => { openExportModal(plugin, getExportContext()); }));
+		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(t('新手引导')).onClick(() => void plugin.startTour()));
 		menu.addItem((i) => i.setTitle(t('手账设置')).setIcon('settings-2').onClick(() => plugin.openSettings()));
 		menu.showAtMouseEvent(e);
@@ -216,7 +272,7 @@
 			<span class="clickable-icon" role="button" tabindex="0" aria-label={t('下一页')} use:icon={'chevron-right'}
 				onclick={() => page(1)} onkeydown={(e) => e.key === 'Enter' && page(1)}></span>
 			{:else if project}
-			<button type="button" class="lp-pj-top-btn" onclick={() => { const f = plugin.app.vault.getAbstractFileByPath(project!); if (f instanceof TFile) void plugin.app.workspace.getLeaf(false).openFile(f); }}>
+			<button type="button" class="lp-pj-top-btn" onclick={() => void openPath(plugin.app, project!)}>
 				<span class="lp-pj-btn-ic" use:icon={'file-text'} aria-hidden="true"></span>
 				<span>{t('打开原笔记')}</span>
 			</button>
@@ -246,22 +302,23 @@
 	{:else if mode === 'five'}
 		<Five {plugin} {anchor} {tick} />
 	{:else if displayedWeekStyle === 'timeline'}
-		<WeekTimeline {plugin} days={week.days} {tick} {focus} weeklyDate={week.mid} habits={week.habits} {stalled} />
+		<WeekTimeline {plugin} days={week.days} {tick} weekly={activeWeekly} onReloadWeekly={() => reloadWeekly(anchor)} weeklyDate={week.mid} habits={week.habits} {stalled} />
 	{:else}
 	<div class="lp-spread">
 		<div class="lp-page is-left">
 			<div class="lp-grid2">
-				<div class="lp-cell">
+				<div class="lp-cell" data-lp-tour="week-focus">
 					<div class="lp-mhead">
 						<span class="lp-mnum">{midMonth}</span>
 						<div class="lp-mword"><Word cn={yearMonth(`${midYear}-${midMonth}`)} en={words.monthEn(midMonth)} /></div>
 					</div>
-					<div class="lp-label">{t('本周重点')}</div>
-					<div class="lp-focus">
-						{#each focus as f, i (i)}
-							<div class="lp-focus-item" role="link" tabindex="-1" onclick={() => void plugin.actions.openWeekly(week.mid)} onkeydown={() => {}}><b>{NUMS[i] ?? '·'}</b><span class="lp-ink">{f}</span></div>
-						{/each}
+					<div class="lp-sec">
+						<span>{t('本周重点')}</span>
+						<span class="lp-act" role="button" tabindex="0"
+							onclick={() => void plugin.actions.openWeekly(week.mid)}
+							onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openWeekly(week.mid)}>{t('打开周记')}</span>
 					</div>
+					<WeekFocus {plugin} weekly={activeWeekly} weeklyDate={week.mid} onReload={() => reloadWeekly(anchor)} />
 					{#if stalled.length > 0}
 						<div class="lp-pj-stalled" role="list">
 							{#each stalled.slice(0, 2) as item (item.project.path)}
@@ -280,9 +337,6 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="lp-add" role="button" tabindex="0" onclick={() => void plugin.actions.openWeekly(week.mid)} onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openWeekly(week.mid)}>
-						<span use:icon={'calendar-range'}></span>{t('打开周记')}
-					</div>
 				</div>
 				<DayCell {plugin} {view} day={week.days[0]!} />
 				{#each left as d (d.date)}<DayCell {plugin} {view} day={d} />{/each}

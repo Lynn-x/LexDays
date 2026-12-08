@@ -1,7 +1,7 @@
 // 视图共用：图标、触屏长按、打开笔记、各类右键菜单、改期/改时间弹窗、分类菜单。
 import { type App, Menu, Modal, Setting, TFile, setIcon } from 'obsidian';
-import type { Schedule } from '../domain/schedule';
-import type { FileMemo } from '../domain/note';
+import { schedulePath, type Schedule } from '../domain/schedule';
+import type { FileMemo, SectionEntry } from '../domain/note';
 import { addDays, todayYmd, weekday } from '../domain/dates';
 import { REPEATS } from '../domain/repeat';
 import { normalizeTimeInput, stepTimeInput } from '../domain/timeline';
@@ -107,27 +107,39 @@ export function longpress(node: HTMLElement, handler: LongpressHandler) {
 		e.stopPropagation();
 	};
 
-	node.addEventListener('pointerdown', onDown);
-	node.addEventListener('pointermove', onMove);
-	node.addEventListener('pointerup', onEnd);
-	node.addEventListener('pointercancel', onEnd);
-	node.addEventListener('click', onClick, true);
-	node.addEventListener('contextmenu', onContext, true);
+	let attached = false;
+	const attach = () => {
+		if (attached) return;
+		attached = true;
+		node.addEventListener('pointerdown', onDown);
+		node.addEventListener('pointermove', onMove);
+		node.addEventListener('pointerup', onEnd);
+		node.addEventListener('pointercancel', onEnd);
+		node.addEventListener('click', onClick, true);
+		node.addEventListener('contextmenu', onContext, true);
+	};
+	const detach = () => {
+		if (!attached) return;
+		attached = false;
+		node.removeEventListener('pointerdown', onDown);
+		node.removeEventListener('pointermove', onMove);
+		node.removeEventListener('pointerup', onEnd);
+		node.removeEventListener('pointercancel', onEnd);
+		node.removeEventListener('click', onClick, true);
+		node.removeEventListener('contextmenu', onContext, true);
+	};
+	if (fn) attach();
 
 	return {
 		update(next: LongpressHandler) {
 			fn = next;
-			if (!fn) clear();
+			if (fn) attach();
+			else { clear(); detach(); }
 		},
 		destroy() {
 			clear();
 			if (swallowTimer !== null) window.clearTimeout(swallowTimer);
-			node.removeEventListener('pointerdown', onDown);
-			node.removeEventListener('pointermove', onMove);
-			node.removeEventListener('pointerup', onEnd);
-			node.removeEventListener('pointercancel', onEnd);
-			node.removeEventListener('click', onClick, true);
-			node.removeEventListener('contextmenu', onContext, true);
+			detach();
 		},
 	};
 }
@@ -276,6 +288,30 @@ export function memoMenu(
 	showMenu(menu, at);
 }
 
+/** 本周重点 / 本月目标条目的右键与长按：做完、编辑、打开原笔记、删除 */
+export function periodicEntryMenu(
+	plugin: LexDaysPlugin,
+	path: string,
+	entry: SectionEntry,
+	at: MenuTrigger,
+	opts: { onToggle?: () => void; onEdit?: () => void; onDelete?: () => void } = {},
+): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const menu = new Menu();
+	if (opts.onToggle) {
+		menu.addItem((i) => i.setTitle(entry.checked ? t('标为没做完') : t('做完'))
+			.setIcon(entry.checked ? 'rotate-ccw' : 'check')
+			.onClick(() => opts.onToggle?.()));
+	}
+	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
+	if (path) menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => { if (!plugin.index.sandboxed) void openLine(plugin.app, path, entry.line); }));
+	if (opts.onDelete) {
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => opts.onDelete?.()));
+	}
+	showMenu(menu, at);
+}
+
 /** 习惯的右键 / 长按：编辑、打开原笔记、归档 */
 export function habitMenu(plugin: LexDaysPlugin, habit: Pick<Habit, 'name' | 'path'>, at: MenuTrigger): void {
 	if (isMouseEvt(at)) at.preventDefault();
@@ -313,13 +349,13 @@ export function scheduleMenu(
 	at: MenuTrigger,
 	opts: { onEdit?: () => void } = {},
 ): void {
-	const path = plugin.index.dailyPath(s.date);
+	const path = schedulePath(s, plugin.index);
 	if (!path) return;
 	if (isMouseEvt(at)) at.preventDefault();
 	const pos = posOf(at);
 	const menu = new Menu();
 	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
-	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openPath(plugin.app, path)));
+	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openLine(plugin.app, path, s.line)));
 	addCategoryMenu(menu, plugin, { kind: 'schedule', schedule: s, path }, categoryOf(extractTags(s.title), plugin.settings.categories, plugin.projects.tagsOfText(s.title)), pos);
 	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickProject(plugin,
 		(name, create) => void plugin.actions.setScheduleProject(s, path, name, (n) => !!plugin.projects.resolve(n), create))));

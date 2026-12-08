@@ -34,6 +34,19 @@ function setup(raw: Record<string, unknown> | null = null) {
 }
 
 describe('新手引导设置、迁移和首装入口', () => {
+	it('读取较新设置版本时保留存储路径且不自动写回降版', async () => {
+		const raw = { ...DEFAULT_SETTINGS, version: SETTINGS_VERSION + 1,
+			weeklyFolder: '历史周记', folderLayout: 'flat', overdueSince: '2026-11-01',
+			futureOption: { enabled: true } };
+		const original = structuredClone(raw);
+		const h = setup(raw);
+		const save = vi.spyOn(h.plugin, 'saveData');
+		await h.plugin.loadSettings();
+		expect(h.plugin.settings.weeklyFolder).toBe('历史周记');
+		expect(h.plugin.settings.folderLayout).toBe('flat');
+		expect(save).not.toHaveBeenCalled();
+		expect(raw).toEqual(original);
+	});
 	it.each(['zh', 'en'] as const)('%s 首装未看过，旧安装补缺视为看过；升级不修改原对象', (lang) => {
 		expect(SETTINGS_VERSION).toBe(12); expect(initialSettings(lang, false).tourSeen).toBe(0);
 		expect(DEFAULT_SETTINGS.tourSeen).toBe(TOUR_VERSION);
@@ -54,12 +67,18 @@ describe('新手引导设置、迁移和首装入口', () => {
 	});
 	it.each([false, true])('实际 onload 手机=%s 首装欢迎门禁，命令仍可手动触发', async (mobile) => {
 		Platform.isMobile = mobile;
-		const h = setup(); vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		const h = setup(); vi.spyOn(h.plugin, 'openToday').mockResolvedValue(); vi.spyOn(h.plugin, 'openPlanner').mockResolvedValue();
 		const welcome = vi.spyOn(TourRunner.prototype, 'showWelcome');
 		const start = vi.spyOn(TourRunner.prototype, 'start').mockResolvedValue();
 		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb();
 		expect(h.plugin.settings.tourSeen).toBe(0);
 		expect(welcome).toHaveBeenCalledTimes(mobile ? 0 : 1);
+		expect(h.plugin.openToday).toHaveBeenCalledWith(!mobile);
+		if (mobile) expect(h.plugin.openPlanner).not.toHaveBeenCalled();
+		else {
+			expect(h.plugin.openPlanner).toHaveBeenCalledExactlyOnceWith(undefined, { mode: 'week', weekStyle: 'grid' });
+			expect(vi.mocked(h.plugin.openPlanner).mock.invocationCallOrder[0]).toBeLessThan(welcome.mock.invocationCallOrder[0]!);
+		}
 		const commands = vi.mocked(h.plugin.addCommand).mock.calls as unknown as [{ id: string; name: string; callback: () => void }][];
 		const command = commands.find(([cmd]) => cmd.id === 'start-tour')![0];
 		expect(command.name).toBe('新手引导'); command.callback(); expect(start).toHaveBeenCalledOnce();
@@ -70,6 +89,19 @@ describe('新手引导设置、迁移和首装入口', () => {
 		const destroy = vi.spyOn(TourRunner.prototype, 'destroy');
 		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb(); expect(welcome).not.toHaveBeenCalled();
 		vi.stubGlobal('activeDocument', { querySelectorAll: () => [] }); h.plugin.onunload(); expect(destroy).toHaveBeenCalledOnce();
+	});
+	it.each(['start', 'dismiss'] as const)('桌面首装在欢迎卡 %s 之前双开，回应欢迎卡不影响已经打开的两个视图', async (response) => {
+		const h = setup();
+		const today = vi.spyOn(h.plugin, 'openToday').mockResolvedValue(), planner = vi.spyOn(h.plugin, 'openPlanner').mockResolvedValue();
+		const start = vi.spyOn(TourRunner.prototype, 'start').mockResolvedValue(), stop = vi.spyOn(TourRunner.prototype, 'stop').mockImplementation(() => {});
+		const welcome = vi.spyOn(TourRunner.prototype, 'showWelcome').mockImplementation(function (this: TourRunner) {
+			expect(today).toHaveBeenCalledWith(true);
+			expect(planner).toHaveBeenCalledWith(undefined, { mode: 'week', weekStyle: 'grid' });
+			if (response === 'start') this.callbacks.onStart(); else this.callbacks.onDismiss();
+		});
+		await h.plugin.onload(); for (const callback of h.layoutCallbacks) await callback();
+		expect(welcome).toHaveBeenCalledOnce(); expect(response === 'start' ? start : stop).toHaveBeenCalledOnce();
+		expect(today).toHaveBeenCalledOnce(); expect(planner).toHaveBeenCalledOnce();
 	});
 	it('通用页签最后一行先关闭设置再开始；中英文入口文案准确', async () => {
 		const h = setup(); await h.plugin.loadSettings();
@@ -97,7 +129,7 @@ describe('新手引导设置、迁移和首装入口', () => {
 
 type Step = typeof TOUR_STEPS[number];
 describe('Obsidian 宿主接缝', () => {
-	const [NOTES, TASK, SUMMARY, MOOD, SHARE, TODAY_CELL, SPAN, STYLE, TIMELINE, MONTH, FIVE] = Array.from({ length: 11 }, (_, i) => TOUR_STEPS[i]!) as [Step, Step, Step, Step, Step, Step, Step, Step, Step, Step, Step];
+	const [NOTES, TASK, SUMMARY, MOOD, SHARE, FOCUS, TODAY_CELL, SPAN, STYLE, TIMELINE, MONTH, FIVE] = Array.from({ length: 12 }, (_, i) => TOUR_STEPS[i]!) as [Step, Step, Step, Step, Step, Step, Step, Step, Step, Step, Step, Step];
 	async function hostSetup() {
 		const h = setup(); await h.plugin.loadSettings();
 		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
@@ -106,6 +138,7 @@ describe('Obsidian 宿主接缝', () => {
 		const week = weekDays(today, h.plugin.settings.weekStart);
 		const marks: Record<string, { dataset: { date?: string } }[]> = {
 			share: [{ dataset: {} }],
+			'week-focus': [{ dataset: {} }],
 			'day-cell': [...week].reverse().map((date) => ({ dataset: { date } })),
 			'week-style': [{ dataset: {} }],
 			'timeline-body': week.map((date) => ({ dataset: { date } })),
@@ -123,9 +156,9 @@ describe('Obsidian 宿主接缝', () => {
 		const host = createTourHost(h.plugin);
 		return { ...h, host, show, collapse, marks, today, week, querySelectorAll, sidebarQuery, side, previewComposer };
 	}
-	it('八格四步、时间轴一步用临时样式，月和五年各进自己的视图；结束还原默认视图与今天且不保存样式', async () => {
+	it('八格五步、时间轴一步用临时样式，月和五年各进自己的视图；结束还原默认视图与今天且不保存样式', async () => {
 		const h = await hostSetup(); h.plugin.settings.defaultView = 'five';
-		for (const step of [SHARE, TODAY_CELL, SPAN, STYLE]) {
+		for (const step of [SHARE, FOCUS, TODAY_CELL, SPAN, STYLE]) {
 			await h.host.enter(step, () => true); expect(h.show).toHaveBeenLastCalledWith({ date: h.today, mode: 'week', weekStyle: 'grid' });
 		}
 		await h.host.enter(TIMELINE, () => true); expect(h.show).toHaveBeenLastCalledWith({ date: h.today, mode: 'week', weekStyle: 'timeline' });
@@ -228,6 +261,7 @@ describe('Obsidian 宿主接缝', () => {
 		const h = await hostSetup();
 		const cell = (date: string) => h.marks['day-cell']!.find((el) => el.dataset.date === date);
 		expect(h.host.find(SHARE)).toEqual(h.marks.share);
+		expect(h.host.find(FOCUS)).toEqual(h.marks['week-focus']);
 		expect(h.host.find(TODAY_CELL)).toEqual([cell(h.today)]);
 		expect(h.host.find(SPAN)).toEqual(h.week.slice(0, 3).map(cell));
 		expect(h.host.find(STYLE)).toEqual(h.marks['week-style']);

@@ -2,23 +2,22 @@
 	import { spanDisplayName, withSpanName } from '../../domain/category';
 	// 月视图（native_views.month_view）：一整页，月历占满宽度；下面一条本月目标和习惯，各占一半。
 	// 点日期开那天日记；单击待办/日程原地改；空白双击新建待办（单击看周延后 250ms）；空白右键/长按出菜单；横拖几天原地写期间。
-	import { onDestroy, tick as nextTick } from 'svelte';
-	import { TFile } from 'obsidian';
+	import { onDestroy, tick as nextTick, untrack } from 'svelte';
 	import type LexDaysPlugin from '../../main';
 	import type { PlannerView } from '../PlannerView';
 	import { PLANNER_VIEW } from '../PlannerView';
 	import type { Task } from '../../data/index';
-	import { defaultTimes, type Schedule } from '../../domain/schedule';
-	import { goalName, goalProgress, monthModel, type MonthDay } from '../../stores/month';
+	import { defaultTimes, scheduleKey, schedulePath, type Schedule } from '../../domain/schedule';
+	import { goalName, goalProgress, loadMonthlyGoals, monthModel, type MonthDay } from '../../stores/month';
 	import { dayDeadlines } from '../../stores/projects';
 	import { todayYmd } from '../../domain/dates';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
-	import { sectionItems } from '../../domain/note';
+	import type { SectionEntry } from '../../domain/note';
 	import { isCancelled, isDone } from '../../domain/task';
 	import { addDays } from '../../domain/dates';
 	import { t } from '../../i18n';
 	import {
-		dayMenu, editableTaskText, habitMenu, habitTone, icon, longpress, schedTone, scheduleMenu, scheduleParts, taskParts,
+		dayMenu, editableTaskText, habitMenu, habitTone, icon, longpress, openLine, periodicEntryMenu, schedTone, scheduleMenu, scheduleParts, taskParts,
 		spanMenu, taskMenu, taskTone, toneOf, type MenuTrigger, openProjectOf } from '../shared';
 	import { HabitModal } from '../today/HabitModal';
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
@@ -29,30 +28,56 @@
 	import ProjectDot from '../ProjectDot.svelte';
 	import TagPills from '../TagPills.svelte';
 
-	let { plugin, view, anchor, tick, onWeek }:
-		{ plugin: LexDaysPlugin; view: PlannerView; anchor: string; tick: number; onWeek: (d: string) => void } = $props();
+	let { plugin, view, anchor, tick, onWeek, readonly = false, initialGoals }:
+		{ plugin: LexDaysPlugin; view?: PlannerView; anchor: string; tick: number; onWeek?: (d: string) => void; readonly?: boolean; initialGoals?: SectionEntry[] } = $props();
 
-	const m = $derived.by(() => { void tick; return monthModel(plugin, anchor); });
+	const m = $derived.by(() => { void tick; return monthModel(plugin, anchor, { unlimited: readonly }); });
 
-	// 本月目标：月记「## 本月目标」下最多 3 条，进度按项目链接数这个月做完几条
-	let goals = $state<{ name: string; done: number; total: number }[]>([]);
+	// 本月目标统一读取原行快照；纸面最多展示 3 条，导出只读展示全部。
+	let goalState = $state<{ path: string; entries: SectionEntry[] }>(untrack(() => ({ path: m.monthlyPath, entries: initialGoals ?? [] })));
+	let goalSeq = 0;
+
+	async function reloadGoals(targetAnchor = anchor) {
+		const req = ++goalSeq;
+		const entries = await loadMonthlyGoals(plugin, targetAnchor);
+		if (req !== goalSeq || targetAnchor !== anchor) return;
+		goalState = { path: monthModel(plugin, anchor).monthlyPath, entries };
+	}
+
 	$effect(() => {
 		void tick;
-		const { monthlyPath, first, last } = m;
-		const f = plugin.app.vault.getAbstractFileByPath(monthlyPath);
-		if (!(f instanceof TFile) || plugin.index.sandboxed) { goals = []; return; }
-		void plugin.app.vault.cachedRead(f).then((c) => {
-			goals = sectionItems(c, plugin.settings.goalsHeading).slice(0, 3).map((line) => {
-				const g = goalName(line);
-				const p = g.project ? goalProgress(plugin, first, last, g.project) : { done: 0, total: 0 };
-				return { name: g.name, ...p };
-			});
+		const curAnchor = anchor;
+		const curPath = m.monthlyPath;
+		if (plugin.index.sandboxed) {
+			goalSeq++;
+			goalState = { path: curPath, entries: [] };
+			return;
+		}
+		if (readonly && initialGoals !== undefined) {
+			goalSeq++;
+			goalState = { path: curPath, entries: initialGoals };
+			return;
+		}
+		void reloadGoals(curAnchor);
+	});
+
+	const gkey = (entry: SectionEntry) => `${entry.line}:${entry.raw}`;
+	const goals = $derived.by(() => {
+		void tick;
+		const entries = !plugin.index.sandboxed && goalState.path === m.monthlyPath ? goalState.entries : [];
+		return (readonly ? entries : entries.slice(0, 3)).map((entry) => {
+			const g = goalName(entry.text);
+			const p = g.project ? goalProgress(plugin, m.first, m.last, g.project) : { done: 0, total: 0 };
+			return { entry, name: g.name, ...p };
 		});
 	});
-	const NUMS = '①②③';
+	let editGoalKey = $state<string | null>(null);
+	let editGoalVal = $state('');
+	let editGoalNewProjects = new Set<string>();
+	let goalBusy = $state(false);
 
 	const tkey = (x: Task) => `${x.path}:${x.line}`;
-	const skey = (s: Schedule) => `${s.date}:${s.line}`;
+	const skey = scheduleKey;
 
 	// 原地编辑状态
 	let editTaskKey = $state<string | null>(null);
@@ -99,6 +124,52 @@
 		schedEdit = null;
 		schedNewProjects = new Set();
 		spanRename = null;
+		editGoalKey = null;
+		editGoalNewProjects = new Set();
+	}
+
+	async function toggleGoal(entry: SectionEntry) {
+		if (plugin.index.sandboxed || goalBusy) return;
+		goalBusy = true;
+		try {
+			await plugin.actions.changePeriodicEntry('monthly', m.monthlyPath, entry, { checked: !entry.checked });
+			await reloadGoals();
+		} finally { goalBusy = false; }
+	}
+
+	function startEditGoal(entry: SectionEntry) {
+		if (plugin.index.sandboxed || goalBusy) return;
+		cancelWeekTimer();
+		clearInline();
+		editGoalKey = gkey(entry);
+		editGoalVal = entry.text;
+	}
+
+	async function commitEditGoal(entry: SectionEntry) {
+		if (goalBusy || editGoalKey !== gkey(entry)) return;
+		const next = editGoalVal.trim();
+		const newProjects = extractPendingNewProjects(next, editGoalNewProjects);
+		editGoalKey = null;
+		editGoalNewProjects = new Set();
+		if (!next || next === entry.text.trim()) return;
+		goalBusy = true;
+		try {
+			if (newProjects.length) {
+				for (const name of newProjects) await plugin.actions.createProject(name);
+			}
+			await plugin.actions.changePeriodicEntry('monthly', m.monthlyPath, entry, { text: next });
+			await reloadGoals();
+		} finally { goalBusy = false; }
+	}
+
+	async function removeGoal(entry: SectionEntry) {
+		if (plugin.index.sandboxed || goalBusy) return;
+		editGoalKey = null;
+		goalBusy = true;
+		try {
+			await plugin.actions.changePeriodicEntry('monthly', m.monthlyPath, entry, { remove: true });
+			await reloadGoals();
+		} finally { goalBusy = false; }
 	}
 
 	async function toggleTask(task: Task) {
@@ -163,7 +234,7 @@
 	}
 
 	function startEditSched(s: Schedule) {
-		const path = plugin.index.dailyPath(s.date);
+		const path = schedulePath(s, plugin.index);
 		if (!path) return;
 		cancelWeekTimer();
 		clearInline();
@@ -274,7 +345,7 @@
 			cancelWeekTimer();
 			weekTimer = window.setTimeout(() => {
 				weekTimer = null;
-				onWeek(a);
+				onWeek?.(a);
 			}, 250);
 			return;
 		}
@@ -294,47 +365,47 @@
 	let dropDate = $state<string | null>(null);
 
 	function hoverDate(e: MouseEvent, d: MonthDay) {
-		if (!d.dailyPath) return;
+		if (!d.dailyPath || !view) return;
 		plugin.app.workspace.trigger('hover-link', { event: e, source: PLANNER_VIEW, hoverParent: view, targetEl: e.currentTarget, linktext: d.dailyPath, sourcePath: '' });
 	}
 </script>
 
-<svelte:window onpointerup={() => { if (selStart && selEnd) { selStart = null; selEnd = null; } }} />
+<svelte:window onpointerup={readonly ? undefined : () => { if (selStart && selEnd) { selStart = null; selEnd = null; } }} />
 
 <div class="lp-spread">
 	<div class="lp-page is-single">
-		<div class="lp-cal2" style:grid-template-rows={`auto repeat(${m.rows.length}, minmax(min-content, 1fr))`}>
+		<div class="lp-cal2" style:grid-template-rows={`auto repeat(${m.rows.length}, ${readonly ? 'auto' : 'minmax(min-content, 1fr)'})`}>
 			<div class="lp-mrow is-head"><div></div>{#each m.head as h, i (i)}<div class="h">{h}</div>{/each}</div>
 			{#each m.rows as row (row.days[0]!.date)}
-				{@const pc = row.days.map((d, i) => (inPending(d.date) ? i : -1)).filter((i) => i >= 0)}
+				{@const pc = readonly ? [] : row.days.map((d, i) => (inPending(d.date) ? i : -1)).filter((i) => i >= 0)}
 				{@const lanes = row.lanes + (pc.length ? 1 : 0) + row.schedLanes}
 				<div class="lp-mrow" style:grid-template-rows={`auto ${'auto '.repeat(lanes)}1fr`}>
 					<div class="wk" style="grid-row: 1 / -1">W{row.wk}</div>
 					{#each row.days as d, c (d.date)}
-						{@const cls = `${d.inMonth ? '' : ' is-out'}${inSel(d.date) ? ' is-range' : ''}${dropDate === d.date ? ' is-range' : ''}`}
+						{@const cls = `${d.inMonth ? '' : ' is-out'}${!readonly && inSel(d.date) ? ' is-range' : ''}${!readonly && dropDate === d.date ? ' is-range' : ''}`}
 						<div class={`dh${cls}`} style:grid-column={c + 2} role="gridcell" tabindex="-1"
-							onpointerdown={(e) => down(e, d)} onpointerenter={() => enter(d)} onpointerup={(e) => { e.stopPropagation(); up(d); }}
-							ondblclick={(e) => onBlankDblClick(e, d)}
-							oncontextmenu={(e) => openBlankMenu(d.date, e, e.target)}
-							use:longpress={(pos, e) => openBlankMenu(d.date, pos, e.target)}
-							ondragover={(e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
-							ondragleave={() => { if (dropDate === d.date) dropDate = null; }}
-							ondrop={(e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
-							<span class="lp-n {d.cls}" role="link" tabindex="-1" onmouseover={(e) => hoverDate(e, d)} onfocus={() => {}}
-								onclick={(e) => void plugin.actions.openDaily(d.date, e.ctrlKey || e.metaKey)} onkeydown={() => {}}>{d.n}</span>
+							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d); }}
+							ondblclick={readonly ? undefined : (e) => onBlankDblClick(e, d)}
+							oncontextmenu={readonly ? undefined : (e) => openBlankMenu(d.date, e, e.target)}
+							use:longpress={readonly ? null : (pos, e) => openBlankMenu(d.date, pos, e.target)}
+							ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
+							ondragleave={readonly ? undefined : () => { if (dropDate === d.date) dropDate = null; }}
+							ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
+							<span class="lp-n {d.cls}" role="link" tabindex="-1" onmouseover={readonly ? undefined : (e) => hoverDate(e, d)} onfocus={readonly ? undefined : () => {}}
+								onclick={readonly ? undefined : (e) => void plugin.actions.openDaily(d.date, e.ctrlKey || e.metaKey)} onkeydown={readonly ? undefined : () => {}}>{d.n}</span>
 							{#if d.lunar}<span class="lp-lu">{d.lunar}</span>{/if}
 							{#if d.mood}<MoodSticker kind={d.mood.kind} label={d.mood.label} date={d.date} compact />{/if}
 						</div>
 						<div class={`dc${cls}`} style:grid-column={c + 2} style:grid-row={`${2 + lanes} / span 1`} role="gridcell" tabindex="-1"
-							onpointerdown={(e) => down(e, d)} onpointerenter={() => enter(d)} onpointerup={(e) => { e.stopPropagation(); up(d); }}
-							ondblclick={(e) => onBlankDblClick(e, d)}
-							oncontextmenu={(e) => openBlankMenu(d.date, e, e.target)}
-							use:longpress={(pos, e) => openBlankMenu(d.date, pos, e.target)}
-							ondragover={(e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
-							ondragleave={() => { if (dropDate === d.date) dropDate = null; }}
-							ondrop={(e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
-							{#each d.schedules as s (s.date + s.line)}
-								{#if schedEdit?.key === skey(s)}
+							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d); }}
+							ondblclick={readonly ? undefined : (e) => onBlankDblClick(e, d)}
+							oncontextmenu={readonly ? undefined : (e) => openBlankMenu(d.date, e, e.target)}
+							use:longpress={readonly ? null : (pos, e) => openBlankMenu(d.date, pos, e.target)}
+							ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
+							ondragleave={readonly ? undefined : () => { if (dropDate === d.date) dropDate = null; }}
+							ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
+							{#each d.schedules as s (skey(s))}
+								{#if !readonly && schedEdit?.key === skey(s)}
 									<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
 										<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
 										<span class="lp-time-sep">–</span>
@@ -345,17 +416,17 @@
 									</div>
 								{:else}
 									{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
-									<div class="lp-sched {schedTone(plugin, s.title)}" title={`${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex="0" draggable="true"
-										onclick={(e) => { e.stopPropagation(); startEditSched(s); }}
-										onkeydown={(e) => e.key === 'Enter' && startEditSched(s)}
-										ondragstart={(e) => startDragSchedule(e, plugin, s)} ondragend={endDrag}
-										oncontextmenu={(e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSched(s) })}
-										use:longpress={(pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSched(s) })}>
-										<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} />{/if}
+									<div class="lp-sched {schedTone(plugin, s.title)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+										onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditSched(s); }}
+										onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSched(s)}
+										ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, s)} ondragend={readonly ? undefined : endDrag}
+										oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSched(s) })}
+										use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSched(s) })}>
+										<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
 									</div>
 								{/if}
 							{/each}
-							{#if schedDraft?.date === d.date}
+							{#if !readonly && schedDraft?.date === d.date}
 								<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
 									<TimeInput bind:value={schedDraft.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
 									<span class="lp-time-sep">–</span>
@@ -367,9 +438,9 @@
 							{/if}
 							{#if d.inMonth}
 								{#each dayDeadlines(plugin, d.date, today) as dl (dl.project.path)}
-									<div class="lp-pj-deadline is-compact lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex="0"
-										onclick={(e) => { e.stopPropagation(); cancelWeekTimer(); void plugin.openProject(dl.project.path); }}
-										onkeydown={(e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
+									<div class="lp-pj-deadline is-compact lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
+										onclick={readonly ? undefined : (e) => { e.stopPropagation(); cancelWeekTimer(); void plugin.openProject(dl.project.path); }}
+										onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
 										<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>
 										<span class="lp-pj-deadline-tx">{t('{p} 截止', { p: dl.project.shortName })}</span>
 									</div>
@@ -379,16 +450,16 @@
 								{@const done = isDone(task.status)}
 								{@const shown = taskParts(task, plugin.settings.categories)}
 								{@const cancel = isCancelled(task.status)}
-								<div class="lp-mt {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={editTaskKey === tkey(task)}
-									draggable={editTaskKey !== tkey(task)} role="listitem"
-									ondragstart={(e) => startDrag(e, task)} ondragend={endDrag}
-									oncontextmenu={(e) => taskMenu(plugin, task, e, { onEdit: () => startEditTask(task) })}
-									use:longpress={(pos) => taskMenu(plugin, task, pos, { onEdit: () => startEditTask(task) })}>
+								<div class="lp-mt {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={!readonly && editTaskKey === tkey(task)}
+									draggable={!readonly && editTaskKey !== tkey(task)} role="listitem"
+									ondragstart={readonly ? undefined : (e) => startDrag(e, task)} ondragend={readonly ? undefined : endDrag}
+									oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e, { onEdit: () => startEditTask(task) })}
+									use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos, { onEdit: () => startEditTask(task) })}>
 									<input type="checkbox" class="task-list-item-checkbox" checked={done || cancel} data-task={cancel ? '-' : undefined}
-										disabled={!!busyRows[tkey(task)]}
+										disabled={readonly || !!busyRows[tkey(task)]}
 										aria-label={done || cancel ? t('标为没做完') : t('做完')}
-										onclick={(e) => { e.preventDefault(); e.stopPropagation(); void toggleTask(task); }} />
-									{#if editTaskKey === tkey(task)}
+										onclick={readonly ? undefined : (e) => { e.preventDefault(); e.stopPropagation(); void toggleTask(task); }} />
+									{#if !readonly && editTaskKey === tkey(task)}
 										<input class="lp-edit lp-ink" type="text" bind:value={editTaskVal} use:focusEl
 											use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editTaskVal = next; if (created) editTaskNewProjects.add(created); } }}
 											onpointerdown={(e) => e.stopPropagation()}
@@ -396,18 +467,18 @@
 											onblur={() => void commitEditTask(task)} />
 									{:else}
 										{#if task.milestone}
-											<span class="lp-pj-flag is-clickable" role="button" tabindex="-1" aria-label={t('里程碑')} use:icon={'flag'}
-												onclick={(e) => { cancelWeekTimer(); openProjectOf(plugin, task, e); }}
-												onkeydown={(e) => e.key === 'Enter' && openProjectOf(plugin, task, e)}></span>
+											<span class="lp-pj-flag" class:is-clickable={!readonly} role="button" tabindex="-1" aria-label={t('里程碑')} use:icon={'flag'}
+												onclick={readonly ? undefined : (e) => { cancelWeekTimer(); openProjectOf(plugin, task, e); }}
+												onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openProjectOf(plugin, task, e)}></span>
 										{/if}
-										<span role="textbox" tabindex="0" aria-readonly="false" class="lp-ink"
-											onclick={(e) => { e.stopPropagation(); startEditTask(task); }}
-											onkeydown={(e) => e.key === 'Enter' && startEditTask(task)}>{shown.text}<TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
-										{#if i === d.tasks.length - 1 && d.more > 0}<span class="lp-more" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); cancelWeekTimer(); onWeek(d.date); }} onkeydown={() => {}}>+{d.more}</span>{/if}
+										<span role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'} class="lp-ink"
+											onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditTask(task); }}
+											onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditTask(task)}>{shown.text}<TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+										{#if !readonly && i === d.tasks.length - 1 && d.more > 0}<span class="lp-more" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); cancelWeekTimer(); onWeek?.(d.date); }} onkeydown={() => {}}>+{d.more}</span>{/if}
 									{/if}
 								</div>
 							{/each}
-							{#if draftDate === d.date}
+							{#if !readonly && draftDate === d.date}
 								<div class="lp-mt is-editing">
 									<input type="checkbox" class="task-list-item-checkbox" disabled />
 									<input class="lp-edit lp-ink" type="text" bind:value={draftVal} use:focusEl
@@ -421,10 +492,10 @@
 					{/each}
 					{#each row.spans as sp (sp.name + sp.start)}
 						<div class="lp-span lp-hl {toneOf(plugin, sp.name)}" class:is-start={!sp.contL} class:is-end={!sp.contR} class:is-one={sp.start === sp.end && !sp.contL && !sp.contR} role="listitem"
-							oncontextmenu={(e) => spanMenu(plugin, sp.name, row.days[sp.start]!.date, e, { onRename: (dates) => { clearInline(); spanRename = { name: sp.name, dates, value: spanDisplayName(sp.name) }; } })}
-							use:longpress={(pos) => spanMenu(plugin, sp.name, row.days[sp.start]!.date, pos, { onRename: (dates) => { clearInline(); spanRename = { name: sp.name, dates, value: spanDisplayName(sp.name) }; } })}
+							oncontextmenu={readonly ? undefined : (e) => spanMenu(plugin, sp.name, row.days[sp.start]!.date, e, { onRename: (dates) => { clearInline(); spanRename = { name: sp.name, dates, value: spanDisplayName(sp.name) }; } })}
+							use:longpress={readonly ? null : (pos) => spanMenu(plugin, sp.name, row.days[sp.start]!.date, pos, { onRename: (dates) => { clearInline(); spanRename = { name: sp.name, dates, value: spanDisplayName(sp.name) }; } })}
 							style:grid-column={`${sp.start + 2} / ${sp.end + 3}`} style:grid-row={2 + sp.lane}>
-							{#if spanRename && spanRename.name === sp.name}
+							{#if !readonly && spanRename && spanRename.name === sp.name}
 								<input class="lp-pending lp-ink" type="text" bind:value={spanRename.value} use:focusEl
 									onpointerdown={(e) => e.stopPropagation()}
 									onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitSpanRename(); } if (e.key === 'Escape') { e.preventDefault(); spanRename = null; } }}
@@ -436,7 +507,7 @@
 					{/each}
 					<!-- 跨天的日程：横跨几格的一条，放在期间下面 -->
 					{#each row.scheds as x (x.name)}
-						{#if schedEdit?.key === skey(x.s)}
+						{#if !readonly && schedEdit?.key === skey(x.s)}
 							<div class="lp-sched-edit lp-mbar" role="group"
 								style:grid-column={`${x.start + 2} / ${x.end + 3}`} style:grid-row={2 + row.lanes + (pc.length ? 1 : 0) + x.lane}
 								onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
@@ -449,14 +520,14 @@
 							</div>
 						{:else}
 							{@const lbl = scheduleParts(x.s.title, plugin.projects, plugin.settings.categories)}
-							<div class="lp-sched lp-sbar lp-mbar {schedTone(plugin, x.s.title)}" class:is-cont-l={x.cont} title={`${x.s.start}${x.s.end ? `–${x.s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex="0" draggable="true"
-								onclick={(e) => { e.stopPropagation(); startEditSched(x.s); }}
-								onkeydown={(e) => e.key === 'Enter' && startEditSched(x.s)}
-								ondragstart={(e) => startDragSchedule(e, plugin, x.s)} ondragend={endDrag}
-								oncontextmenu={(e) => scheduleMenu(plugin, x.s, e, { onEdit: () => startEditSched(x.s) })}
-								use:longpress={(pos) => scheduleMenu(plugin, x.s, pos, { onEdit: () => startEditSched(x.s) })}
+							<div class="lp-sched lp-sbar lp-mbar {schedTone(plugin, x.s.title)}" class:is-cont-l={x.cont} title={readonly ? undefined : `${x.s.start}${x.s.end ? `–${x.s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+								onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditSched(x.s); }}
+								onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSched(x.s)}
+								ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, x.s)} ondragend={readonly ? undefined : endDrag}
+								oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, x.s, e, { onEdit: () => startEditSched(x.s) })}
+								use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, x.s, pos, { onEdit: () => startEditSched(x.s) })}
 								style:grid-column={`${x.start + 2} / ${x.end + 3}`} style:grid-row={2 + row.lanes + (pc.length ? 1 : 0) + x.lane}>
-								<b>{x.cont ? '→' : x.s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={x.s.title} name={lbl.project} />{/if}
+								<b>{x.cont ? '→' : x.s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={x.s.title} name={lbl.project} {readonly} />{/if}
 							</div>
 						{/if}
 					{/each}
@@ -474,38 +545,89 @@
 			<div>
 				<div class="lp-sec">
 					<span>{t('本月目标')}</span>
-					<span class="lp-act" role="button" tabindex="0" onclick={() => void plugin.actions.openMonthly(m.first)}
-						onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openMonthly(m.first)}>{t('打开月记')}</span>
+					{#if !readonly}
+						<span class="lp-act" role="button" tabindex="0" onclick={() => void plugin.actions.openMonthly(m.first)}
+							onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openMonthly(m.first)}>{t('打开月记')}</span>
+					{/if}
 				</div>
-				{#each goals as g, i (i)}
-					<div class="lp-goal" class:is-empty={g.total === 0}>
-						<b>{NUMS[i]}</b><span>{g.name}</span>
-						<div class="bar"><i style:width={`${g.total ? Math.round((100 * g.done) / g.total) : 0}%`}></i></div>
-						<span class="c">{g.done} / {g.total}</span>
+				{#each goals as g (gkey(g.entry))}
+					{@const gk = gkey(g.entry)}
+					{#if readonly}
+						<div class="lp-goal" class:is-done={g.entry.checked} class:no-progress={g.total === 0} role="listitem">
+							<input type="checkbox" class="task-list-item-checkbox" checked={g.entry.checked} disabled aria-label={g.entry.checked ? t('标为没做完') : t('做完')} />
+							<span class="lp-goal-tx lp-ink">{g.name}</span>
+							{#if g.total > 0}
+								<div class="bar"><i style:width={`${Math.round((100 * g.done) / g.total)}%`}></i></div>
+								<span class="c">{g.done} / {g.total}</span>
+							{/if}
+						</div>
+					{:else}
+					<div class="lp-goal" class:is-done={g.entry.checked} class:no-progress={g.total === 0} class:is-editing={editGoalKey === gk}
+						role="listitem"
+						oncontextmenu={(e) => periodicEntryMenu(plugin, m.monthlyPath, g.entry, e, {
+							onToggle: () => void toggleGoal(g.entry),
+							onEdit: () => startEditGoal(g.entry),
+							onDelete: () => void removeGoal(g.entry),
+						})}
+						use:longpress={(pos) => periodicEntryMenu(plugin, m.monthlyPath, g.entry, pos, {
+							onToggle: () => void toggleGoal(g.entry),
+							onEdit: () => startEditGoal(g.entry),
+							onDelete: () => void removeGoal(g.entry),
+						})}>
+						<input type="checkbox" class="task-list-item-checkbox" checked={g.entry.checked}
+							disabled={goalBusy}
+							aria-label={g.entry.checked ? t('标为没做完') : t('做完')}
+							onclick={(e) => { e.preventDefault(); e.stopPropagation(); void toggleGoal(g.entry); }} />
+						{#if editGoalKey === gk}
+							<input class="lp-edit lp-ink" type="text" bind:value={editGoalVal} use:focusEl
+								use:projectSuggest={{ plugin, sourcePath: m.monthlyPath, onApply: (next, created) => { editGoalVal = next; if (created) editGoalNewProjects.add(created); } }}
+								onpointerdown={(e) => e.stopPropagation()}
+								onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitEditGoal(g.entry); } if (e.key === 'Escape') { e.preventDefault(); editGoalKey = null; } }}
+								onblur={() => void commitEditGoal(g.entry)} />
+						{:else}
+							<span class="lp-goal-tx lp-ink" role="textbox" tabindex="0" aria-readonly="false"
+								onclick={() => { if (plugin.index.sandboxed) return; if (g.entry.checked) void openLine(plugin.app, m.monthlyPath, g.entry.line); else startEditGoal(g.entry); }}
+								onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); startEditGoal(g.entry); } }}>{g.name}</span>
+						{/if}
+						{#if g.total > 0}
+							<div class="bar"><i style:width={`${Math.round((100 * g.done) / g.total)}%`}></i></div>
+							<span class="c">{g.done} / {g.total}</span>
+						{/if}
 					</div>
+					{/if}
 				{:else}
-					<div class="lp-empty is-action" role="button" tabindex="0"
-						onclick={() => void plugin.actions.openMonthly(m.first)}
-						onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openMonthly(m.first)}>{t('还没有本月目标')}</div>
+					{#if readonly}
+						<div class="lp-empty">{t('还没有本月目标')}</div>
+					{:else}
+						<div class="lp-empty is-action" role="button" tabindex="0"
+							onclick={() => void plugin.actions.openMonthly(m.first)}
+							onkeydown={(e) => e.key === 'Enter' && void plugin.actions.openMonthly(m.first)}>{t('还没有本月目标')}</div>
+					{/if}
 				{/each}
 			</div>
 			<div>
 				<div class="lp-sec">
 					<span>{t('习惯')}</span>
-					<span class="lp-act" role="button" tabindex="0"
-						onclick={() => new HabitModal(plugin).open()}
-						onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('新建习惯')}</span>
+					{#if !readonly}
+						<span class="lp-act" role="button" tabindex="0"
+							onclick={() => new HabitModal(plugin).open()}
+							onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('新建习惯')}</span>
+					{/if}
 				</div>
 				{#each m.habits as h (h.name)}
 					<div class="lp-hab {habitTone(plugin, h)}" role="listitem" style:grid-template-columns={`5em repeat(${h.cells.length}, 1fr) 2em`}
-						oncontextmenu={(e) => habitMenu(plugin, h, e)}
-						use:longpress={(pos) => habitMenu(plugin, h, pos)}>
+						oncontextmenu={readonly ? undefined : (e) => habitMenu(plugin, h, e)}
+						use:longpress={readonly ? null : (pos) => habitMenu(plugin, h, pos)}>
 						<span>{h.name}</span>{#each h.cells as c, i (i)}<i class={c}></i>{/each}<span class="c">{h.count}</span>
 					</div>
 				{:else}
-					<div class="lp-empty is-action" role="button" tabindex="0"
-						onclick={() => new HabitModal(plugin).open()}
-						onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('还没有习惯')}</div>
+					{#if readonly}
+						<div class="lp-empty">{t('还没有习惯')}</div>
+					{:else}
+						<div class="lp-empty is-action" role="button" tabindex="0"
+							onclick={() => new HabitModal(plugin).open()}
+							onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('还没有习惯')}</div>
+					{/if}
 				{/each}
 			</div>
 		</div>

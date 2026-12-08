@@ -23,6 +23,9 @@
    组件规则里只许出现角色这一层：字号 --lp-t-*，字重 --lp-fw-*，行高 --lp-lh-* / --lp-row*，
    内外边距和间隔 --lp-sp-*，圆角 --lp-rd-*，墨色 --lp-ink-*。npm run lint（scripts/check-styles.mjs）会拦。 */
 body {
+  --lp-export-width: 1600px;
+  --lp-export-height: 1131px;
+  --lp-export-print-scale: .7015748031;
   --lp-r: 1.25;
   --lp-fs-1: var(--font-ui-medium);
   --lp-fs-0: calc(var(--lp-fs-1) / var(--lp-r));
@@ -201,9 +204,9 @@ body .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(
   background-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 15%, var(--background-primary));
   box-shadow: none; border: 0; outline: none;
 }
-body.theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon),
-body.theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon):hover,
-body.theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon):active {
+:is(body, :where(.lp-export)).theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon):not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon):hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn.is-active:not(.clickable-icon):active:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   background: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 22%, var(--background-primary));
   background-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 22%, var(--background-primary));
 }
@@ -300,8 +303,35 @@ body.planner-script.planner-script-greatvibes .lp-big .lp-l1 .lp-sw,
 body.planner-script.planner-script-greatvibes .lp-big .lp-l1 .lp-w-en { font-size: var(--lp-t-display); }
 /* 小标题（本周重点、里程碑……）：和侧栏的 .lp-sec 同一种——正文字号、加粗、二级墨 */
 .lp-label { font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); color: var(--lp-ink-2); margin-top: var(--lp-sp-4); }
-.lp-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; font-size: var(--lp-t-body); line-height: var(--lp-row); margin-top: var(--lp-sp-1); }
-.lp-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: var(--lp-sp-1); }
+.lp-cell > .lp-sec { margin: var(--lp-sp-3) 0 0; gap: var(--lp-sp-2); flex-wrap: nowrap; white-space: nowrap; }
+.lp-cell > .lp-sec > span:first-child, .lp-tl2-week .lp-tl2-head > .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-cell > .lp-sec > .lp-act, .lp-tl2-week .lp-tl2-head > .lp-act { flex: none; white-space: nowrap; }
+.lp-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; font-size: var(--lp-t-body); line-height: var(--lp-lh-body); margin-top: var(--lp-sp-1); }
+.lp-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: 0; }
+.lp-focus-item { display: flex; align-items: center; gap: var(--lp-sp-1); min-height: var(--lp-row); line-height: var(--lp-lh-body); min-width: 0; }
+.lp-focus-item > b { flex: none; }
+.lp-focus-item .task-list-item-checkbox { margin: 0; flex: none; }
+.lp-focus-tx { flex: 1; min-width: 0; cursor: text; overflow-wrap: anywhere; }
+.lp-focus-item.is-done .lp-focus-tx { color: var(--lp-ink-3); text-decoration: line-through; }
+.lp-focus-item.is-editing { border-bottom: var(--border-width) solid var(--lp-accent); }
+.lp-focus-item input.lp-edit { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
+.lp-focus-empty { gap: var(--lp-sp-1); line-height: var(--lp-lh-body); overflow-wrap: anywhere; }
+.lp-focus-empty .svg-icon, .lp-focus-empty svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-focus-mismatch { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lp-sp-0) var(--lp-sp-2); margin-bottom: var(--lp-sp-1); font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--lp-ink-3); min-width: 0; }
+.lp-focus-mismatch-tx { min-width: 0; overflow-wrap: anywhere; }
+.lp-focus-mismatch-acts { display: inline-flex; align-items: baseline; gap: var(--lp-sp-2); flex: none; }
+body .lp-view button.lp-focus-link:not(.clickable-icon) {
+  appearance: none; -webkit-appearance: none;
+  display: inline; width: auto; height: auto; min-width: 0; min-height: 0;
+  margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; background-color: transparent; box-shadow: none; outline: none;
+  font-family: inherit; font-size: inherit; font-weight: var(--lp-fw-regular); line-height: inherit;
+  color: var(--lp-ink-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+body .lp-view button.lp-focus-link:not(.clickable-icon):hover,
+body .lp-view button.lp-focus-link:not(.clickable-icon):focus-visible {
+  color: var(--text-accent); background: transparent; background-color: transparent; box-shadow: none; outline: none;
+}
 
 /* ---------- 侧栏「今天」 ---------- */
 /* 侧栏只管今天：上面一栏能滚动，底部固定快速记录框（照 Thino 编辑器；输入框在下，照聊天软件） */
@@ -358,7 +388,7 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-strip .n.is-sat { color: var(--lp-sat); } .lp-strip .n.is-sun { color: var(--lp-sun); }
 .lp-strip .dot { width: var(--lp-sp-1); height: var(--lp-sp-1); border-radius: 50%; background: var(--text-faint); margin: var(--lp-sp-1) auto 0; opacity: .6; }
 .lp-sec { display: flex; justify-content: space-between; align-items: baseline; margin: var(--lp-sp-4) 0 var(--lp-sp-2); font-size: var(--lp-t-body); color: var(--lp-ink-2); font-weight: var(--lp-fw-strong); }
-.lp-sec .lp-act { font-weight: var(--lp-fw-regular); color: var(--text-accent); }
+.lp-sec .lp-act, .lp-tl2-head .lp-act { font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); color: var(--text-accent); white-space: nowrap; }
 /* 待办一条一行（照 Obsidian 文件列表、Todoist 列表行）：右边灰字是项目或日期，太长截断；过期只把日期标红 */
 /* 一行的高度是 --lp-row，复选框、文字、右边的小字自动同一条中线；鼠标停住、原地改字时底色往两边伸出去，行高不变 */
 .lp-task { display: flex; gap: var(--lp-sp-2); align-items: center; min-height: var(--lp-row); line-height: var(--lp-lh-body); }
@@ -405,8 +435,13 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-mt.is-done, .lp-mt.is-cancel { color: var(--lp-ink-3); text-decoration: line-through; }
 .lp-more { margin-left: var(--lp-sp-0); padding: 0 var(--lp-sp-1); border-radius: var(--lp-rd-pill); background: var(--background-modifier-hover); font-size: var(--lp-t-body); line-height: var(--lp-lh-heading); color: var(--lp-ink-2); font-family: var(--lp-num); }
 .lp-mfoot { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--lp-sp-8); border-top: var(--border-width) solid var(--lp-line); }
-.lp-goal { display: grid; grid-template-columns: 1.5em minmax(0, 1fr) 10em 3.4em; align-items: center; column-gap: var(--lp-sp-2); height: var(--lp-row-dense); font-size: var(--lp-t-body); }
-.lp-goal b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); }
+.lp-goal { display: grid; grid-template-columns: auto minmax(0, 1fr) 10em 3.4em; align-items: center; column-gap: var(--lp-sp-2); height: var(--lp-row-dense); font-size: var(--lp-t-body); min-width: 0; }
+.lp-goal.no-progress { grid-template-columns: auto minmax(0, 1fr); }
+.lp-goal .task-list-item-checkbox { margin: 0; flex: none; }
+.lp-goal-tx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
+.lp-goal.is-done .lp-goal-tx { color: var(--lp-ink-3); text-decoration: line-through; }
+.lp-goal.is-editing { border-bottom: var(--border-width) solid var(--lp-accent); }
+.lp-goal input.lp-edit { min-width: 0; width: 100%; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
 /* 进度条：月视图底部和项目页同一个——高 sp-1、胶囊圆角 */
 .lp-goal .bar { height: var(--lp-sp-1); border-radius: var(--lp-rd-pill); background: var(--background-modifier-border); }
 .lp-goal .bar i { display: block; height: 100%; border-radius: var(--lp-rd-pill); background: var(--lp-accent); }
@@ -491,7 +526,7 @@ body .workspace-split.mod-right-split .workspace-leaf-content[data-type="lexdays
 .lp-more-row { display: flex; align-items: center; min-height: var(--lp-row); padding: 0 0 0 calc(var(--lp-box) + var(--lp-sp-2)); font-size: var(--lp-t-body); color: var(--text-accent); cursor: pointer; }
 .lp-empty { display: flex; align-items: center; min-height: var(--lp-row); font-size: var(--lp-t-body); color: var(--lp-ink-3); }
 .lp-empty.is-error { color: var(--text-error); }
-.lp-strip-day, .lp-dh .lp-dnum, .lp-focus-item, .lp-tabs.is-float span, .lp-habit, .lp-sec .lp-act, .lp-add, .lp-send { cursor: pointer; }
+.lp-strip-day, .lp-dh .lp-dnum, .lp-focus-item, .lp-tabs.is-float span, .lp-habit, .lp-sec .lp-act, .lp-tl2-head .lp-act, .lp-add, .lp-send { cursor: pointer; }
 .lp-task .lp-tx { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-habit-ic { display: inline-flex; }
 .lp-habit-ic .svg-icon, .lp-add .svg-icon, .lp-send .svg-icon { width: var(--lp-ic); height: var(--lp-ic); }
@@ -507,7 +542,6 @@ body .workspace-split.mod-right-split .workspace-leaf-content[data-type="lexdays
 /* 点字原地改：输入框长得和那行字一样 */
 .lp-row input.lp-edit { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
 .lp-row input.lp-edit:focus { box-shadow: none; }
-.lp-cell .lp-mhead + .lp-label + .lp-focus + .lp-add { margin-top: var(--lp-sp-2); }
 .lp-setting-value { font-size: var(--lp-t-body); color: var(--lp-ink-2); }
 /* 底部提示带「撤销」（Gmail、Material Snackbar），样子取 Obsidian 自己的提示（.notice） */
 .lp-toast { position: fixed; left: 50%; bottom: var(--lp-sp-8); transform: translateX(-50%); z-index: var(--layer-notice, 60);
@@ -628,7 +662,7 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-tl2 .lp-page { display: flex; }
 .lp-tl2-page { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--lp-sp-4); }
 .lp-tl2-day { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.lp-tl2-head { display: flex; align-items: flex-start; gap: var(--lp-sp-2); min-height: calc(var(--lp-t-display) + var(--lp-sp-2)); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); }
+.lp-tl2-head { display: flex; align-items: flex-start; gap: var(--lp-sp-2); min-height: calc(var(--lp-t-display) + var(--lp-sp-2) + var(--border-width)); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); }
 .lp-tl2-head .w { font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); color: var(--lp-ink-2); align-self: flex-end; }
 /* 「全天」：一条一行，行高 --lp-row-brush；七栏一样高（按这周最多那天的条数），下面钟点行才横着对齐 */
 .lp-tl2-allday { flex: none; display: flex; flex-direction: column; gap: 0; padding: var(--lp-sp-1) 0; font-size: var(--lp-t-body);
@@ -644,10 +678,11 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
   background-size: 100% var(--border-width); background-position: 0 25%, 0 50%, 0 75%; background-repeat: no-repeat; }
 .lp-tl2-hour span { position: absolute; left: 1px; top: 1px; font-family: var(--lp-num); font-size: var(--lp-t-meta); font-variant-numeric: tabular-nums; line-height: var(--lp-lh-tight); color: var(--lp-ink-3); }
 .lp-tl2-now { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--lp-accent); z-index: 2; pointer-events: none; }
-.lp-tl2-week .lp-tl2-head { border-bottom-color: var(--text-faint); }
-.lp-tl2-focus { padding-top: var(--lp-sp-2); font-size: var(--lp-t-body); line-height: var(--lp-row); }
-.lp-tl2-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: var(--lp-sp-1); }
-.lp-tl2-focus .lp-add { display: flex; min-height: 0; }
+.lp-tl2-week .lp-tl2-head { border-bottom-color: var(--text-faint); justify-content: space-between; flex-wrap: nowrap; white-space: nowrap; }
+.lp-tl2-week .lp-tl2-head .lp-act { align-self: flex-end; }
+.lp-tl2-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--lp-sp-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
+.lp-tl2-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: 0; }
+.lp-tl2-week:hover .lp-tl2-focus .lp-add { display: flex; }
 .lp-tl2-habs { margin-top: auto; padding-top: var(--lp-sp-3); border-top: var(--border-width) solid var(--lp-line); }
 .lp-tl2-hab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(7, 1.2em); align-items: center; column-gap: var(--lp-sp-0); font-size: var(--lp-t-body); color: var(--lp-ink-2); line-height: var(--lp-row); }
 .lp-tl2-hab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -819,9 +854,9 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 
 /* 日程纸片。底色是实色：分类色按 --lp-sb-mix 的比例调进纸面色，没有透明度，小时线、刻钟线透不出来；深色主题、悬停只改这一个比例 */
 .lp-tl2-b.lp-sbar { --lp-sb-mix: 13%; border-radius: var(--lp-rd-1); }
-body.theme-dark .lp-tl2-b.lp-sbar { --lp-sb-mix: 21%; }
+:is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-sb-mix: 21%; }
 .lp-tl2-b.lp-sbar:hover, .lp-tl2-b.lp-sbar.is-picked, .lp-tl2-b.lp-sbar.is-resizing { --lp-sb-mix: 18%; }
-body.theme-dark .lp-tl2-b.lp-sbar:hover, body.theme-dark .lp-tl2-b.lp-sbar.is-picked, body.theme-dark .lp-tl2-b.lp-sbar.is-resizing { --lp-sb-mix: 27%; }
+:is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar:hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar.is-picked:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar.is-resizing:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-sb-mix: 27%; }
 .lp-tl2-b.lp-sbar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   border: var(--border-width) solid color-mix(in oklab, var(--lp-pc, var(--text-muted)) 38%, var(--lp-page, var(--background-primary))); border-radius: var(--lp-rd-1);
   background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) var(--lp-sb-mix), var(--lp-page, var(--background-primary))); }
@@ -907,11 +942,11 @@ body.theme-dark .lp-tl2-b.lp-sbar:hover, body.theme-dark .lp-tl2-b.lp-sbar.is-pi
   --lp-tip1: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 40%, transparent);
   --lp-x0: .15em; --lp-x1: .15em; --lp-w0: .32em; --lp-w1: .42em;
   --lp-rad: .22em .4em .34em .18em / .3em .5em .42em .26em; --lp-skew: -4deg; --lp-rot: -.6deg; }
-body.theme-dark .lp-wspan, body.theme-dark .lp-span.lp-hl {
+:is(body, :where(.lp-export)).theme-dark .lp-wspan:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-span.lp-hl:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-rim: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 12%, transparent);
   --lp-tip0: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 20%, transparent);
   --lp-tip1: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 30%, transparent); }
-body.theme-dark .lp-wspan.has-fold::after {
+:is(body, :where(.lp-export)).theme-dark .lp-wspan.has-fold:not(:where(.lp-export.theme-light, .lp-export.theme-light *))::after {
   background: linear-gradient(90deg, color-mix(in oklab, var(--lp-pc, var(--text-muted)) 26%, transparent) 0 40%, color-mix(in oklab, var(--lp-pc, var(--text-muted)) 12%, transparent) 70%, transparent); }
 .lp-hv-1 { --lp-marker: url(#lp-marker-1); --lp-w0: .4em; --lp-w1: .3em; --lp-rad: .35em .2em .25em .4em / .45em .28em .3em .5em; --lp-skew: 3deg; --lp-rot: .5deg; }
 .lp-hv-2 { --lp-marker: url(#lp-marker-2); --lp-w0: .25em; --lp-w1: .5em; --lp-rad: .15em .45em .4em .3em / .2em .55em .5em .35em; --lp-skew: -6deg; --lp-rot: -1deg; }
@@ -1004,9 +1039,9 @@ body,
   --lp-c-purple: color-mix(in oklab, var(--color-purple) 42%, var(--text-muted));
   --lp-ink-mix: 62%;
 }
-body.theme-dark,
-body.theme-dark[data-lp-palette="theme"],
-body.theme-dark [data-lp-palette="theme"] {
+:is(body, :where(.lp-export)).theme-dark:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark[data-lp-palette="theme"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark [data-lp-palette="theme"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-c-red: color-mix(in oklab, var(--color-red) 44%, var(--text-muted));
   --lp-c-orange: color-mix(in oklab, var(--color-orange) 46%, color-mix(in oklab, var(--text-muted) 75%, var(--text-faint)));
   --lp-c-yellow: color-mix(in oklab, var(--color-yellow) 48%, color-mix(in oklab, var(--text-muted) 35%, var(--text-faint)));
@@ -1029,8 +1064,8 @@ body.theme-dark [data-lp-palette="theme"] {
   --lp-c-purple: #8e789e;
   --lp-ink-mix: 62%;
 }
-body.theme-dark[data-lp-palette="watercolor"],
-body.theme-dark [data-lp-palette="watercolor"] {
+:is(body, :where(.lp-export)).theme-dark[data-lp-palette="watercolor"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark [data-lp-palette="watercolor"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-c-red: #c98888;
   --lp-c-orange: #d19b75;
   --lp-c-yellow: #c8b173;
@@ -1052,8 +1087,8 @@ body.theme-dark [data-lp-palette="watercolor"] {
   --lp-c-purple: #7f5c8a;
   --lp-ink-mix: 62%;
 }
-body.theme-dark[data-lp-palette="chinese"],
-body.theme-dark [data-lp-palette="chinese"] {
+:is(body, :where(.lp-export)).theme-dark[data-lp-palette="chinese"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark [data-lp-palette="chinese"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-c-red: #cc766e;
   --lp-c-orange: #d69162;
   --lp-c-yellow: #cfb065;
@@ -1075,8 +1110,8 @@ body.theme-dark [data-lp-palette="chinese"] {
   --lp-c-purple: #9d86c4;
   --lp-ink-mix: 52%;
 }
-body.theme-dark[data-lp-palette="mist"],
-body.theme-dark [data-lp-palette="mist"] {
+:is(body, :where(.lp-export)).theme-dark[data-lp-palette="mist"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark [data-lp-palette="mist"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-c-red: #de9aa6;
   --lp-c-orange: #e2ad8c;
   --lp-c-yellow: #d6bf78;
@@ -1103,8 +1138,8 @@ body.theme-dark [data-lp-palette="mist"] {
   --lp-pc-hl: color-mix(in oklab, var(--lp-pc) 38%, transparent);
   --lp-pc-ink: color-mix(in oklab, var(--lp-pc) var(--lp-ink-mix, 62%), var(--text-normal));
 }
-body.theme-dark .lp-pc-red, body.theme-dark .lp-pc-orange, body.theme-dark .lp-pc-yellow, body.theme-dark .lp-pc-green,
-body.theme-dark .lp-pc-cyan, body.theme-dark .lp-pc-blue, body.theme-dark .lp-pc-purple, body.theme-dark .lp-pc-gray {
+:is(body, :where(.lp-export)).theme-dark .lp-pc-red:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-orange:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-yellow:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-green:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-pc-cyan:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-blue:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-purple:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-gray:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-pc-bg: color-mix(in oklab, var(--lp-pc) 21%, transparent);
   --lp-pc-hl: color-mix(in oklab, var(--lp-pc) 30%, transparent);
   --lp-pc-ink: color-mix(in oklab, var(--lp-pc) var(--lp-ink-mix, 54%), var(--text-normal));
@@ -1217,22 +1252,22 @@ body.theme-dark .lp-pc-cyan, body.theme-dark .lp-pc-blue, body.theme-dark .lp-pc
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
-body.theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox:not(:checked):not(:disabled):hover,
-body.theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox:not(:checked):not(:disabled):hover {
+:is(body, :where(.lp-export)).theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox:not(:checked):not(:disabled):hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox:not(:checked):not(:disabled):hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   background-color: color-mix(in oklab, var(--lp-cb-c) 24%, transparent);
 }
-body.theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked,
-body.theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked {
+:is(body, :where(.lp-export)).theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   border-color: color-mix(in oklab, var(--lp-cb-c) 42%, var(--background-primary));
   background-color: color-mix(in oklab, var(--lp-cb-c) 22%, var(--background-primary));
 }
-body.theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:disabled):hover,
-body.theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:disabled):hover {
+:is(body, :where(.lp-export)).theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:disabled):hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:disabled):hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   border-color: color-mix(in oklab, var(--lp-cb-c) 54%, var(--background-primary));
   background-color: color-mix(in oklab, var(--lp-cb-c) 30%, var(--background-primary));
 }
-body.theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked::after,
-body.theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked::after {
+:is(body, :where(.lp-export)).theme-dark .lp-view input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:where(.lp-export.theme-light, .lp-export.theme-light *))::after,
+:is(body, :where(.lp-export)).theme-dark .lp-today input[type="checkbox"].task-list-item-checkbox[data-task="-"]:checked:not(:where(.lp-export.theme-light, .lp-export.theme-light *))::after {
   background-color: color-mix(in oklab, var(--lp-cb-c) 62%, var(--text-normal));
 }
 
@@ -1685,7 +1720,7 @@ body .lp-view .lp-sched-edit input.lp-time-input:focus-visible {
 @media (hover: none) {
   .lp-task .lp-acts { display: none; }
   .lp-task.is-hover { background: transparent; margin: 0; padding: 0; }
-  .lp-cell .lp-add { display: flex; opacity: .5; }
+  .lp-cell .lp-add, .lp-tl2-week .lp-tl2-focus .lp-add { display: flex; opacity: .5; }
 }
 
 /* ---------- 项目页（两层：多项目总览 + 单项目详情与按年月时间线）、里程碑小旗、截止行、停滞提醒、`[[` 联想 ----------
@@ -2554,7 +2589,7 @@ body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):focus-visible {
   pointer-events: fill;
   fill: color-mix(in srgb, var(--background-modifier-cover) 72%, var(--text-normal) 28%);
 }
-body.theme-dark .lp-tour-mask {
+:is(body, :where(.lp-export)).theme-dark .lp-tour-mask:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   fill: color-mix(in srgb, var(--background-modifier-cover) 82%, var(--background-secondary-alt) 18%);
 }
 .lp-tour-ring {
@@ -2739,7 +2774,7 @@ body .lp-tour button.lp-tour-btn.lp-tour-primary:not(.clickable-icon) {
   color: var(--lp-on-accent, var(--text-on-accent));
 }
 /* 深色下强调色偏浅，反白字发虚：字改用底色那一档深色 */
-body.theme-dark .lp-tour button.lp-tour-btn.lp-tour-primary:not(.clickable-icon) {
+:is(body, :where(.lp-export)).theme-dark .lp-tour button.lp-tour-btn.lp-tour-primary:not(.clickable-icon):not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   color: var(--background-primary);
 }
 body .lp-tour button.lp-tour-btn.lp-tour-primary:not(.clickable-icon):hover,
@@ -3212,9 +3247,9 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   background: var(--lp-ptip-bg); color: var(--text-on-accent); box-shadow: var(--shadow-s);
   font-family: var(--font-interface); font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); line-height: var(--lp-lh-body);
   pointer-events: none; opacity: 0; transform: translateY(.25em); transition: opacity .12s ease, transform .12s ease; }
-body.theme-dark .lp-ptip { --lp-ptip-bg: color-mix(in oklab, var(--lp-ptip-pc) 72%, black); /* lp-allow: 白字底色压暗一档，退路写法 */ }
+:is(body, :where(.lp-export)).theme-dark .lp-ptip:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-ptip-bg: color-mix(in oklab, var(--lp-ptip-pc) 72%, black); /* lp-allow: 白字底色压暗一档，退路写法 */ }
 @supports (color: oklch(from white l c h)) {
-  .lp-ptip, body.theme-dark .lp-ptip { --lp-ptip-bg: oklch(from var(--lp-ptip-pc) min(l, .54) c h); }
+  .lp-ptip, :is(body, :where(.lp-export)).theme-dark .lp-ptip:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-ptip-bg: oklch(from var(--lp-ptip-pc) min(l, .54) c h); }
 }
 .lp-ptip-n { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 朝下的小尖角，指着圆点中心；气泡翻到圆点下面时尖角换到上边 */
@@ -3227,3 +3262,90 @@ body.theme-dark .lp-ptip { --lp-ptip-bg: color-mix(in oklab, var(--lp-ptip-pc) 7
   .lp-pdot::before, .lp-ptip { transition: none; }
 }
 .lp-font-suggest { font-family: var(--lp-suggest-font); }
+
+/* 导出弹窗行内错误与页面勾选项（沿用 Obsidian 原生 Setting 行，不自画框） */
+.setting-item-description.lp-export-error { color: var(--text-error); }
+.lp-export-pages { display: inline-flex; align-items: center; gap: var(--lp-sp-3); }
+.lp-export-check { display: inline-flex; align-items: center; gap: var(--lp-sp-1); font-size: var(--lp-t-ui); color: var(--lp-ink-1); cursor: pointer; }
+.lp-export-check input[type='checkbox'] { margin: 0; }
+
+/* 导出舞台只在离屏布局；printToPDF 切打印媒体时才露出独立的打印区。 */
+.lp-export, .lp-export-print, .lp-export-theme {
+  position: fixed; right: calc(100% + 1em); top: 0; pointer-events: none;
+}
+.lp-export, .lp-export-print { width: var(--lp-export-width); height: auto; }
+.lp-export {
+  box-sizing: border-box; min-height: var(--lp-export-height); padding: var(--lp-sp-8);
+  background: var(--background-primary); color: var(--text-normal);
+}
+.lp-export:has(> .lp-export-stage) { display: flex; flex-direction: column; }
+.lp-export > .lp-export-stage { flex: 1; height: auto; padding: 0; background: transparent; }
+.lp-export-stage > .lp-top { min-height: 0; margin-bottom: var(--lp-sp-3); }
+.lp-export-stage .lp-page:has(> .lp-grid2) { display: flex; flex-direction: column; }
+.lp-export-stage .lp-grid2 { height: auto; flex: 1; grid-template-rows: auto auto; }
+.lp-export-stage .lp-grid2 > .lp-cell { min-height: calc(var(--lp-row) * 8); }
+.lp-export-stage .lp-mrow:not(.is-head) { min-height: calc(var(--lp-row-dense) * 4); }
+.lp-export-stage .lp-cell .lp-rows,
+.lp-export-stage .lp-cell .lp-wmemo,
+.lp-export-stage .lp-focus,
+.lp-export-stage .lp-tl2-focus { flex: none; }
+.lp-export-stage .lp-goal { height: auto; min-height: var(--lp-row-dense); }
+.lp-export-stage .lp-row { line-height: var(--lp-lh-body); align-items: flex-start; padding: var(--lp-sp-0) 0; }
+.lp-export-stage .lp-row .task-list-item-checkbox { margin-top: var(--lp-sp-0); }
+.lp-view.lp-export-stage input[type="checkbox"].task-list-item-checkbox:disabled { opacity: 1; }
+.lp-export-stage .lp-row .lp-t,
+.lp-export-stage .lp-wmemo .lp-tl-item span,
+.lp-export-stage .lp-mt,
+.lp-export-stage .lp-mt > span.lp-ink,
+.lp-export-stage .lp-goal-tx,
+.lp-export-stage .lp-sched:not(.lp-sbar-wide):not(.lp-mbar) .t,
+.lp-export-stage .lp-pj-deadline-tx,
+.lp-export-stage .lp-tl2-chip > span.lp-ink,
+.lp-export-stage .lp-tl2-chip .lp-ink,
+.lp-export-stage .lp-tl2-b.lp-sbar .t,
+.lp-export-stage .lp-tl2-tt,
+.lp-export-stage .lp-tl2-tt .lp-ink,
+.lp-export-stage .lp-tl2-hab span { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
+.lp-export-stage .lp-mt > span.lp-pj-flag,
+.lp-export-stage .lp-tl2-chip > span.lp-pj-flag { flex: none; text-overflow: clip; margin-top: var(--lp-sp-0); }
+.lp-export-stage .lp-mt > span.lp-ink,
+.lp-export-stage .lp-tl2-chip > span.lp-ink { flex: 1; min-width: 0; }
+.lp-export-stage .lp-mt { align-items: flex-start; padding: var(--lp-sp-0) 0; }
+.lp-export-stage .lp-mt .task-list-item-checkbox { margin-top: var(--lp-sp-0); }
+.lp-export-stage .lp-wmemo .lp-tl-item span { white-space: pre-wrap; }
+.lp-export-stage .lp-tl2-page { grid-template-rows: auto 1fr calc(var(--lp-row) * 36); }
+.lp-export-stage .lp-tl2-day:not(.lp-tl2-week) { container-type: normal; display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; }
+.lp-export-stage .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head { container-type: inline-size; }
+.lp-export-stage .lp-tl2-week { grid-row: 1 / -1; }
+.lp-export-stage .lp-tl2-allday { height: auto; min-height: calc(var(--lp-ad-n, 1) * var(--lp-row-brush) + var(--lp-sp-2)); }
+.lp-export-stage .lp-tl2-chip { height: auto; min-height: var(--lp-row-brush); line-height: var(--lp-lh-body); align-items: flex-start; padding: var(--lp-sp-0) 0; cursor: default; }
+.lp-export-stage .lp-tl2-chip .task-list-item-checkbox { margin-top: var(--lp-sp-0); }
+.lp-export-stage .lp-tl2-body { min-height: calc(var(--lp-row) * 36); cursor: default; }
+.lp-export-stage .lp-tl2-in,
+.lp-export-stage .lp-span,
+.lp-export-stage .lp-wspan span { overflow: hidden !important; }
+.lp-export-stage .lp-cal2,
+.lp-export-stage .lp-pj { flex: 1; }
+.lp-export-stage .lp-pj-overview,
+.lp-export-stage .lp-pj-detail { max-width: none; padding-bottom: 0; }
+.lp-export.theme-light { color-scheme: light; background: var(--color-base-00); }
+.lp-export, .lp-export * { overflow: visible !important; max-height: none !important; -webkit-line-clamp: unset !important; }
+.lp-export-theme { width: 1em; height: 1em; visibility: hidden; }
+.lp-export-sheet {
+  width: var(--lp-export-sheet-width, var(--lp-export-width)); min-height: var(--lp-export-height);
+  background: var(--lp-export-paper, var(--color-base-00)); break-after: page;
+}
+.lp-export-sheet-fit { display: flex; justify-content: center; align-items: flex-start; height: var(--lp-export-sheet-height); break-inside: avoid; }
+.lp-export-fit { flex: none; width: var(--lp-export-sheet-width); zoom: var(--lp-export-fit); }
+.lp-export-sheet:last-child { break-after: auto; }
+@page lp-export { size: A4 landscape; margin: 0; }
+@media print {
+  html.lp-export-printing, html.lp-export-printing body { background: var(--lp-export-paper) !important; }
+  body:has(> .lp-export-print) > :not(.lp-export-print) { display: none !important; }
+  body:has(> .lp-export-print) { margin: 0; padding: 0; overflow: visible !important; }
+  .lp-export-print.print {
+    position: static; width: var(--lp-export-width); zoom: var(--lp-export-print-scale);
+    margin: 0; padding: 0; background: var(--lp-export-paper);
+    page: lp-export; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+}

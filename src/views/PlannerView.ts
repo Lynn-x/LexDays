@@ -3,6 +3,7 @@
 import { ItemView, type HoverParent, type HoverPopover, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { mount, unmount } from 'svelte';
 import Planner from './planner/Planner.svelte';
+import type { ExportContext } from './ExportModal';
 import { t } from '../i18n';
 import { todayYmd, weekDays } from '../domain/dates';
 import type LexDaysPlugin from '../main';
@@ -19,6 +20,7 @@ const MODES: readonly PlannerMode[] = ['week', 'month', 'five', 'projects'];
 interface PlannerExports {
 	setDate: (d: string, mode?: PlannerMode) => void;
 	show: (options: PlannerShowOptions) => void;
+	getExportContext?: () => ExportContext;
 }
 
 export class PlannerView extends ItemView implements HoverParent {
@@ -90,6 +92,17 @@ export class PlannerView extends ItemView implements HoverParent {
 
 	getState(): Record<string, unknown> {
 		return { date: this.date, mode: this.mode, ...(this.project ? { project: this.project } : {}) };
+	}
+
+	getExportContext(): ExportContext {
+		if (this.component?.getExportContext) return this.component.getExportContext();
+		const activeMode = this.mode ?? this.plugin.settings.defaultView;
+		return {
+			mode: activeMode,
+			date: this.date,
+			weekStyle: this.temporaryWeekStyle ?? this.plugin.settings.weekStyle,
+			project: activeMode === 'projects' ? this.project : null,
+		};
 	}
 
 	private onDate(d: string, m: PlannerMode, project?: string | null) {

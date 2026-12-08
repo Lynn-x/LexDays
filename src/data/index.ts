@@ -84,7 +84,7 @@ export class TaskIndex extends Events {
 		const daily = dailyNoteSettings(this.app, s);
 		return JSON.stringify([daily, s.dailyMode, s.dailyFolder, s.dailyFormat, s.dailyTemplate,
 			periodicNoteSettings('weekly', s, daily), periodicNoteSettings('monthly', s, daily), s.habitFolder, s.tasksHeading, s.notesHeading,
-			s.summaryHeading, s.scheduleHeading, s.focusHeading, s.goalsHeading, s.monthlySummaryHeading, s.spanPrefix, s.skipHeadings]);
+			s.summaryHeading, s.summaryAliases, s.scheduleHeading, s.focusHeading, s.goalsHeading, s.monthlySummaryHeading, s.spanPrefix, s.skipHeadings]);
 	}
 
 	/** 设置保存、核心日记配置变化、写回之前均走这里；索引和 Writer 共用同一份路径规则。 */
@@ -171,7 +171,7 @@ export class TaskIndex extends Events {
 		const skip = this.settings().skipHeadings;
 		const ts = parseFileTasks(content, skip).map((t): Task => ({
 			...t, path: file.path, isDaily, noteDate,
-			date: taskDate(t.due, isDaily, noteDate),
+			date: taskDate(t.due ?? t.eventDate, isDaily, noteDate),
 			...(inMilestones(ranges, t.line) ? { milestone: true } : {}),
 		}));
 		if (ts.length) shelf.tasks.set(file.path, ts); else shelf.tasks.delete(file.path);
@@ -183,7 +183,7 @@ export class TaskIndex extends Events {
 			const sc: Schedule[] = [];
 			for (const r of parseSchedules(content, sh)) {
 				const s = parseScheduleLine(r.raw);
-				if (s) sc.push({ ...s, date: noteDate, line: r.line, raw: r.raw });
+				if (s) sc.push({ ...s, path: file.path, date: s.eventDate ?? noteDate, line: r.line, raw: r.raw });
 			}
 			if (sc.length) shelf.schedules.set(file.path, sc); else shelf.schedules.delete(file.path);
 			const fm = (cache ?? (file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null))?.frontmatter ?? {};
@@ -196,8 +196,8 @@ export class TaskIndex extends Events {
 				habits: asList(propertyValue(fm, '习惯')),
 				mood: level,
 				moodWord: level === undefined && typeof word === 'string' && word.trim() ? word.trim() : undefined,
-				summary: summaryOf(content, this.settings().summaryHeading),
-				ownSummary: ownSummary(content, this.settings().summaryHeading),
+				summary: summaryOf(content, this.settings().summaryHeading, this.settings().summaryAliases),
+				ownSummary: ownSummary(content, this.settings().summaryHeading, this.settings().summaryAliases),
 			});
 		}
 	}
@@ -278,7 +278,7 @@ export class TaskIndex extends Events {
 	/** 某天的待办：日记里时间排前（带钟点的按钟点），其余按笔记里的顺序 */
 	tasksOn(date: string): Task[] {
 		const out: Task[] = [];
-		for (const ts of this.shown.tasks.values()) for (const t of ts) if (t.date === date) out.push(t);
+		for (const ts of this.shown.tasks.values()) for (const t of ts) if (t.date === date || (t.date && t.eventEndDate && t.date < date && date <= t.eventEndDate)) out.push(t);
 		return sortTasks(out);
 	}
 

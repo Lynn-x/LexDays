@@ -1,0 +1,108 @@
+import { addDays, addMonths, daysInMonth, isoWeek, toDate, weekStart, ymd, type Ymd } from './dates';
+import { t } from '../i18n';
+
+export type WeekStyle = 'grid' | 'timeline';
+export type ExportFormat = 'png' | 'pdf';
+export type ExportWeekOptions = { weekStart?: 0 | 1; firstDay?: 0 | 1 };
+export type ExportScope =
+	| ({ kind: 'week'; date: Ymd; weekStyle?: WeekStyle } & ExportWeekOptions)
+	| { kind: 'month'; date: Ymd }
+	| { kind: 'project'; projectPath: string; projectOverview?: false; projectName?: string }
+	| { kind: 'project'; projectOverview: true; projectPath?: never }
+	| ({ kind: 'range'; startDate: Ymd; endDate: Ymd; includeMonths?: boolean; includeWeeks?: boolean; weekStyle?: WeekStyle } & ExportWeekOptions);
+export type ExportPage =
+	| { kind: 'week'; date: Ymd; startDate: Ymd; endDate: Ymd; weekStyle: WeekStyle; weekStart?: 0 | 1 }
+	| { kind: 'month'; date: Ymd; startDate: Ymd; endDate: Ymd }
+	| { kind: 'project'; projectOverview: boolean; projectPath?: string };
+/** Translation keys stay stable when the interface language changes; the UI translates at display time. */
+export const EXPORT_VALIDATION = {
+	reversed: '结束日期早于开始日期', tooLong: '最多导出 12 个月', noTypes: '请至少选择一种页面', invalidDate: '请选择有效日期', noProject: '请选择项目',
+} as const;
+export type ExportValidationError = (typeof EXPORT_VALIDATION)[keyof typeof EXPORT_VALIDATION];
+export type ExportErrorCode = ExportValidationError | 'TOO_TALL_FOR_PNG' | 'RASTER_FAILED' | 'ASSET_LOAD_FAILED' | 'EMPTY_EXPORT' | 'RANGE_REQUIRES_PDF' | 'INVALID_PDF_IMAGE';
+export class ExportError extends Error {
+	constructor(public readonly code: ExportErrorCode) { super(code); this.name = 'ExportError'; }
+}
+export const MAX_EXPORT_PAGES = 66;
+
+function validDate(date: string): boolean {
+	return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number(date.slice(0, 4)) >= 100 && ymd(toDate(date)) === date;
+}
+function monthDistance(start: string, end: string): number {
+	return (Number(end.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(end.slice(5, 7)) - Number(start.slice(5, 7));
+}
+export function validateExport(scope: ExportScope): ExportValidationError | null {
+	if (scope.kind === 'project') return scope.projectOverview || scope.projectPath?.trim() ? null : EXPORT_VALIDATION.noProject;
+	if (scope.kind !== 'range') return validDate(scope.date) ? null : EXPORT_VALIDATION.invalidDate;
+	if (!validDate(scope.startDate) || !validDate(scope.endDate)) return EXPORT_VALIDATION.invalidDate;
+	if (scope.endDate < scope.startDate) return EXPORT_VALIDATION.reversed;
+	// Count touched calendar months inclusively; 12 months can intersect 54 weeks (66 pages).
+	if (monthDistance(scope.startDate, scope.endDate) >= 12) return EXPORT_VALIDATION.tooLong;
+	if (scope.includeMonths === false && scope.includeWeeks === false) return EXPORT_VALIDATION.noTypes;
+	return null;
+}
+function weekPage(date: string, weekStyle: WeekStyle = 'grid', firstDay: 0 | 1 = 1): ExportPage {
+	const startDate = weekStart(date, firstDay);
+	return { kind: 'week', date: startDate, startDate, endDate: addDays(startDate, 6), weekStyle, weekStart: firstDay };
+}
+function monthPage(date: string): Extract<ExportPage, { kind: 'month' }> {
+	const startDate = date.slice(0, 7) + '-01';
+	const d = toDate(startDate);
+	return { kind: 'month', date: startDate, startDate, endDate: `${date.slice(0, 7)}-${daysInMonth(d.getFullYear(), d.getMonth() + 1)}` };
+}
+
+/** Each intersecting user-defined week belongs to its first in-range month's bucket, once. */
+export function pagesFor(scope: ExportScope, options: ExportWeekOptions = {}): ExportPage[] {
+	const error = validateExport(scope);
+	if (error) throw new ExportError(error);
+	if (scope.kind === 'project') return [{ kind: 'project', projectOverview: scope.projectOverview === true, projectPath: scope.projectPath }];
+	if (scope.kind === 'month') return [monthPage(scope.date)];
+	const firstDay = scope.weekStart ?? scope.firstDay ?? options.weekStart ?? options.firstDay ?? 1;
+	if (scope.kind === 'week') return [weekPage(scope.date, scope.weekStyle, firstDay)];
+	const pages: ExportPage[] = [];
+	let week = weekStart(scope.startDate, firstDay);
+	const firstMonth = scope.startDate.slice(0, 7) + '-01';
+	for (let index = 0; index <= monthDistance(scope.startDate, scope.endDate); index++) {
+		const month = addMonths(firstMonth, index);
+		if (scope.includeMonths !== false) pages.push(monthPage(month));
+		if (scope.includeWeeks === false) continue;
+		const end = monthPage(month).endDate;
+		while (validDate(week) && week <= scope.endDate && (week < scope.startDate ? scope.startDate : week) <= end) {
+			pages.push(weekPage(week, scope.weekStyle, firstDay));
+			week = addDays(week, 7);
+		}
+	}
+	if (pages.length > MAX_EXPORT_PAGES) throw new ExportError(EXPORT_VALIDATION.tooLong);
+	return pages;
+}
+
+/** A4 landscape. Only moderately tall planner pages shrink; long streams retain natural pagination. */
+export function pdfPageLayout(width: number, height: number, kind?: ExportPage['kind']): { pageHeight: number; fit: number; count: number } {
+	if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new ExportError('RASTER_FAILED');
+	const pageHeight = width * 210 / 297;
+	const ratio = height / pageHeight;
+	const fit = (kind === 'week' || kind === 'month') && ratio > 1 && ratio <= 1.55 ? 1 / ratio : 1;
+	return { pageHeight, fit, count: fit < 1 ? 1 : Math.ceil(ratio) };
+}
+
+export function exportFileName(scope: ExportScope, format: ExportFormat): string {
+	// Keep validation identical whether naming or rendering is requested first.
+	const error = validateExport(scope);
+	if (error) throw new ExportError(error);
+	let name: string;
+	if (scope.kind === 'project') {
+		name = scope.projectOverview ? t('项目总览') : t('项目 {name}', { name: scope.projectName ?? scope.projectPath.split('/').pop()?.replace(/\.md$/i, '') ?? '' });
+	} else {
+		let period: string;
+		if (scope.kind === 'range') period = t('{start} 至 {end}', { start: scope.startDate, end: scope.endDate });
+		else if (scope.kind === 'month') period = scope.date.slice(0, 7);
+		else {
+			const firstDay = scope.weekStart ?? scope.firstDay ?? 1;
+			const start = weekStart(scope.date, firstDay);
+			const iso = isoWeek(firstDay === 0 ? addDays(start, 1) : start);
+			period = `${iso.year}-W${String(iso.week).padStart(2, '0')}`;
+		}
+		name = t('手账 {name}', { name: period });
+	}
+	return [...name].filter((char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127).join('').replace(/[\\/:*?"<>|]/g, '').replace(/[. ]+$/g, '').trim() + '.' + format;
+}

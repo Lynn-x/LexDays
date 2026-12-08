@@ -4,11 +4,12 @@ import type { Task } from '../data/index';
 import type { FileMemo } from '../domain/note';
 import type { Schedule } from '../domain/schedule';
 import { rangeCells, spanCells, type SpanCell } from '../domain/spans';
-import { isMultiDay } from '../domain/schedule';
+import { isMultiDay, scheduleKey } from '../domain/schedule';
 import { categoryOf, extractTags } from '../domain/category';
 import { weekShare, type TimedCategoryItem } from '../domain/share';
 import { toMinutes } from '../domain/timeline';
 import { listHabits } from '../data/habits';
+import { readWeeklyNote, weeklyNoteLocation, type WeeklyNoteState } from '../data/periodicNotes';
 import { addDays, lunarShort, todayYmd, weekDays, weekNumber, weekday } from '../domain/dates';
 import { dateRange, displayCategoryName, t } from '../i18n';
 
@@ -29,10 +30,11 @@ export interface WeekDay {
 	schedMap: Map<string, Schedule>;
 }
 
-export function weekModel(plugin: LexDaysPlugin, anchor: string) {
+export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { weekStart?: 0 | 1 }) {
 	const s = plugin.settings;
+	const firstDay = options?.weekStart ?? s.weekStart;
 	const today = todayYmd();
-	const days: WeekDay[] = weekDays(anchor, s.weekStart).map((date) => {
+	const days: WeekDay[] = weekDays(anchor, firstDay).map((date) => {
 		const wd = weekday(date);
 		return {
 			date, wd,
@@ -58,7 +60,7 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string) {
 	const grid = spanCells(dates, tagsOf, s.spanPrefix, prev, next, [3], [1, 5]);
 	// 跨天的日程：八格里连成一条
 	const multi = new Map<string, Schedule>();
-	for (const d of days) for (const sc of d.schedules) if (isMultiDay(sc)) multi.set(`${sc.date}:${sc.line}`, sc);
+	for (const d of days) for (const sc of d.schedules) if (isMultiDay(sc)) multi.set(scheduleKey(sc), sc);
 	const sg = rangeCells(dates, [...multi].map(([id, sc]) => ({ id, start: sc.date, end: sc.endDate! })), [3], [1, 5]);
 	days.forEach((d, i) => {
 		d.spans = tl.cells[i]!; d.spanGrid = grid.cells[i]!;
@@ -98,10 +100,17 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string) {
 		days, first, last, mid, habits, share, spanLanes: tl.lanes, schedById,
 		title: weekTitle(first, last),
 		weeklyPath: plugin.index.periodicPath('weekly', mid),
-		num: weekNumber(anchor, s.weekStart),
+		...weeklyNoteLocation(plugin.app, plugin.index, mid),
+		num: weekNumber(anchor, firstDay),
 		month: Number(mid.slice(5, 7)),
 		year: Number(mid.slice(0, 4)),
 	};
+}
+
+/** 与 weekModel 相同的 anchor（不是路径）；前端在刷新/翻周时加载，以返回的期望路径校验异步结果。 */
+export function loadWeeklyNote(plugin: LexDaysPlugin, anchor: string, options?: { weekStart?: 0 | 1 }): Promise<WeeklyNoteState> {
+	const mid = weekDays(anchor, options?.weekStart ?? plugin.settings.weekStart)[3]!;
+	return readWeeklyNote(plugin.app, plugin.index, mid);
 }
 
 /** 「2026 年 11 月 23 日 – 29 日」/「Nov 23 – 29, 2026」；跨月、跨年补上月、年 */

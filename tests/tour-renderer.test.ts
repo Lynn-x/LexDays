@@ -50,7 +50,7 @@ function makeState(doc: Document, patch: Partial<TourRenderState> = {}): TourRen
 	return {
 		phase: 'step',
 		stepIndex: 0,
-		totalSteps: 11,
+		totalSteps: 12,
 		title: '标题',
 		body: '',
 		groups: [{ items: ['第一条。', '第二条。'] }],
@@ -189,7 +189,7 @@ describe('TourOverlay 分点正文与洞内结构渲染', () => {
 		expect(step).not.toContain('lp-tour-body');
 		expect(step).not.toContain('lp-tour-sub');
 		expect(step.match(/<li/g)).toHaveLength(2);
-		expect(step).toContain('2 / 11');
+		expect(step).toContain('2 / 12');
 	});
 
 	const labels = { spanExample: '杭州出差', untimedTask: '整理本周计划', timedBlock: '14:00 写方案', draggedHint: '拖进钟点区，变成带时间的待办' };
@@ -270,7 +270,7 @@ describe('TourOverlay 分点正文与洞内结构渲染', () => {
 			{ heading: '全天区（期间）', items: ['横着拖过几天，画一条期间。', '没加时间的待办也在这里，拖进钟点区就有了时间。'] },
 			{ heading: '钟点区（日程）', items: ['空白处按住往下拖，建一条日程。', '选中后拖上下边，改时长。'] },
 		];
-		const timeline = render(Overlay, { props: { initialState: makeState(doc, { stepIndex: 8, groups }), callbacks: makeCallbacks() } }).body;
+		const timeline = render(Overlay, { props: { initialState: makeState(doc, { stepIndex: 9, groups }), callbacks: makeCallbacks() } }).body;
 		expect(timeline.match(/<ul class="lp-tour-list/g)).toHaveLength(2);
 		expect(timeline.match(/<div class="lp-tour-sub/g)).toHaveLength(2);
 		expect(timeline.match(/<li/g)).toHaveLength(4);
@@ -278,10 +278,10 @@ describe('TourOverlay 分点正文与洞内结构渲染', () => {
 		expect(timeline.indexOf('全天区（期间）')).toBeLessThan(timeline.indexOf('横着拖过几天'));
 		expect(timeline.indexOf('没加时间的待办')).toBeLessThan(timeline.indexOf('钟点区（日程）'));
 		expect(timeline).not.toContain('lp-tour-body');
-		expect(timeline).toContain('9 / 11');
+		expect(timeline).toContain('10 / 12');
 
-		const welcome = render(Overlay, { props: { initialState: makeState(doc, { phase: 'welcome', body: '花 1 分钟看 11 个地方。', groups: [] }), callbacks: makeCallbacks() } }).body;
-		expect(welcome).toContain('lp-tour-body'); expect(welcome).toContain('花 1 分钟看 11 个地方。'); expect(welcome).not.toContain('lp-tour-list');
+		const welcome = render(Overlay, { props: { initialState: makeState(doc, { phase: 'welcome', body: '共 12 步，使用示例数据，不会改动你的笔记。', groups: [] }), callbacks: makeCallbacks() } }).body;
+		expect(welcome).toContain('lp-tour-body'); expect(welcome).toContain('共 12 步，使用示例数据，不会改动你的笔记。'); expect(welcome).not.toContain('lp-tour-list');
 
 		const done = render(Overlay, { props: { initialState: makeState(doc, { phase: 'done', groups: [{ items: ['甲。', '乙。'] }] }), callbacks: makeCallbacks() } }).body;
 		expect(done.match(/<li/g)).toHaveLength(2); expect(done).not.toContain('lp-tour-body');

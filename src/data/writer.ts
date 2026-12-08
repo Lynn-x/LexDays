@@ -92,19 +92,21 @@ export class Tx {
 	}
 
 	/** 那天的日记；索引和写回先同步路径规则，没有模板时套稳定的内置骨架。 */
-	async daily(date: string): Promise<TFile> {
+	async daily(date: string, expectedPath?: string): Promise<TFile> {
 		this.writable();
 		await this.index.refreshStorageSettings();
 		const key = this.index.dailyWritePath(date);
-		return enqueue(this.app, key, () => this.dailyUnlocked(date));
+		if (expectedPath !== undefined && key !== expectedPath) throw new LineChangedError();
+		return enqueue(this.app, key, () => this.dailyUnlocked(date, expectedPath));
 	}
 
-	private async dailyUnlocked(date: string): Promise<TFile> {
+	private async dailyUnlocked(date: string, expectedPath?: string): Promise<TFile> {
+		const path = this.index.dailyWritePath(date);
+		if (expectedPath !== undefined && path !== expectedPath) throw new LineChangedError();
 		const existing = this.index.dailyPath(date);
 		const f0 = existing ? this.app.vault.getAbstractFileByPath(existing) : null;
 		if (f0 instanceof TFile) return f0;
 		const cfg = this.index.dailySettings();
-		const path = this.index.dailyWritePath(date);
 		const f1 = this.app.vault.getAbstractFileByPath(path);
 		if (f1 instanceof TFile) return f1;
 		const title = path.split('/').pop()!.replace(/\.md$/, '');

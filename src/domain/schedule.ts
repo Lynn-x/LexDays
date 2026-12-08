@@ -2,14 +2,18 @@
 // 跨天的只写在第一天，结束时间前面带日期：`- 08:00 - 2026-11-04 18:00 出差深圳`。照 Day Planner 的「开始 - 结束」时间格式。
 
 import { linkTargets } from './task';
+import { calendarClock, calendarFields } from './calendarFields';
 
 export interface Schedule {
+	/** 解析来源；事件日期可与所在日记日期不同，写回和跳转必须用此路径。 */
+	path?: string;
 	/** 写在哪天（第一天） */
 	date: string;
 	start: string;
 	end?: string;
 	/** 跨天时结束那天 */
 	endDate?: string;
+	eventDate?: string;
 	title: string;
 	/** 名字里全部链接的目标；链到几个项目就属于几个项目 */
 	links: string[];
@@ -21,7 +25,17 @@ const RE = /^[-*+] (\d{1,2}:\d{2})(?:\s*[-–]\s*(?:(\d{4}-\d{2}-\d{2})\s+)?(\d{
 
 const pad = (t: string) => t.padStart(5, '0');
 
+export function schedulePath(s: Schedule, daily: { dailyPath(date: string): string | undefined }): string | undefined {
+	return s.path ?? daily.dailyPath(s.date);
+}
+export function scheduleKey(s: Schedule): string { return `${s.path ?? s.date}:${s.line}`; }
+
 export function parseScheduleLine(line: string): Omit<Schedule, 'date' | 'line' | 'raw'> | null {
+	const fields = calendarFields(line);
+	if (/^[-*+] (?!\[.\])/.test(line) && fields.start) {
+		const title = fields.clean.replace(/^[-*+]\s+/, '');
+		return { start: fields.start, end: fields.end, endDate: fields.endDate, eventDate: fields.date, title, links: linkTargets(title) };
+	}
 	const m = RE.exec(line);
 	if (!m) return null;
 	return { start: pad(m[1]!), end: m[3] ? pad(m[3]) : undefined, endDate: m[2], title: m[4]!.trim(), links: linkTargets(m[4]!) };
@@ -50,6 +64,7 @@ export function defaultTimes(now: Date = new Date()): { start: string; end: stri
 export function setScheduleTimes(line: string, date: string, start: string, end: string): string | null {
 	const p = parseScheduleLine(line);
 	if (!p) return null;
+	if (calendarFields(line).start) return calendarClock(line, start, end);
 	return scheduleLine({ ...p, start, end }, date);
 }
 

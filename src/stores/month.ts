@@ -4,14 +4,21 @@
 import type LexDaysPlugin from '../main';
 import type { Task } from '../data/index';
 import { listHabits } from '../data/habits';
+import { readPeriodicEntries } from '../data/periodicNotes';
 import { addDays, daysInMonth, isoWeek, lunarShort, todayYmd, weekStart, weekday } from '../domain/dates';
 import { moodSticker, type MoodSticker } from '../domain/mood';
 import { rangesInRow, spanNames, spansInRow, type SpanSeg } from '../domain/spans';
-import { isMultiDay, type Schedule } from '../domain/schedule';
+import { isMultiDay, scheduleKey, type Schedule } from '../domain/schedule';
 import { isDone } from '../domain/task';
 import { t, words } from '../i18n';
 
 export const MONTH_CELL_MAX = 4;
+
+/** 月目标的完整原行模型；展示限额由前端决定，编辑动作必须传回同一快照。 */
+export async function loadMonthlyGoals(plugin: LexDaysPlugin, anchor: string) {
+	await plugin.index.refreshStorageSettings();
+	return readPeriodicEntries(plugin.app, plugin.index, 'monthly', anchor.slice(0, 7) + '-01');
+}
 
 export interface MonthDay {
 	date: string; n: number; inMonth: boolean; today: boolean; cls: string; lunar: string;
@@ -36,8 +43,9 @@ export interface MonthRow {
 
 export interface HabitDots { name: string; path: string; tags: string[]; cells: ('on' | '' | 'fu')[]; count: number }
 
-export function monthModel(plugin: LexDaysPlugin, anchor: string) {
+export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { unlimited?: boolean }) {
 	const s = plugin.settings;
+	const unlimited = options?.unlimited === true;
 	const idx = plugin.index;
 	const today = todayYmd();
 	const year = Number(anchor.slice(0, 4));
@@ -62,8 +70,8 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 				today: date === today,
 				cls: date === today ? 'is-today' : wd === 6 ? 'is-sat' : wd === 0 ? 'is-sun' : '',
 				lunar: inMonth && plugin.showLunar() ? lunarShort(date) : '',
-				tasks: all.slice(0, MONTH_CELL_MAX),
-				more: Math.max(0, all.length - MONTH_CELL_MAX),
+				tasks: unlimited ? all : all.slice(0, MONTH_CELL_MAX),
+				more: unlimited ? 0 : Math.max(0, all.length - MONTH_CELL_MAX),
 				dailyPath: idx.dailyPath(date),
 				schedules: inMonth ? idx.schedulesOn(date).filter((sc) => !isMultiDay(sc)) : [],
 				mood: sticker && info?.mood ? { ...sticker, label: t(sticker.label) } : sticker,
@@ -78,7 +86,7 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 		}));
 		const lanes = spans.reduce((m, x) => Math.max(m, x.lane + 1), 0);
 		const multi = new Map<string, Schedule>();
-		for (const date of dates) for (const sc of idx.schedulesOn(date)) if (isMultiDay(sc)) multi.set(`${sc.date}:${sc.line}`, sc);
+		for (const date of dates) for (const sc of idx.schedulesOn(date)) if (isMultiDay(sc)) multi.set(scheduleKey(sc), sc);
 		const scheds = rangesInRow(dates, [...multi].map(([id, sc]) => ({ id, start: sc.date, end: sc.endDate! })))
 			.map((seg) => { const sc = multi.get(seg.name)!; return { ...seg, s: sc, cont: sc.date < dates[0]! }; });
 		const schedLanes = scheds.reduce((m, x) => Math.max(m, x.lane + 1), 0);
@@ -87,10 +95,10 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string) {
 	}
 	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
 
-	// 习惯：这个月有效的前 3 个；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
-	const habits: HabitDots[] = (idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
-		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first))
-		.slice(0, 3)
+	// 习惯：这个月有效的前 3 个（导出只读模式下不截断）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
+	const activeHabits = (idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
+		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first));
+	const habits: HabitDots[] = (unlimited ? activeHabits : activeHabits.slice(0, 3))
 		.map((h) => {
 			const cells = Array.from({ length: nDays }, (_, i) => {
 				const d = addDays(first, i);

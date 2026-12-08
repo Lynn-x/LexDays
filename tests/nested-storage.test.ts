@@ -187,7 +187,7 @@ describe('按需创建与旧路径兼容', () => {
 		expect(monthModel(h.plugin, '2026-09-07').monthlyPath).toBe(month);
 		await h.actions.openWeekly('2026-09-07'); await h.actions.openMonthly('2026-09-07');
 		expect(h.openFile.mock.calls.map(([file]) => (file as { path: string }).path)).toEqual([week, month]);
-		expect([...h.contents.values()]).toEqual(['已有周记\r\n', '已有月记\r\n']);
+		expect([...h.contents.values()]).toEqual([`已有周记\r\n\r\n${h.settings.focusHeading}\r\n\r\n`, '已有月记\r\n']);
 		expect(h.create).not.toHaveBeenCalled(); expect(h.createFolder).not.toHaveBeenCalled();
 	});
 	it('切换模式重建索引，重复日期按当前规范确定选择，异步读取顺序不影响总结', async () => {

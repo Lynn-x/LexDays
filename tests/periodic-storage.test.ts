@@ -67,7 +67,7 @@ describe('周记月记目录兜底', () => {
 		h.add(month.monthlyPath, '已有月记\r\n');
 		await h.actions.openWeekly(week.mid);
 		await h.actions.openMonthly(month.first);
-		expect(h.contents.get(week.weeklyPath)).toBe('已有周记\r\n');
+		expect(h.contents.get(week.weeklyPath)).toBe(`已有周记\r\n\r\n${h.settings.focusHeading}\r\n\r\n`);
 		expect(h.contents.get(month.monthlyPath)).toBe('已有月记\r\n');
 		expect(h.contents.size).toBe(2);
 		expect(h.openFile.mock.calls.map(([file]) => (file as { path: string }).path)).toEqual([week.weeklyPath, month.monthlyPath]);

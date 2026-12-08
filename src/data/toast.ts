@@ -10,13 +10,13 @@ export function hideToast(): void {
 	current = null;
 }
 
-export function showToast(message: string, undo?: () => void | Promise<void>, ms = 6000): void {
+export function showToast(message: string, undo?: () => void | Promise<void>, ms = 6000, actionLabel = t('撤销')): void {
 	hideToast();
 	const el = activeDocument.body.createDiv({ cls: 'lp-toast' });
 	el.setAttr('role', 'status');
 	el.createSpan({ cls: 'lp-toast-msg', text: message });
 	if (undo) {
-		const btn = el.createEl('button', { cls: 'lp-toast-undo', text: t('撤销') });
+		const btn = el.createEl('button', { cls: 'lp-toast-undo', text: actionLabel });
 		btn.addEventListener('click', () => {
 			hideToast();
 			void undo();

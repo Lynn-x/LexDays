@@ -91,16 +91,16 @@ function setup(options?: Parameters<typeof harness>[0]) { const h = harness(opti
 afterEach(() => { running.splice(0).forEach((runner) => runner.destroy()); setLang('zh'); });
 
 describe('新手引导状态机', () => {
-	it('idle → welcome → 七步 → done → idle，回应欢迎卡立刻存版本', async () => {
+	it('idle → welcome → 十二步 → done → idle，回应欢迎卡立刻存版本', async () => {
 		const h = setup();
 		expect(h.runner.renderState.phase).toBe('idle'); h.runner.showWelcome();
 		expect(h.runner.renderState.phase).toBe('welcome');
 		const started = h.runner.start(true);
 		expect(h.host.markSeen).toHaveBeenCalledWith(1);
 		await h.arrive(started);
-		expect(TOUR_STEPS).toHaveLength(11);
-		expect(h.runner.renderState).toMatchObject({ phase: 'step', stepIndex: 0, totalSteps: 11, transitioning: false });
-		for (let i = 1; i < 11; i++) { await h.arrive(h.runner.next()); expect(h.runner.renderState.stepIndex).toBe(i); }
+		expect(TOUR_STEPS).toHaveLength(12);
+		expect(h.runner.renderState).toMatchObject({ phase: 'step', stepIndex: 0, totalSteps: 12, transitioning: false });
+		for (let i = 1; i < 12; i++) { await h.arrive(h.runner.next()); expect(h.runner.renderState.stepIndex).toBe(i); }
 		await h.runner.next(); expect(h.runner.renderState.phase).toBe('done'); expect(h.host.restore).toHaveBeenCalledOnce();
 		h.runner.callbacks.onDone(); expect(h.runner.renderState.phase).toBe('idle'); expect(h.host.restore).toHaveBeenCalledOnce();
 	});
@@ -120,7 +120,7 @@ describe('新手引导状态机', () => {
 		await h.arrive(h.runner.start()); expect(h.runner.renderState.stepIndex).toBe(0);
 	});
 	it('末步完成按钮先展示结束卡，结束卡完成再关闭', async () => {
-		const h = setup(); await goto(h, 10);
+		const h = setup(); await goto(h, 11);
 		h.runner.callbacks.onDone(); expect(h.runner.renderState.phase).toBe('done');
 		expect(h.runner.renderState).toMatchObject({ title: '可以开始用了', body: '' }); expect(h.runner.renderState.groups[0]!.items).toHaveLength(2);
 		h.runner.callbacks.onDone(); expect(h.runner.renderState.phase).toBe('idle'); expect(h.host.restore).toHaveBeenCalledOnce();
@@ -183,7 +183,7 @@ describe('示例沙盒的开关', () => {
 		expect(calls(h)).toEqual([true]);
 	});
 	it('走完最后一步：先退出沙盒，再还原视图、出结束卡；结束卡关掉不再动沙盒', async () => {
-		const h = setup(); await goto(h, 10);
+		const h = setup(); await goto(h, 11);
 		h.runner.callbacks.onDone();
 		expect(calls(h)).toEqual([true, false]);
 		expect(vi.mocked(h.host.sandbox).mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(h.host.restore).mock.invocationCallOrder[0]!);
@@ -215,15 +215,15 @@ describe('示例沙盒的开关', () => {
 	});
 });
 
-describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动演示，加上顶部色带', () => {
+describe('十二步：侧栏四种记法各一步，既有步骤和拖动演示完整保留，加上顶部色带与本周重点', () => {
 	const copies = TOUR_STEPS.flatMap((step) => [step, step.touch].filter((copy) => !!copy));
-	it('依次是快速笔记、待办、今日总结、心情、分类占比、周视图、期间、八格与时间轴、时间轴、月视图、五年', () => {
+	it('依次是快速笔记、待办、今日总结、心情、分类占比、本周重点、周视图、期间、八格与时间轴、时间轴、月视图、五年', () => {
 		expect(TOUR_STEPS.map((step) => [step.target, step.entry, step.title])).toEqual([
 			['composer', 'side', '快速笔记'], ['composer', 'side', '待办'], ['composer', 'side', '今日总结'], ['composer', 'side', '心情'],
-			['share', 'grid', '分类占比'], ['day-cell', 'grid', '周视图'], ['day-cell', 'grid', '期间'], ['week-style', 'grid', '八格与时间轴'],
+			['share', 'grid', '分类占比'], ['week-focus', 'grid', '本周重点'], ['day-cell', 'grid', '周视图'], ['day-cell', 'grid', '期间'], ['week-style', 'grid', '八格与时间轴'],
 			['timeline-body', 'timeline', '时间轴'], ['view-mode', 'month', '月视图'], ['five-day', 'five', '五年'],
 		]);
-		expect(TOUR_STEPS.map((step) => step.selection)).toEqual([undefined, undefined, undefined, undefined, undefined, 'today', 'first-three', undefined, 'today', undefined, undefined]);
+		expect(TOUR_STEPS.map((step) => step.selection)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 'today', 'first-three', undefined, 'today', undefined, undefined]);
 	});
 	it('侧栏四步：输入框摆出这一步的动作，另一个洞照结果落在哪', () => {
 		expect(TOUR_STEPS.slice(0, 4).map((step) => [step.compose, step.also])).toEqual([
@@ -248,10 +248,10 @@ describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动�
 		h.runner.stop(); expect(h.runner.renderState.holeRects).toEqual([]);
 	});
 	it('两段拖动演示都在：期间那步横拖，时间轴那步竖拖；其余各步不叠演示', () => {
-		expect(TOUR_STEPS.map((step) => step.demo)).toEqual(['none', 'none', 'none', 'none', 'none', 'none', 'drag-span', 'none', 'drag-schedule', 'none', 'none']);
+		expect(TOUR_STEPS.map((step) => step.demo)).toEqual(['none', 'none', 'none', 'none', 'none', 'none', 'none', 'drag-span', 'none', 'drag-schedule', 'none', 'none']);
 	});
 	it('演示和它的示例字随步骤发给浮层，离开那一步就收回', async () => {
-		const h = setup(); await goto(h, 5); expect(h.runner.renderState).toMatchObject({ demo: 'none', demoLabels: undefined });
+		const h = setup(); await goto(h, 6); expect(h.runner.renderState).toMatchObject({ demo: 'none', demoLabels: undefined });
 		await h.arrive(h.runner.next());
 		expect(h.runner.renderState).toMatchObject({ demo: 'drag-span', demoLabels: { spanExample: '杭州出差' } });
 		const moving = h.runner.next(); await h.advance(1);
@@ -262,10 +262,10 @@ describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动�
 		h.runner.stop(); expect(h.runner.renderState).toMatchObject({ phase: 'idle', demo: 'none', demoLabels: undefined });
 	});
 	it('走完出结束卡时不留演示', async () => {
-		const h = setup(); await goto(h, 10); h.runner.callbacks.onDone();
+		const h = setup(); await goto(h, 11); h.runner.callbacks.onDone();
 		expect(h.runner.renderState).toMatchObject({ phase: 'done', demo: 'none', demoLabels: undefined });
 	});
-	it.each([6, 8])('触屏上第 %i 步不放拖动演示', async (index) => {
+	it.each([7, 9])('触屏上第 %i 步不放拖动演示', async (index) => {
 		const h = setup({ touch: true }); await goto(h, index); expect(h.runner.renderState.demo).toBe('none');
 	});
 	it('每一步都是分点短句：不写成段落，每条一句、不超过 24 个字', () => {
@@ -299,10 +299,11 @@ describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动�
 			for (const part of wants[i]!) expect(flat(h.runner.renderState)).toContain(part);
 		}
 	});
-	it('手账七步只讲特有语义与手势：分类占比、周视图、期间、八格与时间轴、时间轴两区、月视图、五年', async () => {
+	it('手账八步只讲特有语义与手势：分类占比、本周重点、周视图、期间、八格与时间轴、时间轴两区、月视图、五年', async () => {
 		const h = setup(); await goto(h, 4);
 		const wants = [
 			['时长比例', '设置中修改'],
+			['写进本周周记', '用列表或直接写字都会显示'],
 			['期间、日程、待办、快速笔记与总结', '原地编辑', '新建待办或日程'],
 			['横向拖选多天', '出差、假期、考试周'],
 			['八格按天', '时间轴按小时'],
@@ -317,14 +318,14 @@ describe('十一步：侧栏四种记法各一步，上一版的步骤和拖动�
 			for (const part of wants[i]!) expect(flat(h.runner.renderState)).toContain(part);
 		}
 	});
-	it.each([[5, '空白处右键新建待办或日程。', '长按空白处新建待办或日程。'], [6, '在空白处横向拖选多天，输入名称新建期间。', '长按某天空白处，选择「新建期间」。'], [8, '在空白时段竖向拖动，新建日程。', '长按空白时段，选择「新建日程」。']] as const)('第 %i 步触屏换成长按的说法', async (index, mouse, finger) => {
+	it.each([[6, '空白处右键新建待办或日程。', '长按空白处新建待办或日程。'], [7, '在空白处横向拖选多天，输入名称新建期间。', '长按某天空白处，选择「新建期间」。'], [9, '在空白时段竖向拖动，新建日程。', '长按空白时段，选择「新建日程」。']] as const)('第 %i 步触屏换成长按的说法', async (index, mouse, finger) => {
 		const desktop = setup(); await goto(desktop, index);
 		expect(flat(desktop.runner.renderState)).toContain(mouse); expect(flat(desktop.runner.renderState)).not.toContain(finger);
 		const touch = setup({ touch: true }); await goto(touch, index);
 		expect(flat(touch.runner.renderState)).toContain(finger); expect(flat(touch.runner.renderState)).not.toContain(mouse);
 	});
 	it('英文界面下欢迎卡、每一步、结束卡、演示里的字、输入框里摆的字都翻译', async () => {
-		setLang('en'); const h = setup(); h.host.translate = t; await goto(h, 6);
+		setLang('en'); const h = setup(); h.host.translate = t; await goto(h, 7);
 		expect(h.runner.renderState.title).toBe('Span'); expect(flat(h.runner.renderState)).toContain('For multi-day plans such as trips, vacations, or exam weeks.');
 		expect(h.runner.renderState.demoLabels).toEqual({ spanExample: 'Business trip', untimedTask: 'Plan the week', timedBlock: '14:00 Write a proposal', draggedHint: 'Drag a task into a time slot to set its time' });
 		for (const copy of [...copies, TOUR_DONE, TOUR_WELCOME]) for (const text of [copy.title, ...copy.groups.flatMap((group) => [group.heading ?? copy.title, ...group.items])]) expect(t(text)).not.toBe(text);
@@ -435,7 +436,7 @@ describe('动态演示：侧栏四步循环播放，色带和五年轮流点亮'
 		expect(h.host.enter).toHaveBeenCalledTimes(2);
 	});
 	it.each(['next', 'prev', 'skip', 'escape', 'stop', 'destroy', 'finish'] as const)('%s 之后旧的一步不再播放，定时器清干净', async (exit) => {
-		const h = setup(); await goto(h, exit === 'finish' ? 10 : 1); await h.wait(900);
+		const h = setup(); await goto(h, exit === 'finish' ? 11 : 1); await h.wait(900);
 		const index = h.runner.renderState.stepIndex, before = stages(h, index).length;
 		if (exit !== 'finish') expect(before).toBeGreaterThan(2);
 		expect(h.timers.size).toBeGreaterThan(0);
@@ -469,7 +470,7 @@ describe('动态演示：侧栏四步循环播放，色带和五年轮流点亮'
 	it('五年那步：有内容的年份格轮流亮', async () => {
 		const h = setup(); const years = [h.element({ x: 100, y: 100, width: 200, height: 80 }), h.element({ x: 100, y: 200, width: 200, height: 80 })];
 		vi.mocked(h.host.spots).mockImplementation((step) => step.target === 'five-day' ? years : []);
-		await goto(h, 10); expect(h.runner.renderState).toMatchObject({ spotMode: 'sweep' }); expect(h.runner.renderState.spots).toHaveLength(2);
+		await goto(h, 11); expect(h.runner.renderState).toMatchObject({ spotMode: 'sweep' }); expect(h.runner.renderState.spots).toHaveLength(2);
 		const seen: number[] = [];
 		for (let i = 0; i < 6; i++) { await h.wait(SWEEP_MS); seen.push(h.runner.renderState.spotActive); }
 		expect(squash(seen.map(String)).join(',')).toContain('0,1,-1,0,1');

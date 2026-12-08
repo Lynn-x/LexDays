@@ -56,12 +56,15 @@ describe('首次安装与旧配置迁移', () => {
 		h.plugin.onunload();
 		expect(clearAppearance).toHaveBeenCalledWith(activeDocument);
 	});
-	it.each([false, true])('首次安装仅桌面展开侧栏（mobile=%s）；quick-note 命令已注册', async (mobile) => {
+	it.each([false, true])('首次安装仅桌面双开周八格与侧栏（mobile=%s）；quick-note 命令已注册', async (mobile) => {
 		Platform.isMobile = mobile;
 		vi.stubGlobal('window', { setInterval: vi.fn(() => 1) });
 		const h = setup(); const open = vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		const planner = vi.spyOn(h.plugin, 'openPlanner').mockResolvedValue();
 		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb();
 		expect(open).toHaveBeenCalledWith(!mobile);
+		if (mobile) expect(planner).not.toHaveBeenCalled();
+		else expect(planner).toHaveBeenCalledExactlyOnceWith(undefined, { mode: 'week', weekStyle: 'grid' });
 		expect(vi.mocked(h.plugin.addCommand).mock.calls.some(([command]: [{ id: string }]) => command.id === 'quick-note')).toBe(true);
 		Platform.isMobile = false;
 	});
@@ -70,8 +73,10 @@ describe('首次安装与旧配置迁移', () => {
 		const h = setup({ version: 6, overdueSince: '2026-11-28' });
 		h.core.enabled = true; h.core.instance = { options: { template: 'Templates/Daily' } };
 		const open = vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		const planner = vi.spyOn(h.plugin, 'openPlanner').mockResolvedValue();
 		await h.plugin.onload(); for (const cb of h.layoutCallbacks) await cb();
 		expect(open).toHaveBeenCalledWith(false); expect(h.plugin.settings.inboxExclude).toEqual(['习惯', 'Templates']);
+		expect(planner).not.toHaveBeenCalled();
 	});
 	it.each(['zh', 'en'] as const)('%s 空库 loadData 为空：目录、标题、标签前缀按首次安装语言写入', async (lang) => {
 		getLanguage.mockReturnValue(lang);

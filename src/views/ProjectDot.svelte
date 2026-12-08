@@ -6,12 +6,13 @@
 	import { openProjectOf, projectMark } from './shared';
 	import { projectTip } from './projectTip';
 
-	let { plugin, source, name }: {
+	let { plugin, source, name, readonly = false }: {
 		plugin: LexDaysPlugin;
 		/** 待办，或日程的标题原文 */
 		source: Task | string;
 		/** 链接里写了别名时，用别名当项目名 */
 		name?: string;
+		readonly?: boolean;
 	} = $props();
 
 	const mark = $derived(projectMark(plugin, source));
@@ -19,9 +20,13 @@
 </script>
 
 {#if mark}
-	<!-- 不放 aria-label、title：Obsidian 会给 aria-label 再出一层自己的提示，和气泡叠成两个 -->
-	<span class="lp-pdot {mark.tone}" role="button" tabindex="-1"
-		use:projectTip={{ project, tone: mark.tone }}
-		onclick={(e) => openProjectOf(plugin, source, e)}
-		onkeydown={(e) => e.key === 'Enter' && openProjectOf(plugin, source, e)}></span>
+	{#if readonly}
+		<span class="lp-pdot {mark.tone}"></span>
+	{:else}
+		<!-- 不放 aria-label、title：Obsidian 会给 aria-label 再出一层自己的提示，和气泡叠成两个 -->
+		<span class="lp-pdot {mark.tone}" role="button" tabindex="-1"
+			use:projectTip={{ project, tone: mark.tone }}
+			onclick={(e) => openProjectOf(plugin, source, e)}
+			onkeydown={(e) => e.key === 'Enter' && openProjectOf(plugin, source, e)}></span>
+	{/if}
 {/if}

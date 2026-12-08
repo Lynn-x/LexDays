@@ -9,7 +9,7 @@
 	import { stripInlineMarkdown } from '../../domain/markdown';
 	import { groupFeed, statusLabel, type FeedFilter, type ProjectStatus } from '../../domain/project';
 	import type { HeatmapCell, TrendPoint } from '../../domain/project-stats';
-	import type { Schedule } from '../../domain/schedule';
+	import { schedulePath, type Schedule } from '../../domain/schedule';
 	import { isCancelled, isDone, isOpen } from '../../domain/task';
 	import { displayCategoryName, monthDay, t, words, yearMonth } from '../../i18n';
 	import type { FeedItem, ProjectDetailModel } from '../../stores/projects';
@@ -19,7 +19,7 @@
 	import { plainLinks } from '../../data/projects';
 	import { displayTags } from '../../domain/category';
 
-	let { plugin, detail, today }: { plugin: LexDaysPlugin; detail: ProjectDetailModel; today: string } = $props();
+	let { plugin, detail, today, readonly = false }: { plugin: LexDaysPlugin; detail: ProjectDetailModel; today: string; readonly?: boolean } = $props();
 
 	const STATUSES: ProjectStatus[] = ['active', 'paused', 'done'];
 	const KINDS: [FeedFilter['kind'], string][] = [['all', '全部'], ['task', '待办'], ['schedule', '日程'], ['milestone', '里程碑']];
@@ -62,8 +62,8 @@
 	const colorCls = $derived(`lp-pc-${detail.category?.color ?? 'gray'}`);
 	const feed = $derived(groupFeed(detail.items, today, { kind, openOnly }));
 	const pastFrom = $derived(addMonths(today, -(monthsBack - 1)).slice(0, 7));
-	const past = $derived(feed.past.filter((m) => m.ym >= pastFrom));
-	const hasEarlier = $derived(feed.past.length > past.length);
+	const past = $derived(readonly ? feed.past : feed.past.filter((m) => m.ym >= pastFrom));
+	const hasEarlier = $derived(!readonly && feed.past.length > past.length);
 	const openMilestones = $derived(detail.milestoneList.filter((m) => isOpen(m.status)));
 	const doneMilestones = $derived(detail.milestoneList.filter((m) => isDone(m.status)));
 	const hasStats = $derived(
@@ -146,7 +146,7 @@
 	}
 
 	function openSchedule(s: Schedule, newLeaf = false) {
-		const p = plugin.index.dailyPath(s.date);
+		const p = schedulePath(s, plugin.index);
 		if (p) void openLine(plugin.app, p, s.line, newLeaf);
 	}
 
@@ -199,25 +199,26 @@
 		{@const cancel = isCancelled(task.status)}
 		{@const closed = done || cancel}
 		<div class="lp-row lp-pj-item lp-pc-task {colorCls}" class:is-done={done} class:is-cancel={cancel} role="listitem"
-			oncontextmenu={(e) => taskMenu(plugin, task, e)} use:longpress={(pos) => taskMenu(plugin, task, pos)}>
+			oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e)} use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos)}>
 			<input type="checkbox" class="task-list-item-checkbox" checked={closed} data-task={cancel ? '-' : undefined}
+				disabled={readonly}
 				aria-label={closed ? t('标为没做完') : t('做完')}
-				onclick={(e) => { e.preventDefault(); void plugin.actions.toggle(task); }} />
+				onclick={readonly ? undefined : (e) => { e.preventDefault(); void plugin.actions.toggle(task); }} />
 			{#if item.kind === 'milestone'}<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>{/if}
-			<span class="lp-t" role="link" tabindex="0"
-				onclick={(e) => void openTask(plugin.app, task, e.ctrlKey || e.metaKey)}
-				onkeydown={(e) => e.key === 'Enter' && void openTask(plugin.app, task)}
+			<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+				onclick={readonly ? undefined : (e) => void openTask(plugin.app, task, e.ctrlKey || e.metaKey)}
+				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void openTask(plugin.app, task)}
 			>{#if task.time}<span class="lp-time lp-ink">{task.time}{task.end ? `–${task.end}` : ''}</span>{/if}<span class="lp-ink">{taskShown(task).text}</span><TagPills {plugin} tags={taskShown(task).tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
 		</div>
 	{:else if item.schedule}
 		{@const s = item.schedule}
 		{@const sched = displayTags(s.title, plugin.settings.categories)}
 		<div class="lp-row lp-pj-item is-sched {colorCls}" role="listitem"
-			oncontextmenu={(e) => scheduleMenu(plugin, s, e)} use:longpress={(pos) => scheduleMenu(plugin, s, pos)}>
+			oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e)} use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos)}>
 			<span class="lp-pj-sbar" aria-hidden="true"></span>
-			<span class="lp-t" role="link" tabindex="0"
-				onclick={(e) => openSchedule(s, e.ctrlKey || e.metaKey)}
-				onkeydown={(e) => e.key === 'Enter' && openSchedule(s)}
+			<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+				onclick={readonly ? undefined : (e) => openSchedule(s, e.ctrlKey || e.metaKey)}
+				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openSchedule(s)}
 			><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{plainLinks(sched.text, plugin.projects)}<TagPills {plugin} tags={sched.tags} /></span></span>
 		</div>
 	{:else if item.span}
@@ -249,50 +250,60 @@
 	<header class="lp-pj-head">
 		<div class="lp-pj-head-top">
 			<div class="lp-pj-title">
-				<button type="button" class="lp-pj-dot-btn" aria-label={t('分类')}
-					onclick={(e) => categoryMenu(plugin, { kind: 'project', path: detail.project.path }, detail.category, e)}>
+				{#if readonly}
 					<span class="lp-pj-dot"></span>
-				</button>
+				{:else}
+					<button type="button" class="lp-pj-dot-btn" aria-label={t('分类')}
+						onclick={(e) => categoryMenu(plugin, { kind: 'project', path: detail.project.path }, detail.category, e)}>
+						<span class="lp-pj-dot"></span>
+					</button>
+				{/if}
 				<h2 class="lp-pj-name lp-ink">{detail.project.name}</h2>
 			</div>
 			<div class="lp-pj-head-controls">
-				<button type="button" class="lp-pj-chip"
-					onclick={(e) => categoryMenu(plugin, { kind: 'project', path: detail.project.path }, detail.category, e)}>
+				<button type="button" class="lp-pj-chip" tabindex={readonly ? -1 : undefined}
+					onclick={readonly ? undefined : (e) => categoryMenu(plugin, { kind: 'project', path: detail.project.path }, detail.category, e)}>
 					<span class="lp-pj-dot"></span>
 					<span>{detail.category ? displayCategoryName(detail.category.name) : t('无分类')}</span>
 				</button>
-				<button type="button" class="lp-pj-status" onclick={(e) => statusMenu(e)}>
+				<button type="button" class="lp-pj-status" tabindex={readonly ? -1 : undefined} onclick={readonly ? undefined : (e) => statusMenu(e)}>
 					<span>{t(statusLabel(detail.project.status))}</span>
-					<span class="lp-pj-chev" use:icon={'chevron-down'} aria-hidden="true"></span>
+					{#if !readonly}<span class="lp-pj-chev" use:icon={'chevron-down'} aria-hidden="true"></span>{/if}
 				</button>
 			</div>
 		</div>
 
-		{#if detail.goalEditable}
+		{#if !readonly && detail.goalEditable}
 			<input class="lp-pj-goal-input lp-ink" type="text" placeholder={t('写一句目标')} value={goalDraft ?? stripInlineMarkdown(detail.goal)}
 				onfocus={() => { goalDraft = detail.goal; }}
 				oninput={(e) => { goalDraft = e.currentTarget.value; }}
 				onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { goalDraft = null; e.currentTarget.blur(); } }}
 				onblur={() => void saveGoal()} />
 		{:else if detail.goal}
-			<div class="lp-pj-goal-ro lp-ink" role="link" tabindex="0"
-				onclick={(e) => void openPath(plugin.app, detail.project.path, e.ctrlKey || e.metaKey)}
-				onkeydown={(e) => e.key === 'Enter' && void openPath(plugin.app, detail.project.path)}>{stripInlineMarkdown(detail.goal)}</div>
+			<div class="lp-pj-goal-ro lp-ink" role="link" tabindex={readonly ? -1 : 0}
+				onclick={readonly ? undefined : (e) => void openPath(plugin.app, detail.project.path, e.ctrlKey || e.metaKey)}
+				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void openPath(plugin.app, detail.project.path)}>{stripInlineMarkdown(detail.goal)}</div>
 		{/if}
 
-		<div class="lp-pj-due">
-			<span class="lp-pj-due-ic" use:icon={'flag'} aria-hidden="true"></span>
-			<DatePicker value={detail.project.deadline ?? ''} {today} {firstDay} label={t('设截止日')} variant="lp-pj-due-pick"
-				text={detail.project.deadline ? t('{d} 截止', { d: monthDay(detail.project.deadline) }) : t('设截止日')}
-				onPick={(d) => void plugin.actions.setProjectDeadline(detail.project.path, d || null)} />
-			{#if detail.deadline && detail.project.status !== 'done'}
-				{#if detail.deadline.overdue > 0}
-					<span class="lp-pj-over">{t('已超期 {n} 天', { n: detail.deadline.overdue })}</span>
+		{#if !readonly || detail.project.deadline}
+			<div class="lp-pj-due">
+				<span class="lp-pj-due-ic" use:icon={'flag'} aria-hidden="true"></span>
+				{#if readonly}
+					<span>{t('{d} 截止', { d: monthDay(detail.project.deadline!) })}</span>
 				{:else}
-					<span class="lp-pj-due-left">{detail.deadline.daysLeft === 0 ? t('今天截止') : t('还有 {n} 天', { n: detail.deadline.daysLeft })}</span>
+					<DatePicker value={detail.project.deadline ?? ''} {today} {firstDay} label={t('设截止日')} variant="lp-pj-due-pick"
+						text={detail.project.deadline ? t('{d} 截止', { d: monthDay(detail.project.deadline) }) : t('设截止日')}
+						onPick={(d) => void plugin.actions.setProjectDeadline(detail.project.path, d || null)} />
 				{/if}
-			{/if}
-		</div>
+				{#if detail.deadline && detail.project.status !== 'done'}
+					{#if detail.deadline.overdue > 0}
+						<span class="lp-pj-over">{t('已超期 {n} 天', { n: detail.deadline.overdue })}</span>
+					{:else}
+						<span class="lp-pj-due-left">{detail.deadline.daysLeft === 0 ? t('今天截止') : t('还有 {n} 天', { n: detail.deadline.daysLeft })}</span>
+					{/if}
+				{/if}
+			</div>
+		{/if}
 	</header>
 
 	{#if hasStats}
@@ -355,10 +366,10 @@
 						<div class="lp-pj-heat-main">
 							<div class="lp-pj-heat-months" style:--lp-n={detail.heatmap.length} aria-hidden="true">{#each heatMonths as m, i (i)}<span>{m}</span>{/each}</div>
 							<svg class="lp-pj-heat-svg" viewBox="0 0 {heatW} {heatH}" role="img" aria-label={t('每日投入热力图')}
-								onpointerleave={() => { heatHover = null; }}>
+								onpointerleave={readonly ? undefined : () => { heatHover = null; }}>
 								{#each detail.heatmap as week, w (w)}
 									{#each week as c, d (c.date)}
-										{#if heatOpenable(c)}
+										{#if !readonly && heatOpenable(c)}
 											<rect class="lp-pj-lv{c.level} is-link" class:is-today={c.date === today}
 												x={w * HEAT.step} y={d * HEAT.step} width={HEAT.cell} height={HEAT.cell} rx="2"
 												role="button" tabindex="-1" aria-label={heatText(c)}
@@ -368,7 +379,7 @@
 										{:else}
 											<rect class="lp-pj-lv{c.level}" class:is-today={c.date === today} class:is-future={c.date > today} role="presentation"
 												x={w * HEAT.step} y={d * HEAT.step} width={HEAT.cell} height={HEAT.cell} rx="2"
-												onpointerenter={() => { heatHover = c.date > today ? null : c; }}>{#if c.date <= today}<title>{heatText(c)}</title>{/if}</rect>
+												onpointerenter={readonly ? undefined : () => { heatHover = c.date > today ? null : c; }}>{#if c.date <= today}<title>{heatText(c)}</title>{/if}</rect>
 										{/if}
 									{/each}
 								{/each}
@@ -383,25 +394,27 @@
 						<span class="lp-pj-viz-title">{t('投入趋势')}</span>
 						{#if trendShown}<span class="lp-pj-viz-note">{trendText(trendShown)}</span>{/if}
 					</div>
-					<div class="lp-pj-trend-tools">
-						<div class="lp-pj-pills" role="tablist">
-							{#each GRAINS as [g, label] (g)}
-								<button type="button" class="lp-pj-pill" class:is-active={grain === g} role="tab" aria-selected={grain === g}
-									onclick={() => { grain = g; trendHover = null; }}>{t(label)}</button>
-							{/each}
+					{#if !readonly}
+						<div class="lp-pj-trend-tools">
+							<div class="lp-pj-pills" role="tablist">
+								{#each GRAINS as [g, label] (g)}
+									<button type="button" class="lp-pj-pill" class:is-active={grain === g} role="tab" aria-selected={grain === g}
+										onclick={() => { grain = g; trendHover = null; }}>{t(label)}</button>
+								{/each}
+							</div>
+							<div class="lp-pj-pills" role="tablist">
+								{#each METRICS as [m, label] (m)}
+									<button type="button" class="lp-pj-pill" class:is-active={metric === m} role="tab" aria-selected={metric === m}
+										onclick={() => { metric = m; }}>{t(label)}</button>
+								{/each}
+							</div>
 						</div>
-						<div class="lp-pj-pills" role="tablist">
-							{#each METRICS as [m, label] (m)}
-								<button type="button" class="lp-pj-pill" class:is-active={metric === m} role="tab" aria-selected={metric === m}
-									onclick={() => { metric = m; }}>{t(label)}</button>
-							{/each}
-						</div>
-					</div>
+					{/if}
 					<svg class="lp-pj-trend-svg" viewBox="0 0 {points.length * 100} 100" preserveAspectRatio="none" role="img" aria-label={t('投入趋势')}
-						onpointerleave={() => { trendHover = null; }}>
+						onpointerleave={readonly ? undefined : () => { trendHover = null; }}>
 						{#each points as p, i (p.key)}
 							{@const h = barHeight(p)}
-							<g class="lp-pj-trend-col" role="presentation" class:is-on={trendShown?.key === p.key} onpointerenter={() => { trendHover = p.key; }}>
+							<g class="lp-pj-trend-col" role="presentation" class:is-on={trendShown?.key === p.key} onpointerenter={readonly ? undefined : () => { trendHover = p.key; }}>
 								<rect class="lp-pj-trend-hit" x={i * 100} y="0" width="100" height="100"></rect>
 								<rect class="lp-pj-trend-bar" x={i * 100 + 26} y={100 - h} width="48" height={h}></rect>
 								<title>{trendText(p)}</title>
@@ -416,6 +429,7 @@
 		</div>
 	{/if}
 
+	{#if !readonly || detail.milestones.total > 0 || (widgets.milestoneTrack && !!detail.milestoneTrack)}
 	<section class="lp-pj-block lp-pj-milestones">
 		<div class="lp-pj-block-head">
 			<span class="lp-label">{t('里程碑')}</span>
@@ -426,7 +440,7 @@
 		{#if widgets.milestoneTrack && detail.milestoneTrack}
 			{@const track = detail.milestoneTrack}
 			<div class="lp-pj-track">
-				<svg class="lp-pj-track-svg" role="img" aria-label={t('里程碑刻度线')} onpointerleave={() => { trackHover = null; }}>
+				<svg class="lp-pj-track-svg" role="img" aria-label={t('里程碑刻度线')} onpointerleave={readonly ? undefined : () => { trackHover = null; }}>
 					<line class="lp-pj-track-line" x1="0" x2="100%" y1="68%" y2="68%"></line>
 					<line class="lp-pj-track-past" x1="0" x2="{track.todayRatio * 100}%" y1="68%" y2="68%"></line>
 					<line class="lp-pj-track-tick" x1="0" x2="0" y1="52%" y2="84%"></line>
@@ -436,7 +450,7 @@
 					{#each track.nodes as n, i (i)}
 						<circle class="lp-pj-track-node" role="presentation" class:is-done={n.done} class:is-over={n.overdue} class:is-on={trackHover === n}
 							cx="{n.ratio * 100}%" cy="68%" r=".34em"
-							onpointerenter={() => { trackHover = n; }}><title>{nodeText(n)}</title></circle>
+							onpointerenter={readonly ? undefined : () => { trackHover = n; }}><title>{nodeText(n)}</title></circle>
 					{/each}
 				</svg>
 				<div class="lp-pj-track-ends">
@@ -451,49 +465,57 @@
 				{#each openMilestones as m (msKey(m))}
 					{@const k = msKey(m)}
 					{@const overdue = isTaskOverdue(m)}
-					<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {colorCls}" class:is-editing={editMsKey === k} role="listitem"
-						oncontextmenu={(e) => taskMenu(plugin, m, e, { onEdit: () => startEditMilestone(m) })}
-						use:longpress={(pos) => taskMenu(plugin, m, pos, { onEdit: () => startEditMilestone(m) })}>
+					<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {colorCls}" class:is-editing={!readonly && editMsKey === k} role="listitem"
+						oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, m, e, { onEdit: () => startEditMilestone(m) })}
+						use:longpress={readonly ? null : (pos) => taskMenu(plugin, m, pos, { onEdit: () => startEditMilestone(m) })}>
 						<input type="checkbox" class="task-list-item-checkbox" checked={false}
+							disabled={readonly}
 							aria-label={t('做完')}
-							onclick={(e) => { e.preventDefault(); void plugin.actions.toggle(m); }} />
+							onclick={readonly ? undefined : (e) => { e.preventDefault(); void plugin.actions.toggle(m); }} />
 						<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>
-						{#if editMsKey === k}
+						{#if !readonly && editMsKey === k}
 							<input class="lp-edit lp-ink" type="text" bind:value={editMsVal} use:focusEl
 								onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitEditMilestone(m); } if (e.key === 'Escape') { e.preventDefault(); editMsKey = null; } }}
 								onblur={() => void commitEditMilestone(m)} />
 						{:else}
-							<span class="lp-t is-editable" role="textbox" tabindex="0" aria-readonly="false"
-								onclick={() => startEditMilestone(m)}
-								onkeydown={(e) => e.key === 'Enter' && startEditMilestone(m)}>
+							<span class="lp-t" class:is-editable={!readonly} role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
+								onclick={readonly ? undefined : () => startEditMilestone(m)}
+								onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditMilestone(m)}>
 								<span class="lp-ink">{taskShown(m).text}</span><TagPills {plugin} tags={taskShown(m).tags} />
 							</span>
 						{/if}
-						<DatePicker value={m.date ?? ''} {today} {firstDay} label={t('改日期')} variant={overdue ? 'lp-pj-ms-date is-over' : 'lp-pj-ms-date'}
-							text={m.date ? monthDay(m.date) : t('改日期')}
-							onPick={(d) => void changeMilestoneDate(m, d)} />
+						{#if readonly}
+							{#if m.date}<span class="lp-pj-ms-done-date" class:lp-pj-over={overdue}>{monthDay(m.date)}</span>{/if}
+						{:else}
+							<DatePicker value={m.date ?? ''} {today} {firstDay} label={t('改日期')} variant={overdue ? 'lp-pj-ms-date is-over' : 'lp-pj-ms-date'}
+								text={m.date ? monthDay(m.date) : t('改日期')}
+								onPick={(d) => void changeMilestoneDate(m, d)} />
+						{/if}
 					</div>
 				{/each}
 			</div>
 		{/if}
 		{#if doneMilestones.length > 0}
-			<button type="button" class="lp-pj-fold-btn" aria-expanded={doneMilestonesOpen}
-				onclick={() => { doneMilestonesOpen = !doneMilestonesOpen; }}>
-				<span class="lp-pj-chev" class:is-open={doneMilestonesOpen} use:icon={'chevron-right'} aria-hidden="true"></span>
-				<span>{t('已完成 {n} 个', { n: doneMilestones.length })}</span>
-			</button>
-			{#if doneMilestonesOpen}
+			{#if !readonly}
+				<button type="button" class="lp-pj-fold-btn" aria-expanded={doneMilestonesOpen}
+					onclick={() => { doneMilestonesOpen = !doneMilestonesOpen; }}>
+					<span class="lp-pj-chev" class:is-open={doneMilestonesOpen} use:icon={'chevron-right'} aria-hidden="true"></span>
+					<span>{t('已完成 {n} 个', { n: doneMilestones.length })}</span>
+				</button>
+			{/if}
+			{#if readonly || doneMilestonesOpen}
 				<div class="lp-pj-ms-list" role="list">
 					{#each doneMilestones as m (msKey(m))}
 						<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {colorCls} is-done" role="listitem"
-							oncontextmenu={(e) => taskMenu(plugin, m, e)} use:longpress={(pos) => taskMenu(plugin, m, pos)}>
+							oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, m, e)} use:longpress={readonly ? null : (pos) => taskMenu(plugin, m, pos)}>
 							<input type="checkbox" class="task-list-item-checkbox" checked={true}
+								disabled={readonly}
 								aria-label={t('标为没做完')}
-								onclick={(e) => { e.preventDefault(); void plugin.actions.toggle(m); }} />
+								onclick={readonly ? undefined : (e) => { e.preventDefault(); void plugin.actions.toggle(m); }} />
 							<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>
-							<span class="lp-t" role="link" tabindex="0"
-								onclick={(e) => void openTask(plugin.app, m, e.ctrlKey || e.metaKey)}
-								onkeydown={(e) => e.key === 'Enter' && void openTask(plugin.app, m)}>
+							<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+								onclick={readonly ? undefined : (e) => void openTask(plugin.app, m, e.ctrlKey || e.metaKey)}
+								onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void openTask(plugin.app, m)}>
 								<span class="lp-ink">{taskShown(m).text}</span><TagPills {plugin} tags={taskShown(m).tags} />
 							</span>
 							{#if m.date}<span class="lp-pj-ms-done-date">{monthDay(m.date)}</span>{/if}
@@ -502,36 +524,41 @@
 				</div>
 			{/if}
 		{/if}
-		<div class="lp-pj-new">
-			<span class="lp-pj-new-ic" use:icon={'plus'} aria-hidden="true"></span>
-			<input type="text" class="lp-pj-inline-input lp-ink" placeholder={t('添加里程碑')} bind:value={milestoneName}
-				onkeydown={(e) => { if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); void addMilestone(); } }} />
-			<DatePicker value={milestoneDate} {today} {firstDay} label={t('改日期')} variant="lp-pj-new-date" showIcon
-				text={milestoneDate ? monthDay(milestoneDate) : ''}
-				onPick={(d) => { milestoneDate = d; }} />
-		</div>
+		{#if !readonly}
+			<div class="lp-pj-new">
+				<span class="lp-pj-new-ic" use:icon={'plus'} aria-hidden="true"></span>
+				<input type="text" class="lp-pj-inline-input lp-ink" placeholder={t('添加里程碑')} bind:value={milestoneName}
+					onkeydown={(e) => { if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); void addMilestone(); } }} />
+				<DatePicker value={milestoneDate} {today} {firstDay} label={t('改日期')} variant="lp-pj-new-date" showIcon
+					text={milestoneDate ? monthDay(milestoneDate) : ''}
+					onPick={(d) => { milestoneDate = d; }} />
+			</div>
+		{/if}
 	</section>
+	{/if}
 
 	<section class="lp-pj-block lp-pj-timeline">
-		<div class="lp-pj-filter">
-			<div class="lp-pj-pills" role="tablist">
-				{#each KINDS as [k, label] (k)}
-					<button type="button" class="lp-pj-pill" class:is-active={kind === k} role="tab" aria-selected={kind === k}
-						onclick={() => { kind = k; }}>{t(label)}</button>
-				{/each}
+		{#if !readonly}
+			<div class="lp-pj-filter">
+				<div class="lp-pj-pills" role="tablist">
+					{#each KINDS as [k, label] (k)}
+						<button type="button" class="lp-pj-pill" class:is-active={kind === k} role="tab" aria-selected={kind === k}
+							onclick={() => { kind = k; }}>{t(label)}</button>
+					{/each}
+				</div>
+				<button type="button" class="lp-pj-open-toggle" class:is-active={openOnly} aria-pressed={openOnly}
+					onclick={() => { openOnly = !openOnly; }}>
+					<span class="lp-pj-toggle-dot" aria-hidden="true"></span>
+					<span>{t('只看没做完的')}</span>
+				</button>
 			</div>
-			<button type="button" class="lp-pj-open-toggle" class:is-active={openOnly} aria-pressed={openOnly}
-				onclick={() => { openOnly = !openOnly; }}>
-				<span class="lp-pj-toggle-dot" aria-hidden="true"></span>
-				<span>{t('只看没做完的')}</span>
-			</button>
-		</div>
 
-		<div class="lp-pj-new">
-			<span class="lp-pj-new-ic" use:icon={'plus'} aria-hidden="true"></span>
-			<input type="text" class="lp-pj-inline-input lp-ink" placeholder={t('添加待办')} bind:value={taskDraft}
-				onkeydown={(e) => { if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); void addTask(); } }} />
-		</div>
+			<div class="lp-pj-new">
+				<span class="lp-pj-new-ic" use:icon={'plus'} aria-hidden="true"></span>
+				<input type="text" class="lp-pj-inline-input lp-ink" placeholder={t('添加待办')} bind:value={taskDraft}
+					onkeydown={(e) => { if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); void addTask(); } }} />
+			</div>
+		{/if}
 
 		{#if feed.undated.length > 0}
 			<div class="lp-pj-month-group">

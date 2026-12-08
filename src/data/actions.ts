@@ -5,11 +5,11 @@ import { addDays, hhmm, todayYmd } from '../domain/dates';
 import { getLang, monthDay, t } from '../i18n';
 import type { LexDaysSettings } from '../settings/tab';
 import type { Task, TaskIndex } from './index';
-import { editLine, insertAfterBlock, insertUnderHeading, insertUnderHeadingBefore, removeLine, replaceBlock, setFirstParagraph, splitLines, takeBlock, withProjectLink, type FileMemo } from '../domain/note';
+import { addSectionEntry, changeSectionEntry, ensureEntryHeading, sectionEntryLine, editLine, insertAfterBlock, insertUnderHeading, insertUnderHeadingBefore, removeLine, replaceBlock, setFirstParagraph, splitLines, takeBlock, withProjectLink, type FileMemo, type SectionEntry, type SectionEntryChange } from '../domain/note';
 import { movedSchedule, parseScheduleLine, scheduleLine, setScheduleTimes, type Schedule } from '../domain/schedule';
 import { renameSpanTag, spanTag } from '../domain/spans';
 import { isOpen, isDone, isCancelled, locateLine, markCancelled, markDone, markOpen, memoLines, newTaskLine, nextInstanceLine, parseTaskLine, removeDue, setDescription, setDue, setRepeat, setText, setTime } from '../domain/task';
-import { nextDate } from '../domain/repeat';
+import { nextDate, parseRepeat } from '../domain/repeat';
 import { LineChangedError, Tx, Writer } from './writer';
 import { habitNote, toggleInList } from '../domain/habit';
 import { tagsOf, withCategoryTag, withCategoryTags, withSpanCategory } from '../domain/category';
@@ -17,7 +17,7 @@ import { frequencyForLanguage, propertyKey, scalarProperty, setScalarProperty } 
 import { cleanProjectName, DEADLINE_KEYS, noteLang, projectTemplate, STATUS_KEYS, statusOf, statusValue, withGoal, withMilestone, type ProjectStatus } from '../domain/project';
 import { showToast } from './toast';
 import { Projects } from './projects';
-import { normalizeFolder } from './dailyNotes';
+import { normalizeFolder, type PeriodicNoteKind } from './dailyNotes';
 
 export type CategoryTarget =
 	| { kind: 'task'; task: Task }
@@ -131,7 +131,7 @@ export class Actions {
 			if (!p.repeat || !isOpen(p.status)) return;
 			const today = todayYmd();
 			const date = nextDate(p.repeat, p.due ?? task.noteDate ?? today, today);
-			if (!date) { message = t('已做完，没认出重复规则'); return; }
+			if (!date) { if (!parseRepeat(p.repeat)?.until) message = t('已做完，重复规则不支持'); return; }
 			const otherDay = task.isDaily && !p.due;
 			const line = nextInstanceLine(raw, otherDay ? undefined : date);
 			if (line === null) throw new LineChangedError();
@@ -300,13 +300,40 @@ export class Actions {
 		await this.app.workspace.getLeaf(newLeaf).openFile(f);
 	}
 
-	/** 打开这一周的周记；没有就新建，带上「## 本周重点」 */
+	/** 打开这一周的周记并定位重点；只补缺失标题，不改已有正文；创建/补标题均可撤销。 */
 	async openWeekly(date: string): Promise<void> {
 		if (this.index.sandboxed) return;
 		await this.index.refreshStorageSettings();
-		const tx = new Tx(this.app, this.index);
-		const f = await tx.note(this.index.periodicPath('weekly', date), `${this.settings().focusHeading}\n\n`);
-		await this.app.workspace.getLeaf(false).openFile(f);
+		const path = this.index.periodicPath('weekly', date), heading = this.settings().focusHeading;
+		let created = false;
+		const ok = await this.run(() => created ? t('已新建周记') : t('已记下'), async (tx) => {
+			const initial = ensureEntryHeading('', heading);
+			if (initial === null) throw new LineChangedError();
+			const f = await tx.note(path, initial);
+			created = tx.changes.some((change) => 'file' in change && change.file === f && change.created);
+			await tx.modify(f, (content) => ensureEntryHeading(content, heading));
+		});
+		if (!ok) return;
+		const f = this.file(path), content = await this.app.vault.cachedRead(f);
+		await this.app.workspace.getLeaf(false).openFile(f, { active: true, eState: { line: sectionEntryLine(content, heading), ch: 0, focus: true } });
+	}
+
+	/** 新增周重点/月目标：日期重新解析路径，统一经 Writer 排队、撤销。 */
+	addPeriodicEntry(kind: PeriodicNoteKind, date: string, text: string): Promise<boolean> {
+		return this.run(t('已记下'), async (tx) => {
+			await this.index.refreshStorageSettings();
+			const heading = this.settings()[kind === 'weekly' ? 'focusHeading' : 'goalsHeading'];
+			const initial = addSectionEntry('', heading, text, kind === 'monthly');
+			if (initial === null) throw new LineChangedError();
+			const f = await tx.note(this.index.periodicPath(kind, date), initial);
+			await tx.modify(f, (content) => addSectionEntry(content, heading, text, kind === 'monthly'));
+		});
+	}
+
+	/** path 和 entry 来自 Store 快照；设置变化后不重定向到另一篇笔记。 */
+	changePeriodicEntry(kind: PeriodicNoteKind, path: string, entry: SectionEntry, change: SectionEntryChange): Promise<boolean> {
+		return this.run(t('已改好'), (tx) => tx.modify(this.file(path), (content) =>
+			changeSectionEntry(content, this.settings()[kind === 'weekly' ? 'focusHeading' : 'goalsHeading'], entry, change)));
 	}
 
 	toggleHabit(name: string, checked: boolean): Promise<boolean> {

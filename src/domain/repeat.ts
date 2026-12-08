@@ -9,14 +9,16 @@ export interface RepeatRule {
 	unit: 'day' | 'weekday' | 'week' | 'month' | 'year';
 	every: number;
 	whenDone: boolean;
+	until?: string;
 }
 
 export function parseRepeat(rule: string): RepeatRule | null {
-	const m = /^every (?:(\d+) )?(day|weekday|week|month|year)(s)?( when done)?$/i.exec(rule.trim());
+	const m = /^every (?:(\d+) )?(day|weekday|week|month|year)(s)?( when done)?(?: until (\d{4}-\d{2}-\d{2}))?$/i.exec(rule.trim());
 	if (!m) return null;
 	const every = Number(m[1] ?? 1);
 	if (!Number.isSafeInteger(every) || every < 1 || (m[2]!.toLowerCase() === 'weekday' && (m[1] || m[3]))) return null;
-	return { unit: m[2]!.toLowerCase() as RepeatRule['unit'], every, whenDone: !!m[4] };
+	if (m[5] && !validDate(m[5])) return null;
+	return { unit: m[2]!.toLowerCase() as RepeatRule['unit'], every, whenDone: !!m[4], ...(m[5] ? { until: m[5] } : {}) };
 }
 
 function validDate(s: string): boolean {
@@ -49,5 +51,5 @@ export function nextDate(rule: string, base: string, today: string): string | nu
 		next = advance(next);
 		if (next <= previous) return null;
 	}
-	return validDate(next) ? next : null;
+	return validDate(next) && (!r.until || next <= r.until) ? next : null;
 }

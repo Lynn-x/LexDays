@@ -93,7 +93,7 @@ describe('重复待办事务', () => {
 		const path = '日记/2026-11-30.md'; const before = '## 待办\n- [ ] A 🔁 every week on Tuesday\n';
 		const f = fixture({ [path]: before }); await f.index.build();
 		await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!);
-		expect(f.contents.size).toBe(1); expect(vi.mocked(showToast).mock.calls.at(-1)?.[0]).toBe('已做完，没认出重复规则');
+		expect(f.contents.size).toBe(1); expect(vi.mocked(showToast).mock.calls.at(-1)?.[0]).toBe('已做完，重复规则不支持');
 		await undo(); expect(f.contents.get(path)).toBe(before);
 	});
 	it('完成后原笔记前面增加属性导致行号变化，取消勾仍删除本次生成的原样下一条', async () => {

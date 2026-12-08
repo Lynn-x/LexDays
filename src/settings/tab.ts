@@ -2,13 +2,13 @@
 import { type App, PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
 import { t } from '../i18n';
 import type LexDaysPlugin from '../main';
-import { advancedStorageGroup, appearanceGroup, closeSlotPicker, colorsGroup, dailyGroup, fontsGroup, generalItems, habitsGroup, projectsGroup, sidebarGroup, spansGroup, tourItem, viewsGroup } from './groups';
+import { advancedStorageGroup, appearanceGroup, closeSlotPicker, colorsGroup, dailyGroup, fontsGroup, fullCalendarGroup, generalItems, habitsGroup, projectsGroup, sidebarGroup, spansGroup, tourItem, viewsGroup } from './groups';
 import { cleanProjectWidgets, type BlockKey, type ProjectWidgetKey } from './defaults';
 import { cleanCategories } from '../domain/category';
 
 export { DEFAULT_SETTINGS, SCRIPT_FONTS, type BlockKey, type LexDaysSettings, type ScriptFont } from './defaults';
 
-type SettingsTab = 'planner' | 'look' | 'projects' | 'storage';
+export type SettingsTab = 'planner' | 'look' | 'projects' | 'storage';
 const TABS: [SettingsTab, string][] = [['planner', '通用'], ['look', '外观'], ['projects', '项目'], ['storage', '存储']];
 
 export class LexDaysSettingTab extends PluginSettingTab {
@@ -19,6 +19,11 @@ export class LexDaysSettingTab extends PluginSettingTab {
 
 	/** 通用、外观、项目、存储：项目文件夹与五项图表开关集中在项目页签。 */
 	private tab: SettingsTab = 'planner';
+
+	selectTab(tab: SettingsTab): void {
+		closeSlotPicker();
+		this.tab = tab;
+	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const s = () => this.plugin.settings;
@@ -56,6 +61,7 @@ export class LexDaysSettingTab extends PluginSettingTab {
 			on('look', fontsGroup(s, io)),
 			on('look', colorsGroup(this.plugin, io)),
 			on('storage', dailyGroup(this.app, s)),
+			on('storage', fullCalendarGroup(this.plugin)),
 			on('storage', spansGroup()),
 			on('storage', habitsGroup()),
 			on('projects', projectsGroup()),

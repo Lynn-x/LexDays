@@ -4,7 +4,7 @@ import type { ComposerPreview } from '../views/TodayView';
 export const TOUR_VERSION = 1;
 /** 这一步在哪看：侧栏「今天」，或手账的八格、时间轴、月、五年 */
 export type TourEntry = 'side' | 'grid' | 'timeline' | 'month' | 'five';
-export type TourTarget = 'composer' | 'notes' | 'today-tasks' | 'today-summary' | 'share' | 'day-cell' | 'week-style' | 'timeline-body' | 'view-mode' | 'five-day';
+export type TourTarget = 'composer' | 'notes' | 'today-tasks' | 'today-summary' | 'share' | 'week-focus' | 'day-cell' | 'week-style' | 'timeline-body' | 'view-mode' | 'five-day';
 /** Copy is short lines in groups, never one long paragraph. */
 export interface TourCopy { title: string; groups: TourGroup[] }
 export interface TourStep extends TourCopy {
@@ -41,6 +41,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
 	{ target: 'composer', also: 'today-summary', entry: 'side', compose: { mode: 'summary', text: DEMO_SUMMARY }, title: '今日总结', groups: list('切换到「记成今日总结」，编写或修改当日总结。', '同时显示在输入框上方、周视图与「五年」视图。'), preferred: 'left', demo: 'none' },
 	{ target: 'composer', also: 'notes', entry: 'side', compose: { mode: 'memo', text: DEMO_MOOD_MEMO, mood: DEMO_MOOD }, title: '心情', groups: list('选定心情后输入，图标会附在该条快速笔记前。', '当日心情同步显示在「五年」与月视图的表情贴纸中。'), preferred: 'left', demo: 'none' },
 	{ target: 'share', entry: 'grid', title: '分类占比', groups: list('按时长比例统计本周各分类的日程与待办。', '分类与配色可在设置中修改。'), preferred: 'bottom', demo: 'none' },
+	{ target: 'week-focus', entry: 'grid', title: '本周重点', groups: list('原地添加或点「打开周记」，写进本周周记。', '「本周重点」下用列表或直接写字都会显示。'), preferred: 'right', demo: 'none' },
 	{ target: 'day-cell', selection: 'today', entry: 'grid', title: '周视图', groups: list(TODAY_CELL, '单击条目原地编辑，空白处右键新建待办或日程。'), touch: { title: '周视图', groups: list(TODAY_CELL, '单击条目原地编辑，长按空白处新建待办或日程。') }, preferred: 'right', demo: 'none' },
 	{ target: 'day-cell', selection: 'first-three', entry: 'grid', title: '期间', groups: list('在空白处横向拖选多天，输入名称新建期间。', SPAN_USE), touch: { title: '期间', groups: list('长按某天空白处，选择「新建期间」。', SPAN_USE) }, preferred: 'bottom', demo: 'drag-span' },
 	{ target: 'week-style', entry: 'grid', title: '八格与时间轴', groups: list('八格按天浏览全周待办、快速笔记与总结。', '时间轴按小时排列日程与带时间的待办。'), preferred: 'bottom', demo: 'none' },
@@ -53,7 +54,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
 	{ target: 'view-mode', entry: 'month', title: '月视图', groups: list('跨天期间在月历上连成整条色带。', '单击日期空白处跳回所在周，双击新建待办。'), preferred: 'bottom', demo: 'none' },
 	{ target: 'five-day', entry: 'five', title: '五年', groups: list('按年份纵向对照五年里同一天的今日总结与心情。', '点击格子直接补写，点击年份数字打开原日记。'), preferred: 'right', demo: 'none' },
 ];
-export const TOUR_WELCOME: TourCopy & { body: string } = { title: '新手引导', body: '共 11 步，使用示例数据，不会改动你的笔记。', groups: [] };
+export const TOUR_WELCOME: TourCopy & { body: string } = { title: '新手引导', body: '共 12 步，使用示例数据，不会改动你的笔记。', groups: [] };
 export const TOUR_DONE: TourCopy = { title: '可以开始用了', groups: list('更多操作在右键菜单中，触屏长按唤出。', '重新查看：右上角「更多」→「新手引导」。') };
 
 export function stepCopy(step: TourStep, touch: boolean): TourCopy {

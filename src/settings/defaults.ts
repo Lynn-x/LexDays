@@ -49,6 +49,8 @@ export interface LexDaysSettings {
 	tasksHeading: string;
 	notesHeading: string;
 	summaryHeading: string;
+	summaryAliases: string;
+	fullCalendarFolder: string;
 	/** 日记里跳过这些标题下的待办（LexVoice 写的会议概要，日记模板设计第三节） */
 	skipHeadings: string[];
 	weeklyFolder: string;
@@ -111,6 +113,8 @@ export const DEFAULT_SETTINGS: LexDaysSettings = {
 	monthFolderFormat: folderDefaults('zh').monthFolderFormat,
 	dailyFormat: 'YYYY-MM-DD',
 	dailyTemplate: '',
+	summaryAliases: '',
+	fullCalendarFolder: '',
 	skipHeadings: ['## 今日会议概要'],
 	weeklyFolder: '',
 	weeklyFormat: 'GGGG-[W]WW',

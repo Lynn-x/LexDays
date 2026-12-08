@@ -9,7 +9,7 @@
 	import type { Task } from '../../data/index';
 	import { isListSummary, type FileMemo } from '../../domain/note';
 	import SummaryLines from '../SummaryLines.svelte';
-	import { defaultTimes, type Schedule } from '../../domain/schedule';
+	import { defaultTimes, scheduleKey, schedulePath, type Schedule } from '../../domain/schedule';
 	import type { WeekDay } from '../../stores/week';
 	import { weekSource } from '../../stores/labels';
 	import { dayDeadlines } from '../../stores/projects';
@@ -31,10 +31,10 @@
 
 	let dropOver = $state(false);
 
-	let { plugin, view, day }: { plugin: LexDaysPlugin; view: PlannerView; day: WeekDay } = $props();
+	let { plugin, view, day, readonly = false }: { plugin: LexDaysPlugin; view?: PlannerView; day: WeekDay; readonly?: boolean } = $props();
 
 	const key = (x: Task) => `${x.path}:${x.line}`;
-	const skey = (s: Schedule) => `${s.date}:${s.line}`;
+	const skey = scheduleKey;
 
 	let editKey = $state<string | null>(null);
 	let editValue = $state('');
@@ -172,7 +172,7 @@
 	}
 
 	function startEditSchedule(s: Schedule) {
-		const path = plugin.index.dailyPath(s.date);
+		const path = schedulePath(s, plugin.index);
 		if (!path) return;
 		clearInline();
 		schedEdit = { key: skey(s), s, path, start: s.start, end: s.end ?? '', title: s.title };
@@ -291,7 +291,7 @@
 
 	/** 鼠标停在日期上：Obsidian 自己的页面预览，内容就是那天的日记 */
 	function hoverDate(e: MouseEvent) {
-		if (!day.dailyPath) return;
+		if (!day.dailyPath || !view) return;
 		plugin.app.workspace.trigger('hover-link', {
 			event: e, source: PLANNER_VIEW, hoverParent: view, targetEl: e.currentTarget, linktext: day.dailyPath, sourcePath: '',
 		});
@@ -325,7 +325,7 @@
 	const draftAfter = $derived(draft?.anchor ? day.tasks.findIndex((x) => x.path === draft!.anchor!.path && x.raw === draft!.anchor!.raw) : -1);
 	const hasExtra = $derived(
 		day.daySchedules.length > 0 || day.schedGrid.length > 0 || day.spanGrid.length > 0
-		|| inPending(day.date) || schedDraft !== null,
+		|| (!readonly && (inPending(day.date) || schedDraft !== null)),
 	);
 </script>
 
@@ -338,17 +338,17 @@
 	</div>
 {/snippet}
 
-<div class="lp-cell" data-lp-tour="day-cell" data-date={day.date} class:is-today={day.today} class:is-editing={editKey !== null || draft !== null} class:is-drop={dropOver} class:is-range={inRange(day.date)} role="group"
-	onpointerdown={rangeDown} onpointerenter={rangeEnter} onpointerup={rangeUp}
-	oncontextmenu={(e) => openBlankMenu(e, e.target)}
-	use:longpress={(pos, e) => openBlankMenu(pos, e.target)}
-	ondragover={(e) => { if (isDragging()) { e.preventDefault(); dropOver = true; } }}
-	ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropOver = false; }}
-	ondrop={(e) => { e.preventDefault(); dropOver = false; dropOn(plugin, day.date); }}>
+<div class="lp-cell" data-lp-tour="day-cell" data-date={day.date} class:is-today={day.today} class:is-editing={!readonly && (editKey !== null || draft !== null)} class:is-drop={!readonly && dropOver} class:is-range={!readonly && inRange(day.date)} role="group"
+	onpointerdown={readonly ? undefined : rangeDown} onpointerenter={readonly ? undefined : rangeEnter} onpointerup={readonly ? undefined : rangeUp}
+	oncontextmenu={readonly ? undefined : (e) => openBlankMenu(e, e.target)}
+	use:longpress={readonly ? null : (pos, e) => openBlankMenu(pos, e.target)}
+	ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropOver = true; } }}
+	ondragleave={readonly ? undefined : (e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropOver = false; }}
+	ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropOver = false; dropOn(plugin, day.date); }}>
 	<div class="lp-dh">
 		<span class="lp-dnum {day.cls}" class:is-today={day.today} role="link" tabindex="-1"
-			onmouseover={hoverDate} onfocus={() => {}}
-			onclick={(e) => void plugin.actions.openDaily(day.date, e.ctrlKey || e.metaKey)} onkeydown={() => {}}>{day.n}</span>
+			onmouseover={readonly ? undefined : hoverDate} onfocus={readonly ? undefined : () => {}}
+			onclick={readonly ? undefined : (e) => void plugin.actions.openDaily(day.date, e.ctrlKey || e.metaKey)} onkeydown={readonly ? undefined : () => {}}>{day.n}</span>
 		<div>
 			<div class="lp-wd">{words.weekday(day.wd)}</div>
 			{#if day.lunar}<div class="lp-lunar">{day.lunar}</div>{/if}
@@ -360,11 +360,11 @@
 			<!-- 期间放最上面、按道对齐，同一排连着的几天才连得成一笔；没有的道留空占位 -->
 			{#each day.spanGrid as c, lane (lane)}
 				{#if c}
-					<div class="lp-wspan {toneOf(plugin, c.name)}" class:is-start={c.start} class:is-end={c.tail} class:is-cont={!c.cols} class:is-one={c.cols === 1 && c.start && c.tail} class:is-wide={c.cols > 1} class:has-fold={c.foldCol > 0} class:lbl-r={c.foldCol > 0 && c.foldCol * 2 < c.cols} style:--lp-cols={c.cols || null} style:--lp-folds={c.folds || null} style:--lp-fk={c.foldCol || null} title={spanDisplayName(c.name)}
+					<div class="lp-wspan {toneOf(plugin, c.name)}" class:is-start={c.start} class:is-end={c.tail} class:is-cont={!c.cols} class:is-one={c.cols === 1 && c.start && c.tail} class:is-wide={c.cols > 1} class:has-fold={c.foldCol > 0} class:lbl-r={c.foldCol > 0 && c.foldCol * 2 < c.cols} style:--lp-cols={c.cols || null} style:--lp-folds={c.folds || null} style:--lp-fk={c.foldCol || null} title={readonly ? undefined : spanDisplayName(c.name)}
 						role="listitem"
-						oncontextmenu={(e) => spanMenu(plugin, c.name, day.date, e, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}
-						use:longpress={(pos) => spanMenu(plugin, c.name, day.date, pos, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}>
-						{#if spanRename && spanRename.name === c.name && c.cols}
+						oncontextmenu={readonly ? undefined : (e) => spanMenu(plugin, c.name, day.date, e, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}
+						use:longpress={readonly ? null : (pos) => spanMenu(plugin, c.name, day.date, pos, { onRename: (dates) => { clearInline(); spanRename = { name: c.name, dates, value: spanDisplayName(c.name) }; } })}>
+						{#if !readonly && spanRename && spanRename.name === c.name && c.cols}
 							<input class="lp-pending lp-ink" type="text" bind:value={spanRename.value} use:focusEl
 								onpointerdown={(e) => e.stopPropagation()}
 								onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitSpanRename(); } if (e.key === 'Escape') { e.preventDefault(); spanRename = null; } }}
@@ -381,7 +381,7 @@
 			{#each day.schedGrid as c, lane (lane)}
 				{@const sc = c ? day.schedMap.get(c.name) : undefined}
 				{#if c && c.cols && sc}
-					{#if schedEdit?.key === skey(sc)}
+					{#if !readonly && schedEdit?.key === skey(sc)}
 						<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
 							<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
 							<span class="lp-time-sep">–</span>
@@ -392,22 +392,22 @@
 						</div>
 					{:else}
 						{@const lbl = scheduleParts(sc.title, plugin.projects, plugin.settings.categories)}
-						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={`${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
-							role="button" tabindex="0" draggable="true"
-							onclick={() => startEditSchedule(sc)}
-							onkeydown={(e) => e.key === 'Enter' && startEditSchedule(sc)}
-							ondragstart={(e) => startDragSchedule(e, plugin, sc)} ondragend={endDrag}
-							oncontextmenu={(e) => scheduleMenu(plugin, sc, e, { onEdit: () => startEditSchedule(sc) })}
-							use:longpress={(pos) => scheduleMenu(plugin, sc, pos, { onEdit: () => startEditSchedule(sc) })}>
-							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} />{/if}
+						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={readonly ? undefined : `${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
+							role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+							onclick={readonly ? undefined : () => startEditSchedule(sc)}
+							onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(sc)}
+							ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, sc)} ondragend={readonly ? undefined : endDrag}
+							oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, sc, e, { onEdit: () => startEditSchedule(sc) })}
+							use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, sc, pos, { onEdit: () => startEditSchedule(sc) })}>
+							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} {readonly} />{/if}
 						</div>
 					{/if}
 				{:else}
 					<div class="lp-sched lp-sched-blank"></div>
 				{/if}
 			{/each}
-			{#each day.daySchedules as s (s.date + s.line)}
-				{#if schedEdit?.key === skey(s)}
+			{#each day.daySchedules as s (skey(s))}
+				{#if !readonly && schedEdit?.key === skey(s)}
 					<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
 						<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
 						<span class="lp-time-sep">–</span>
@@ -418,17 +418,17 @@
 					</div>
 				{:else}
 					{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
-					<div class="lp-sched {schedTone(plugin, s.title)}" title={`${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex="0" draggable="true"
-						onclick={() => startEditSchedule(s)}
-						onkeydown={(e) => e.key === 'Enter' && startEditSchedule(s)}
-						ondragstart={(e) => startDragSchedule(e, plugin, s)} ondragend={endDrag}
-						oncontextmenu={(e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSchedule(s) })}
-						use:longpress={(pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSchedule(s) })}>
-						<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} />{/if}
+					<div class="lp-sched {schedTone(plugin, s.title)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+						onclick={readonly ? undefined : () => startEditSchedule(s)}
+						onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(s)}
+						ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, s)} ondragend={readonly ? undefined : endDrag}
+						oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSchedule(s) })}
+						use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSchedule(s) })}>
+						<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
 					</div>
 				{/if}
 			{/each}
-			{#if schedDraft}
+			{#if !readonly && schedDraft}
 				<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
 					<TimeInput bind:value={schedDraft.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
 					<span class="lp-time-sep">–</span>
@@ -438,7 +438,7 @@
 						onkeydown={(e) => schedKeydown(e, true)} />
 				</div>
 			{/if}
-			{#if inPending(day.date)}
+			{#if !readonly && inPending(day.date)}
 				{@const ds = pending.dates!}
 				<div class="lp-wspan is-new lp-pc-{pending.color}" class:is-start={day.date === ds[0]} class:is-end={day.date === ds[ds.length - 1]} class:is-one={ds.length === 1}>
 					{#if day.date === ds[0]}<PendingInput {plugin} />{:else}<span class="lp-ink">{pending.value || '\u00a0'}</span>{/if}{#if day.date === ds[ds.length - 1]}<i></i>{/if}
@@ -448,9 +448,9 @@
 	{/if}
 	<div class="lp-rows">
 		{#each deadlines as dl (dl.project.path)}
-			<div class="lp-pj-deadline lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex="0"
-				onclick={(e) => { e.stopPropagation(); void plugin.openProject(dl.project.path); }}
-				onkeydown={(e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
+			<div class="lp-pj-deadline lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
+				onclick={readonly ? undefined : (e) => { e.stopPropagation(); void plugin.openProject(dl.project.path); }}
+				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
 				<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>
 				<span class="lp-pj-deadline-tx">{t('{p} 截止', { p: dl.project.shortName })}</span>
 			</div>
@@ -460,34 +460,34 @@
 			{@const cancel = isCancelled(task.status)}
 			{@const owner = plugin.projects.ofTask(task)}
 			{@const shown = taskParts(task, plugin.settings.categories)}
-			<div class="lp-row {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={editKey === key(task)}
-				role="listitem" draggable={editKey !== key(task)}
-				ondragstart={(e) => startDrag(e, task)} ondragend={endDrag}
-				oncontextmenu={(e) => taskMenu(plugin, task, e, { onEdit: () => startEdit(task) })}
-				use:longpress={(pos) => taskMenu(plugin, task, pos, { onEdit: () => startEdit(task) })}>
+			<div class="lp-row {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={!readonly && editKey === key(task)}
+				role="listitem" draggable={!readonly && editKey !== key(task)}
+				ondragstart={readonly ? undefined : (e) => startDrag(e, task)} ondragend={readonly ? undefined : endDrag}
+				oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e, { onEdit: () => startEdit(task) })}
+				use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos, { onEdit: () => startEdit(task) })}>
 				<input type="checkbox" class="task-list-item-checkbox" checked={done || cancel} data-task={cancel ? '-' : undefined}
-					disabled={!!busyRows[key(task)]}
+					disabled={readonly || !!busyRows[key(task)]}
 					aria-label={done || cancel ? t('标为没做完') : t('做完')}
-					onclick={(e) => { e.preventDefault(); void toggleTask(task); }} />
-				{#if editKey === key(task)}
+					onclick={readonly ? undefined : (e) => { e.preventDefault(); void toggleTask(task); }} />
+				{#if !readonly && editKey === key(task)}
 					<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:focusEl
 						use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editValue = next; if (created) editNewProjects.add(created); } }}
 						onkeydown={(e) => editKeydown(e, task)} onblur={() => void commitEdit(task, false)} />
 				{:else}
 					{#if task.milestone}
-						<span class="lp-pj-flag is-clickable" role="button" tabindex="-1" aria-label={t('里程碑')} use:icon={'flag'}
-							onclick={(e) => openProjectOf(plugin, task, e)} onkeydown={(e) => e.key === 'Enter' && openProjectOf(plugin, task, e)}></span>
+						<span class="lp-pj-flag" class:is-clickable={!readonly} role="button" tabindex="-1" aria-label={t('里程碑')} use:icon={'flag'}
+							onclick={readonly ? undefined : (e) => openProjectOf(plugin, task, e)} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openProjectOf(plugin, task, e)}></span>
 					{/if}
-					<span class="lp-t" role="textbox" tabindex="0" aria-readonly="false"
-						onclick={() => startEdit(task)} onkeydown={(e) => e.key === 'Enter' && startEdit(task)}
+					<span class="lp-t" role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
+						onclick={readonly ? undefined : () => startEdit(task)} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEdit(task)}
 					>{#if task.time}<span class="lp-time lp-ink">{task.time}</span>{/if}<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
-					{#if owner}<ProjectDot {plugin} source={task} />{:else}<span class="lp-src">{weekSource(task)}</span>{/if}
+					{#if owner}<ProjectDot {plugin} source={task} {readonly} />{:else}<span class="lp-src">{weekSource(task)}</span>{/if}
 				{/if}
 			</div>
-			{#if draft && draftAfter === i}{@render draftRow()}{/if}
+			{#if !readonly && draft && draftAfter === i}{@render draftRow()}{/if}
 		{/each}
-		{#if draft && draftAfter < 0}{@render draftRow()}{/if}
-		{#if !draft}
+		{#if !readonly && draft && draftAfter < 0}{@render draftRow()}{/if}
+		{#if !readonly && !draft}
 			<div class="lp-add" role="button" tabindex="0"
 				onclick={() => { clearInline(); draft = { anchor: null, value: '' }; }}
 				onkeydown={(e) => { if (e.key === 'Enter') { clearInline(); draft = { anchor: null, value: '' }; } }}>
@@ -496,21 +496,21 @@
 		{/if}
 	</div>
 	{#if day.memos.length}
-		<div class="lp-wmemo" class:is-overflow={day.memos.length > 3}>
+		<div class="lp-wmemo" class:is-overflow={!readonly && day.memos.length > 3}>
 			<div class="lp-tl">
 				{#each day.memos as m (m.line)}
 					<div class="lp-tl-item" role="listitem"
-						oncontextmenu={(e) => memoMenu(plugin, day.date, m, e, { onEdit: () => startMemoEdit(m) })}
-						use:longpress={(pos) => memoMenu(plugin, day.date, m, pos, { onEdit: () => startMemoEdit(m) })}>
+						oncontextmenu={readonly ? undefined : (e) => memoMenu(plugin, day.date, m, e, { onEdit: () => startMemoEdit(m) })}
+						use:longpress={readonly ? null : (pos) => memoMenu(plugin, day.date, m, pos, { onEdit: () => startMemoEdit(m) })}>
 						<b class="lp-ink">{m.time}</b><i></i>
-						{#if editMemoLine === m.line}
+						{#if !readonly && editMemoLine === m.line}
 							<textarea class="lp-memo-edit lp-ink-box" rows="2" bind:value={editMemoValue} use:focusArea
 								onpointerdown={(e) => e.stopPropagation()}
 								onkeydown={(e) => memoKeydown(e, m)} onblur={() => void commitMemoEdit(m)}></textarea>
 						{:else}
-							<span class="lp-ink lp-memo-body" role="textbox" tabindex="0" aria-readonly="false"
-								onclick={() => startMemoEdit(m)} onkeydown={(e) => e.key === 'Enter' && startMemoEdit(m)}>
-								{#if m.mood}<span class="lp-memo-mood" aria-label={t(MOODS[m.mood - 1]!.label)} use:icon={MOODS[m.mood - 1]!.icon}></span>{/if}<InlineText {plugin} text={m.text} sourcePath={day.dailyPath ?? ''} source={PLANNER_VIEW} hoverParent={view} />
+							<span class="lp-ink lp-memo-body" role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
+								onclick={readonly ? undefined : () => startMemoEdit(m)} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startMemoEdit(m)}>
+								{#if m.mood}<span class="lp-memo-mood" aria-label={t(MOODS[m.mood - 1]!.label)} use:icon={MOODS[m.mood - 1]!.icon}></span>{/if}<InlineText {plugin} text={m.text} sourcePath={day.dailyPath ?? ''} source={PLANNER_VIEW} hoverParent={view} {readonly} />
 							</span>
 						{/if}
 					</div>
@@ -518,16 +518,16 @@
 			</div>
 		</div>
 	{/if}
-	{#if day.summary || editSummary}
-		<div class="lp-wsum" class:is-editing={editSummary} title={editSummary ? undefined : day.summary}>
+	{#if day.summary || (!readonly && editSummary)}
+		<div class="lp-wsum" class:is-editing={!readonly && editSummary} title={readonly || editSummary ? undefined : day.summary}>
 			<span class="lp-lead lp-wsum-ic" aria-hidden="true" use:icon={'quote'}></span>
-			{#if editSummary}
+			{#if !readonly && editSummary}
 				<textarea class="lp-wsum-edit lp-ink-box" rows={Math.min(4, Math.max(1, editSummaryValue.split('\n').length))} bind:value={editSummaryValue} use:focusArea
 					onpointerdown={(e) => e.stopPropagation()}
 					onkeydown={summaryKeydown} onblur={() => void commitSummaryEdit()}></textarea>
 			{:else}
-				<span class="lp-wsum-tx lp-ink" class:is-list={isListSummary(day.summary)} role="textbox" tabindex="0" aria-readonly="false"
-					onclick={startSummaryEdit} onkeydown={(e) => e.key === 'Enter' && startSummaryEdit()}>{#if isListSummary(day.summary)}<SummaryLines text={day.summary} />{:else}{day.summary}{/if}</span>
+				<span class="lp-wsum-tx lp-ink" class:is-list={isListSummary(day.summary)} role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
+					onclick={readonly ? undefined : startSummaryEdit} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startSummaryEdit()}>{#if isListSummary(day.summary)}<SummaryLines text={day.summary} />{:else}{day.summary}{/if}</span>
 			{/if}
 		</div>
 	{/if}

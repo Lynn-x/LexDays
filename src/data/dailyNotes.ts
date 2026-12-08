@@ -110,7 +110,7 @@ export function periodicNotePaths(kind: PeriodicNoteKind, date: string, settings
 	return [...new Set([settings.folderLayout === 'nested' ? current : flatPath, flatPath, current, nested('YYYY年MM月'), nested('YYYY-MM')])];
 }
 
-/** 平铺或嵌套日记均可读；严格校验完整路径，不能把任意子目录下的同名文件当成日记。 */
+/** 历史日记只接受与日期一致的年/月目录；项目、会议、备份目录不认。新建规则仍由 dailyNotePaths 决定。 */
 export function dailyDateOf(path: string, s: DailyNoteSettings): string | null {
 	if (!path.endsWith('.md')) return null;
 	let rel = path.slice(0, -3);
@@ -121,10 +121,20 @@ export function dailyDateOf(path: string, s: DailyNoteSettings): string | null {
 	const m = moment(rel, s.format, true);
 	if (m.isValid()) return m.format('YYYY-MM-DD');
 	const nested = moment(rel.split('/').slice(2).join('/'), s.format, true);
-	if (!nested.isValid()) return null;
-	const date = nested.format('YYYY-MM-DD');
-	return ['YYYY年MM月', 'YYYY-MM', (s as Partial<DailyStorageSettings>).monthFolderFormat].some((format) =>
-		format && notePath(nestedFolder(s, format, date), s.format, date) === path) ? date : null;
+	if (nested.isValid()) {
+		const date = nested.format('YYYY-MM-DD');
+		if (['YYYY年MM月', 'YYYY-MM', (s as Partial<DailyStorageSettings>).monthFolderFormat].some((format) =>
+			format && notePath(nestedFolder(s, format, date), s.format, date) === path)) return date;
+	}
+	const parts = rel.split('/');
+	const basename = parts.pop()!;
+	for (const format of [s.format.includes('/') ? '' : s.format, 'YYYY-MM-DD', 'YYYY.MM.DD'].filter(Boolean)) {
+		const day = moment(basename, format, true);
+		if (!day.isValid() || day.format(format) !== basename) continue;
+		const allowed = new Set(['YYYY', 'YYYY年', 'MM', 'M', 'MM月', 'YYYY-MM', 'YYYY.MM', 'YYYY年MM月'].map((f) => day.format(f)));
+		if (parts.every((p) => allowed.has(p))) return day.format('YYYY-MM-DD');
+	}
+	return null;
 }
 
 /** 新建笔记时套模板：替换 {{date}} {{time}} {{title}} 和 {{date:格式}}（同 Obsidian 核心「模板」插件的变量） */

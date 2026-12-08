@@ -11,7 +11,7 @@
 	import { stripInlineMarkdown } from '../../domain/markdown';
 	import { statusLabel, type ProjectStatus } from '../../domain/project';
 	import type { ActivityLevel, SparklineCell } from '../../domain/project-stats';
-	import type { Schedule } from '../../domain/schedule';
+	import { scheduleKey, schedulePath, type Schedule } from '../../domain/schedule';
 	import { monthDay, t, words } from '../../i18n';
 	import { projectDetail, projectsFigures, projectsOverview, projectsSchedules, projectsShare, projectsTrend, projectsUpcoming, type ProjectSummary, type UpcomingRow, type UpcomingScheduleRow } from '../../stores/projects';
 	import { projectTip } from '../projectTip';
@@ -19,8 +19,8 @@
 	import TagPills from '../TagPills.svelte';
 	import ProjectDetail from './ProjectDetail.svelte';
 
-	let { plugin, tick, path, creating = false, onOpen, onCreating }:
-		{ plugin: LexDaysPlugin; tick: number; path: string | null; creating?: boolean; onOpen: (path: string | null) => void; onCreating: (on: boolean) => void } = $props();
+	let { plugin, tick, path, creating = false, onOpen = () => {}, onCreating = () => {}, readonly = false }:
+		{ plugin: LexDaysPlugin; tick: number; path: string | null; creating?: boolean; onOpen?: (path: string | null) => void; onCreating?: (on: boolean) => void; readonly?: boolean } = $props();
 
 	const STATUSES: ProjectStatus[] = ['active', 'paused', 'done'];
 	const today = $derived.by(() => { void tick; return todayYmd(); });
@@ -105,8 +105,8 @@
 		}
 		return out;
 	}
-	const nodeDays = $derived(byDay<UpcomingRow>(moreNodes ? nodes : nodes.slice(0, UP_LIMIT), (r) => r.node.date));
-	const schedDays = $derived(byDay<UpcomingScheduleRow>(moreScheds ? scheds : scheds.slice(0, UP_LIMIT), (r) => r.schedule.date));
+	const nodeDays = $derived(byDay<UpcomingRow>(readonly || moreNodes ? nodes : nodes.slice(0, UP_LIMIT), (r) => r.node.date));
+	const schedDays = $derived(byDay<UpcomingScheduleRow>(readonly || moreScheds ? scheds : scheds.slice(0, UP_LIMIT), (r) => r.schedule.date));
 	const dayLabel = (date: string) => `${date.slice(5)} ${words.weekday(weekday(date))}`;
 	const taskText = (task: Task) => taskParts(task, plugin.settings.categories);
 	const tone = (color: string | undefined) => `lp-pc-${color ?? 'gray'}`;
@@ -125,7 +125,7 @@
 		return s.endDate && s.endDate !== s.date ? `${s.start} – ${s.endDate.slice(5)} ${s.end}` : `${s.start}–${s.end}`;
 	}
 	function openSchedule(s: Schedule, newLeaf = false) {
-		const p = plugin.index.dailyPath(s.date);
+		const p = schedulePath(s, plugin.index);
 		if (p) void openLine(plugin.app, p, s.line, newLeaf);
 	}
 
@@ -141,7 +141,7 @@
 
 	const detail = $derived.by(() => { void tick; return path ? projectDetail(plugin, path, today) : null; });
 	// 那篇项目笔记被删除或改掉类型后自动退回总览
-	$effect(() => { if (path && !detail && plugin.index.ready) onOpen(null); });
+	$effect(() => { if (!readonly && path && !detail && plugin.index.ready) onOpen(null); });
 
 	function focusNew(node: HTMLInputElement) {
 		window.setTimeout(() => node.focus(), 0);
@@ -217,12 +217,16 @@
 	{@const counts = countsText(s)}
 	{@const next = widgets.cardNextTask ? s.next : undefined}
 	<div class="lp-pj-row {tone(s.category?.color)}" class:is-compact={compact} class:is-done={s.project.status === 'done'} role="group" aria-label={s.project.name}
-		oncontextmenu={(e) => cardMenu(s.project.path, s.project.status, e)}
-		use:longpress={(pos) => cardMenu(s.project.path, s.project.status, pos)}>
+		oncontextmenu={readonly ? undefined : (e) => cardMenu(s.project.path, s.project.status, e)}
+		use:longpress={readonly ? null : (pos) => cardMenu(s.project.path, s.project.status, pos)}>
 		<div class="lp-pj-row-main">
 			<div class="lp-pj-row-title">
 				<span class="lp-pj-dot"></span>
-				<button type="button" class="lp-pj-name lp-pj-name-btn lp-ink" onclick={() => onOpen(s.project.path)}>{s.project.name}</button>
+				{#if readonly}
+					<span class="lp-pj-name lp-ink">{s.project.name}</span>
+				{:else}
+					<button type="button" class="lp-pj-name lp-pj-name-btn lp-ink" onclick={() => onOpen(s.project.path)}>{s.project.name}</button>
+				{/if}
 			</div>
 			{#if !compact && s.goal}
 				<div class="lp-pj-goal lp-ink">{stripInlineMarkdown(s.goal)}</div>
@@ -231,11 +235,11 @@
 				{@const parts = taskText(next)}
 				<div class="lp-row lp-pj-item lp-pj-next lp-pc-task {tone(s.category?.color)}"
 					role="presentation"
-					onclick={() => onOpen(s.project.path)}
-					oncontextmenu={(e) => { e.stopPropagation(); taskMenu(plugin, next, e); }}
-					use:longpress={(pos) => taskMenu(plugin, next, pos)}>
-					<input type="checkbox" class="task-list-item-checkbox" checked={false} aria-label={t('做完')}
-						onclick={(e) => { e.preventDefault(); e.stopPropagation(); void plugin.actions.toggle(next); }} />
+					onclick={readonly ? undefined : () => onOpen(s.project.path)}
+					oncontextmenu={readonly ? undefined : (e) => { e.stopPropagation(); taskMenu(plugin, next, e); }}
+					use:longpress={readonly ? null : (pos) => taskMenu(plugin, next, pos)}>
+					<input type="checkbox" class="task-list-item-checkbox" checked={false} disabled={readonly} aria-label={t('做完')}
+						onclick={readonly ? undefined : (e) => { e.preventDefault(); e.stopPropagation(); void plugin.actions.toggle(next); }} />
 					{#if next.milestone}<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>{/if}
 					<span class="lp-t"><span class="lp-ink">{parts.text}</span><TagPills {plugin} tags={parts.tags} /></span>
 					{#if next.date}<span class="lp-pj-next-date" class:is-over={next.date < today}>{monthDay(next.date)}</span>{/if}
@@ -278,16 +282,18 @@
 
 <div class="lp-pj">
 {#if detail}
-	<ProjectDetail {plugin} {detail} {today} />
-{:else if !total && !creating}
+	<ProjectDetail {plugin} {detail} {today} {readonly} />
+{:else if !total && (!creating || readonly)}
 	<div class="lp-pj-empty">
 		<div class="lp-pj-empty-card">
 			<span class="lp-pj-empty-ic" use:icon={'folder-kanban'} aria-hidden="true"></span>
 			<div class="lp-pj-empty-title">{t('还没有项目')}</div>
-			<button type="button" class="lp-pj-cta" onclick={() => onCreating(true)}>
-				<span use:icon={'plus'} aria-hidden="true"></span>
-				<span>{t('新建项目')}</span>
-			</button>
+			{#if !readonly}
+				<button type="button" class="lp-pj-cta" onclick={() => onCreating(true)}>
+					<span use:icon={'plus'} aria-hidden="true"></span>
+					<span>{t('新建项目')}</span>
+				</button>
+			{/if}
 		</div>
 	</div>
 {:else}
@@ -312,7 +318,7 @@
 						<span class="lp-pj-viz-title">{t('跨项目投入趋势')}</span>
 						{#if week}<span class="lp-pj-viz-note">{week.label} · {valueText(trend[metric][shownWeek] ?? 0, metric)}</span>{/if}
 					</div>
-					{#if metricOn.hours && metricOn.doneTasks}
+					{#if !readonly && metricOn.hours && metricOn.doneTasks}
 						<div class="lp-pj-trend-tools">
 							<div class="lp-pj-pills" role="tablist">
 								{#each METRICS as [m, label] (m)}
@@ -323,18 +329,18 @@
 						</div>
 					{/if}
 					<svg class="lp-pj-trend-svg" viewBox="0 0 {trend.weeks.length * 100} 100" preserveAspectRatio="none" role="img" aria-label={t('跨项目投入趋势')}
-						onpointerleave={() => { weekHover = null; focus = null; }}>
+						onpointerleave={readonly ? undefined : () => { weekHover = null; focus = null; }}>
 						{#each trend.weeks as w, i (w.key)}
-							<g class="lp-pj-trend-col" role="presentation" class:is-on={shownWeek === i} onpointerenter={() => { weekHover = w.key; }}>
+							<g class="lp-pj-trend-col" role="presentation" class:is-on={shownWeek === i} onpointerenter={readonly ? undefined : () => { weekHover = w.key; }}>
 								<rect class="lp-pj-trend-hit" x={i * 100} y="0" width="100" height="100"></rect>
 								{#each stacks[i] ?? [] as seg (seg.projectPath)}
-									<rect class="lp-pj-stack-seg {tone(seg.color)}" class:is-dim={focus !== null && focus !== seg.projectPath}
+									<rect class="lp-pj-stack-seg {tone(seg.color)}" class:is-dim={!readonly && focus !== null && focus !== seg.projectPath}
 										x={i * 100 + 26} y={seg.y} width="48" height={seg.h}
 										role="button" tabindex="-1" aria-label={seg.name}
-										onclick={() => onOpen(seg.projectPath)}
-										onkeydown={(e) => { if (e.key === 'Enter') onOpen(seg.projectPath); }}
-										onpointerenter={() => { focus = seg.projectPath; }}
-										onpointerleave={() => { focus = null; }}><title>{seg.name} · {w.label} · {valueText(seg.value, metric)}</title></rect>
+										onclick={readonly ? undefined : () => onOpen(seg.projectPath)}
+										onkeydown={readonly ? undefined : (e) => { if (e.key === 'Enter') onOpen(seg.projectPath); }}
+										onpointerenter={readonly ? undefined : () => { focus = seg.projectPath; }}
+										onpointerleave={readonly ? undefined : () => { focus = null; }}><title>{seg.name} · {w.label} · {valueText(seg.value, metric)}</title></rect>
 								{/each}
 							</g>
 						{/each}
@@ -352,23 +358,24 @@
 					</div>
 					<svg class="lp-pj-share-bar" role="img" aria-label={t('跨项目投入占比')}>
 						{#each shareSegs as seg (seg.projectPath)}
-							<rect class="lp-pj-share-seg {tone(seg.color)}" class:is-dim={focus !== null && focus !== seg.projectPath}
+							<rect class="lp-pj-share-seg {tone(seg.color)}" class:is-dim={!readonly && focus !== null && focus !== seg.projectPath}
 								x="{seg.x * 100}%" y="0" width="{seg.ratio * 100}%" height="100%"
 								role="button" tabindex="-1" aria-label={seg.name}
-								onclick={() => onOpen(seg.projectPath)}
-								onkeydown={(e) => { if (e.key === 'Enter') onOpen(seg.projectPath); }}
-								onpointerenter={() => { focus = seg.projectPath; }}
-								onpointerleave={() => { focus = null; }}><title>{seg.name} · {shareValue(seg.value)} · {percent(seg.ratio)}</title></rect>
+								onclick={readonly ? undefined : () => onOpen(seg.projectPath)}
+								onkeydown={readonly ? undefined : (e) => { if (e.key === 'Enter') onOpen(seg.projectPath); }}
+								onpointerenter={readonly ? undefined : () => { focus = seg.projectPath; }}
+								onpointerleave={readonly ? undefined : () => { focus = null; }}><title>{seg.name} · {shareValue(seg.value)} · {percent(seg.ratio)}</title></rect>
 						{/each}
 					</svg>
 					<div class="lp-pj-share-legend">
 						{#each shareSegs as seg (seg.projectPath)}
-							<button type="button" class="lp-pj-share-item {tone(seg.color)}" class:is-dim={focus !== null && focus !== seg.projectPath}
-								onclick={() => onOpen(seg.projectPath)}
-								onpointerenter={() => { focus = seg.projectPath; }}
-								onpointerleave={() => { focus = null; }}
-								onfocus={() => { focus = seg.projectPath; }}
-								onblur={() => { focus = null; }}>
+							<button type="button" class="lp-pj-share-item {tone(seg.color)}" class:is-dim={!readonly && focus !== null && focus !== seg.projectPath}
+								tabindex={readonly ? -1 : undefined}
+								onclick={readonly ? undefined : () => onOpen(seg.projectPath)}
+								onpointerenter={readonly ? undefined : () => { focus = seg.projectPath; }}
+								onpointerleave={readonly ? undefined : () => { focus = null; }}
+								onfocus={readonly ? undefined : () => { focus = seg.projectPath; }}
+								onblur={readonly ? undefined : () => { focus = null; }}>
 								<span class="lp-pj-dot"></span>
 								<span class="lp-pj-share-name lp-ink">{seg.name}</span>
 								<span class="lp-pj-share-val">{shareValue(seg.value)} · {percent(seg.ratio)}</span>
@@ -395,24 +402,24 @@
 										{#if task}
 											{@const parts = taskText(task)}
 											<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {tone(row.category?.color)}" role="listitem"
-												oncontextmenu={(e) => taskMenu(plugin, task, e)} use:longpress={(pos) => taskMenu(plugin, task, pos)}>
-												<input type="checkbox" class="task-list-item-checkbox" checked={false} aria-label={t('做完')}
-													onclick={(e) => { e.preventDefault(); void plugin.actions.toggle(task); }} />
+												oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e)} use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos)}>
+												<input type="checkbox" class="task-list-item-checkbox" checked={false} disabled={readonly} aria-label={t('做完')}
+													onclick={readonly ? undefined : (e) => { e.preventDefault(); void plugin.actions.toggle(task); }} />
 												<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>
-												<span class="lp-t" role="link" tabindex="0"
-													onclick={() => onOpen(row.project.path)}
-													onkeydown={(e) => e.key === 'Enter' && onOpen(row.project.path)}
+												<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+													onclick={readonly ? undefined : () => onOpen(row.project.path)}
+													onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && onOpen(row.project.path)}
 												><span class="lp-ink">{parts.text}</span><TagPills {plugin} tags={parts.tags} /></span>
-												<span class="lp-pj-up-pj" role="presentation" onclick={() => onOpen(row.project.path)}><span class="lp-pj-dot"></span><span>{row.project.shortName}</span></span>
+												<span class="lp-pj-up-pj" role="presentation" onclick={readonly ? undefined : () => onOpen(row.project.path)}><span class="lp-pj-dot"></span><span>{row.project.shortName}</span></span>
 											</div>
 										{:else}
 											<div class="lp-row lp-pj-item lp-pj-up-due {tone(row.category?.color)}" class:is-over={row.node.overdue} role="listitem"
-												oncontextmenu={(e) => cardMenu(row.project.path, row.project.status, e)}
-												use:longpress={(pos) => cardMenu(row.project.path, row.project.status, pos)}>
-												<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true" onclick={() => onOpen(row.project.path)}></span>
-												<span class="lp-t" role="link" tabindex="0"
-													onclick={() => onOpen(row.project.path)}
-													onkeydown={(e) => e.key === 'Enter' && onOpen(row.project.path)}
+												oncontextmenu={readonly ? undefined : (e) => cardMenu(row.project.path, row.project.status, e)}
+												use:longpress={readonly ? null : (pos) => cardMenu(row.project.path, row.project.status, pos)}>
+												<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true" onclick={readonly ? undefined : () => onOpen(row.project.path)}></span>
+												<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+													onclick={readonly ? undefined : () => onOpen(row.project.path)}
+													onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && onOpen(row.project.path)}
 												>{t('{p} 截止', { p: row.project.shortName })}</span>
 											</div>
 										{/if}
@@ -421,7 +428,7 @@
 							</div>
 						{/each}
 					</div>
-					{#if !moreNodes && nodes.length > UP_LIMIT}
+					{#if !readonly && !moreNodes && nodes.length > UP_LIMIT}
 						<button type="button" class="lp-pj-more" onclick={() => { moreNodes = true; }}>{t('还有 {n} 个', { n: nodes.length - UP_LIMIT })}</button>
 					{/if}
 				</section>
@@ -434,22 +441,26 @@
 							<div class="lp-pj-day">
 								<div class="lp-pj-date" class:is-today={day.date === today}>{dayLabel(day.date)}</div>
 								<div class="lp-pj-rows" role="list">
-									{#each day.rows as row (`${row.schedule.date}:${row.schedule.line}:${row.schedule.raw}`)}
+									{#each day.rows as row (scheduleKey(row.schedule))}
 										{@const s = row.schedule}
 										{@const sched = schedDisplay(s.title)}
 										<div class="lp-row lp-pj-item is-sched {tone(row.projects[0]?.category?.color)}" role="listitem"
-											oncontextmenu={(e) => scheduleMenu(plugin, s, e)} use:longpress={(pos) => scheduleMenu(plugin, s, pos)}>
+											oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e)} use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos)}>
 											<span class="lp-pj-sbar" aria-hidden="true"></span>
-											<span class="lp-t" role="link" tabindex="0"
-												onclick={(e) => openSchedule(s, e.ctrlKey || e.metaKey)}
-												onkeydown={(e) => e.key === 'Enter' && openSchedule(s)}
+											<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
+												onclick={readonly ? undefined : (e) => openSchedule(s, e.ctrlKey || e.metaKey)}
+												onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openSchedule(s)}
 											><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{sched.text}<TagPills {plugin} tags={sched.tags} /></span></span>
 											{#each row.projects as p (p.project.path)}
-												<!-- 和 ProjectDot 同一枚圆点；这里一条日程可能挂几个项目，一个项目一枚 -->
-												<span class="lp-pdot {tone(p.category?.color)}" role="button" tabindex="-1"
-													use:projectTip={{ project: p.project.shortName, tone: tone(p.category?.color) }}
-													onclick={(e) => { e.stopPropagation(); onOpen(p.project.path); }}
-													onkeydown={(e) => e.key === 'Enter' && onOpen(p.project.path)}></span>
+												{#if readonly}
+													<span class="lp-pdot {tone(p.category?.color)}"></span>
+												{:else}
+													<!-- 和 ProjectDot 同一枚圆点；这里一条日程可能挂几个项目，一个项目一枚 -->
+													<span class="lp-pdot {tone(p.category?.color)}" role="button" tabindex="-1"
+														use:projectTip={{ project: p.project.shortName, tone: tone(p.category?.color) }}
+														onclick={(e) => { e.stopPropagation(); onOpen(p.project.path); }}
+														onkeydown={(e) => e.key === 'Enter' && onOpen(p.project.path)}></span>
+												{/if}
 											{/each}
 										</div>
 									{/each}
@@ -457,7 +468,7 @@
 							</div>
 						{/each}
 					</div>
-					{#if !moreScheds && scheds.length > UP_LIMIT}
+					{#if !readonly && !moreScheds && scheds.length > UP_LIMIT}
 						<button type="button" class="lp-pj-more" onclick={() => { moreScheds = true; }}>{t('还有 {n} 个', { n: scheds.length - UP_LIMIT })}</button>
 					{/if}
 				</section>
@@ -467,18 +478,18 @@
 
 	{#each STATUSES as status (status)}
 		{@const list = overview[status]}
-		{@const isOpen = open[status] || (status === 'active' && creating)}
-		{#if list.length || (status === 'active' && creating)}
+		{@const isOpen = readonly ? list.length > 0 : (open[status] || (status === 'active' && creating))}
+		{#if list.length || (!readonly && status === 'active' && creating)}
 			<section class="lp-pj-sec" class:is-collapsed={!isOpen}>
-				<button type="button" class="lp-pj-sechead" aria-expanded={isOpen}
-					onclick={() => { open[status] = !open[status]; }}>
-					<span class="lp-pj-chev" class:is-open={isOpen} use:icon={'chevron-right'} aria-hidden="true"></span>
+				<button type="button" class="lp-pj-sechead" aria-expanded={readonly ? undefined : isOpen} tabindex={readonly ? -1 : undefined}
+					onclick={readonly ? undefined : () => { open[status] = !open[status]; }}>
+					{#if !readonly}<span class="lp-pj-chev" class:is-open={isOpen} use:icon={'chevron-right'} aria-hidden="true"></span>{/if}
 					<span>{t(statusLabel(status))}</span>
 					<span class="lp-pj-sec-count">{list.length}</span>
 				</button>
 				{#if isOpen}
 					<div class="lp-pj-list">
-						{#if status === 'active' && creating}
+						{#if !readonly && status === 'active' && creating}
 							<div class="lp-pj-row is-new">
 								<div class="lp-pj-row-main">
 									<div class="lp-pj-row-title">

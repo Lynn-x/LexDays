@@ -2,7 +2,7 @@
 // 用浏览器自带的拖放（HTML5 drag and drop），不引库。
 import type LexDaysPlugin from '../main';
 import type { Task } from '../data/index';
-import type { Schedule } from '../domain/schedule';
+import { schedulePath, type Schedule } from '../domain/schedule';
 import { toMinutes } from '../domain/timeline';
 
 let dragged: Task | null = null;
@@ -17,7 +17,7 @@ export function startDrag(e: DragEvent, task: Task): void {
 }
 
 export function startDragSchedule(e: DragEvent, plugin: LexDaysPlugin, s: Schedule): void {
-	const path = plugin.index.dailyPath(s.date);
+	const path = schedulePath(s, plugin.index);
 	if (!path) { e.preventDefault(); return; }
 	dragged = null;
 	draggedSched = { s, path };

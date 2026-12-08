@@ -2,6 +2,13 @@
 import momentLib from 'moment';
 import type { App, CachedMetadata } from 'obsidian';
 import { vi } from 'vitest';
+import { createRequire } from 'node:module';
+
+// 与宿主相同的 YAML 边界，复用 ESLint 已安装的 js-yaml；不加入运行时依赖。
+export const parseYaml = (text: string): unknown => {
+	const yaml = createRequire(import.meta.url)('js-yaml') as { load: (text: string, options: { schema: unknown }) => unknown; JSON_SCHEMA: unknown };
+	return yaml.load(text, { schema: yaml.JSON_SCHEMA });
+};
 
 export const moment = momentLib;
 export const normalizePath = (path: string) => path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
@@ -65,11 +72,14 @@ export class MockElement {
 	placeholder = '';
 	value = '';
 	type = '';
+	checked = false;
 	disabled = false;
 	hidden = false;
 	click?: () => void | Promise<void>;
+	change?: (value: string) => void;
 	attrs: Record<string, string> = {};
 	children: MockElement[] = [];
+	private events = new Map<string, ((...args: unknown[]) => void)[]>();
 	ownerDocument: { body: MockElement; createElement: (tag: string) => MockElement; addEventListener: () => void; removeEventListener: () => void };
 
 	constructor(public tag = 'div', doc?: MockElement['ownerDocument']) {
@@ -115,20 +125,36 @@ export class MockElement {
 	empty(): void { this.children = []; this.textContent = ''; this.innerHTML = ''; }
 	remove(): void {}
 	focus(): void {}
-	addEventListener(): void {}
-	removeEventListener(): void {}
+	addEventListener(type?: string, fn?: (...args: unknown[]) => void): void {
+		if (!type || !fn) return;
+		this.events.set(type, [...(this.events.get(type) ?? []), fn]);
+	}
+	removeEventListener(type?: string, fn?: (...args: unknown[]) => void): void {
+		if (!type || !fn) return;
+		this.events.set(type, (this.events.get(type) ?? []).filter((f) => f !== fn));
+	}
+	dispatch(type: string, ...args: unknown[]): void {
+		for (const fn of this.events.get(type) ?? []) fn(...args);
+	}
 	querySelector(selector: string): MockElement | null {
+		return this.querySelectorAll(selector)[0] ?? null;
+	}
+	querySelectorAll(selector: string): MockElement[] {
+		const out: MockElement[] = [];
+		const matches = (el: MockElement) => selector.startsWith('.')
+			? el.className.split(/\s+/).includes(selector.slice(1))
+			: el.tag === selector;
 		for (const child of this.children) {
-			if (selector === 'textarea' && child.tag === 'textarea') return child;
-			if (selector.startsWith('.') && child.className.split(/\s+/).includes(selector.slice(1))) return child;
-			const found = child.querySelector(selector);
-			if (found) return found;
+			if (matches(child)) out.push(child);
+			out.push(...child.querySelectorAll(selector));
 		}
-		return null;
+		return out;
 	}
 }
 
 export class Modal {
+	// Obsidian 1.15 exposes the owning document through a read-only getter.
+	get doc(): Document { return activeDocument; }
 	titleEl = new MockElement('div');
 	contentEl = new MockElement('div');
 	modalEl = new MockElement('div');
@@ -201,7 +227,10 @@ export class Setting {
 				return api;
 			},
 			setValue: (v: string) => { selectEl.value = v; return api; },
-			onChange: () => api,
+			onChange: (fn: (v: string) => void) => {
+				selectEl.change = (v: string) => { selectEl.value = v; fn(v); };
+				return api;
+			},
 		};
 		cb(api);
 		return this;
@@ -224,6 +253,7 @@ export class Setting {
 	}
 	addButton(cb: (btn: {
 		buttonEl: MockElement;
+		setDisabled: (disabled: boolean) => unknown;
 		setButtonText: (t: string) => unknown;
 		setTooltip: (t: string) => unknown;
 		setCta: () => unknown;
@@ -233,6 +263,7 @@ export class Setting {
 		const buttonEl = this.controlEl.createEl('button');
 		const api = {
 			buttonEl,
+			setDisabled: (disabled: boolean) => { buttonEl.disabled = disabled; return api; },
 			setButtonText: (t: string) => { buttonEl.setText(t); return api; },
 			setTooltip: (t: string) => { buttonEl.setAttribute('title', t); return api; },
 			setCta: () => { buttonEl.addClass('mod-cta'); return api; },

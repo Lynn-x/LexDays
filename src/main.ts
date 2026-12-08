@@ -1,5 +1,5 @@
 import { Events, Platform, Plugin, TFile, getLanguage, moment, setTooltip, type Command, type WorkspaceLeaf } from 'obsidian';
-import { LexDaysSettingTab } from './settings/tab';
+import { LexDaysSettingTab, type SettingsTab } from './settings/tab';
 import { closeSlotPicker } from './settings/groups';
 import { cleanColorPalette, cleanProjectWidgets, defaultInboxExclude, DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type LexDaysSettings } from './settings/defaults';
 import { cleanCategories } from './domain/category';
@@ -10,6 +10,7 @@ import { Actions } from './data/actions';
 import { Projects } from './data/projects';
 import { coreDailyNoteSettings, dailyNoteSettings, legacyDailyNoteSettings, normalizeFolder, weeklyNoteDefaults } from './data/dailyNotes';
 import { hideToast } from './data/toast';
+import { ExportService } from './data/export/service';
 import { todayYmd } from './domain/dates';
 import { TODAY_VIEW, TodayView } from './views/TodayView';
 import { PLANNER_VIEW, PlannerView, type PlannerShowOptions } from './views/PlannerView';
@@ -23,6 +24,7 @@ export default class LexDaysPlugin extends Plugin {
 	actions!: Actions;
 	/** 项目与它的标签 */
 	projects!: Projects;
+	exporter!: ExportService;
 	/** 'refresh'：索引、设置、日期变了，视图重画 */
 	bus = new Events();
 	private day = todayYmd();
@@ -44,6 +46,7 @@ export default class LexDaysPlugin extends Plugin {
 		this.index = new TaskIndex(this.app, () => this.settings);
 		this.projects = new Projects(this.app);
 		this.actions = new Actions(this.app, this.index, () => this.settings, this.projects);
+		this.exporter = new ExportService(this.app, () => this.settings.weekStart);
 		this.tour = new TourRunner(createTourHost(this));
 		this.registerEvent(this.index.on('updated', () => this.refresh()));
 
@@ -72,6 +75,7 @@ export default class LexDaysPlugin extends Plugin {
 			const { QuickNoteModal } = await import('./views/today/QuickNoteModal');
 			new QuickNoteModal(this.app, this).open();
 		} });
+		this.addLocalizedCommand('导出手账…', { id: 'export-planner', callback: () => this.openExport() });
 
 		this.app.workspace.onLayoutReady(async () => {
 			await this.index.build();
@@ -93,6 +97,7 @@ export default class LexDaysPlugin extends Plugin {
 				if (d !== this.day) { this.day = d; this.refresh(); }
 			}, 5_000));
 			await this.openToday(this.firstToday && !Platform.isMobile);
+			if (this.firstInstall && !Platform.isMobile) await this.openPlanner(undefined, { mode: 'week', weekStyle: 'grid' });
 			this.firstToday = false;
 			if (shouldWelcome(this.firstInstall, Platform.isMobile, this.settings.tourSeen)) this.tour?.showWelcome();
 			this.firstInstall = false;
@@ -187,7 +192,10 @@ export default class LexDaysPlugin extends Plugin {
 				if (w) { this.settings.weeklyFolder = w.folder; this.settings.weeklyFormat = w.format; await this.saveSettings(); }
 			});
 		}
-		if (changed) await this.saveData(this.settings);
+		// A release may read settings from a newer build in the same vault. Never
+		// persist an automatic downgrade or race that build's external-change handler.
+		const newerSettings = typeof raw?.version === 'number' && raw.version > SETTINGS_VERSION;
+		if (changed && !newerSettings) await this.saveData(this.settings);
 	}
 
 	async saveSettings(): Promise<void> {
@@ -237,13 +245,32 @@ export default class LexDaysPlugin extends Plugin {
 		await this.openPlanner(undefined, { mode: 'projects', project: path });
 	}
 
-	openSettings(): void {
+	openSettings(tab?: SettingsTab): void {
+		if (tab) this.settingsTab?.selectTab(tab);
 		const setting = (this.app as unknown as { setting?: { open: () => void; openTabById: (id: string) => void } }).setting;
 		setting?.open();
 		setting?.openTabById(this.manifest.id);
 	}
 
 	async startTour(): Promise<void> { await this.tour?.start(); }
+
+	async openExport(): Promise<void> {
+		const workspace = this.app.workspace as unknown as {
+			getActiveViewOfType?: (type: typeof PlannerView) => PlannerView | null;
+			getLeavesOfType?: (type: string) => WorkspaceLeaf[];
+		};
+		const active = workspace.getActiveViewOfType?.(PlannerView) ?? null;
+		const leaf = workspace.getLeavesOfType?.(PLANNER_VIEW)?.[0];
+		const view = active ?? (leaf?.view instanceof PlannerView ? leaf.view : null);
+		const context = view?.getExportContext?.() ?? {
+			mode: 'week' as const,
+			date: todayYmd(),
+			weekStyle: this.settings.weekStyle,
+			project: null,
+		};
+		const { openExportModal } = await import('./views/ExportModal');
+		openExportModal(this, context);
+	}
 
 	closeSettings(): void {
 		(this.app as unknown as { setting?: { close: () => void } }).setting?.close();

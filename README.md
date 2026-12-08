@@ -21,6 +21,12 @@ Each project overview module can be hidden separately in settings.
 
 No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Repeating tasks support daily, weekday, weekly and monthly rules; completing or cancelling an occurrence can create the next one.
 
+## New in 1.1.0
+
+- **Export your planner.** Save a week, month or project as a high-resolution PNG or PDF. Choose a date range to collect weekly and monthly pages into one PDF. Desktop PDF keeps selectable text when native printing is available; mobile uses image pages.
+- **Keep your existing notes.** Day Planner time entries and Periodic Notes weekly settings remain compatible. Preview a Full Calendar event folder before importing supported events, spans and repeating tasks; source files stay intact, existing imports are skipped, and the import can be undone.
+- **Start with the planner open.** On a fresh desktop install, the weekly planner and Today sidebar open together. The 12-step guide uses sample data. Weekly focus and monthly goals also read plain paragraphs under their configured headings, alongside lists and checkboxes.
+
 ## Core views
 
 ### Weekly spread and Today sidebar
@@ -61,7 +67,7 @@ Categories associate a top-level tag with a display name and color. A note's fir
 
 ## Start planning
 
-1. Enable LexDays and open its planner or Today sidebar from the command palette. The first-run guide uses fictional notes in an isolated demonstration, without creating notes in your vault.
+1. Enable LexDays. A fresh desktop install opens the weekly planner and Today sidebar together; on mobile, open them from the command palette. The 12-step first-run guide uses fictional notes in an isolated demonstration, without creating notes in your vault.
 2. Check the Daily notes settings: choose LexDays-managed notes or the core Daily notes configuration, then set the folder and optional template. Without a template, LexDays supplies a basic note structure.
 3. Write in the Today composer, or add a task on a day in the weekly spread. Use the composer mode to switch between quick notes, tasks and daily summaries.
 4. Open Projects for the overview; choose or create a project to see its detail page. Link tasks and events to the project to collect them there.

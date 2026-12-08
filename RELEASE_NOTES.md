@@ -1,5 +1,69 @@
 # Release notes / 版本说明
 
+## 1.1.0
+
+### 中文
+
+这次更新让手账可以导出，也让已有日历和周记更容易接着用。
+
+#### 手账图片与多页 PDF
+
+- 在手账「更多 → 导出…」中，把周八格、周时间轴、月历或项目页保存为高清 PNG、PDF。
+- 选日期范围，把周页、月页放进同一份 PDF，最多 12 个月、66 页。周起始日跟随设置，长内容完整展开；短页适配 A4 横页，长页继续分页。
+- 图片保留当前主题；PDF 使用浅色页面。桌面原生打印可用时，PDF 保留可选中文字与矢量图表；移动端及打印不可用时使用图片 PDF。
+- 文件保存到库内附件目录，重名不覆盖；导出不改笔记正文。
+
+#### 保留 Full Calendar 历史
+
+- 在存储设置选择 Full Calendar 事件文件夹，先扫描预览，再确认导入支持的日程、跨天期间和重复待办。
+- 原文件保留，备注可通过来源双链打开；已有导入会跳过，不支持的记录列在预览里，整次写入可撤销。
+- 除了独立事件文件夹的预览导入，日记内的 `[startTime::]` / `[endTime::]` / `[allDay::]` 内联语法、`YYYY/YYYY-MM/` 年月子目录里的历史日记，以及旧总结标题别名，都能免改直读。
+- 继续兼容 Day Planner 的钟点日程写法与 Periodic Notes 的首次周记配置，不需要先改写旧笔记。
+
+#### 打开就能开始
+
+- 桌面首次安装同时打开周手账与侧栏「今天」；已有安装不额外开页。新手引导共 12 步（新增「本周重点」说明，演示过程不改动库内真实笔记）。
+- 周记「本周重点」、月记「本月目标」下直接写普通段落，也能显示在手账里；列表和复选框继续可用，编辑沿用原行格式。
+- 本周重点为空、但同周周记可能在其他目录时，可以直接打开候选笔记或检查存储设置，不会自动移动文件。
+
+需要 Obsidian **1.13.0+**，与 1.0.3 相同。更新时只替换 `main.js`、`manifest.json`、`styles.css`，保留 `data.json` 与所有笔记。
+
+### English
+
+This update adds planner exports and makes it easier to keep using existing calendar and weekly notes.
+
+#### Planner images and multipage PDFs
+
+- Use **More → Export…** to save a weekly spread, Week Timeline, month or project page as a high-resolution PNG or PDF.
+- Choose a date range to collect weekly and monthly pages into one PDF, up to 12 months and 66 pages. Your week-start setting is preserved. Content expands in full; short pages fit one landscape A4 sheet and longer pages continue across sheets.
+- PNG follows your current theme. PDF uses light pages. When native desktop printing is available, PDFs keep selectable text and vector charts; mobile and fallback PDFs use image pages.
+- Exports create new attachments without overwriting existing files or changing your notes.
+
+#### Keep Full Calendar history
+
+- Select a Full Calendar event folder in Storage settings, preview the scan, then import supported events, multi-day spans and repeating tasks.
+- Source files stay intact. Links retain access to source notes, existing imports are skipped, unsupported records appear in the preview, and the whole import can be undone.
+- In addition to previewing imports from a dedicated event folder, LexDays reads `[startTime::]` / `[endTime::]` / `[allDay::]` inline fields in daily notes, historical notes in `YYYY/YYYY-MM/` subfolders, and legacy summary heading aliases without changes to your notes.
+- Day Planner time-entry formats and the initial import of Periodic Notes weekly settings remain compatible, without rewriting old notes first.
+
+#### Start with the planner open
+
+- A fresh desktop install opens the weekly planner and Today sidebar together. Existing installations keep their workspace. The 12-step guide now includes Weekly focus and demonstrates each feature without changing the real notes in your vault.
+- Weekly focus and monthly goals read plain paragraphs under their configured headings as well as lists and checkboxes. Edits preserve the original line format.
+- If weekly focus is empty and a matching weekly note may be elsewhere, open that note or check Storage settings. LexDays does not move it automatically.
+
+Requires **Obsidian 1.13.0+**, unchanged from 1.0.3. When updating, replace only `main.js`, `manifest.json` and `styles.css`; keep `data.json` and all notes.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+74f410496fcb3e5e18a03398751f3e25b0f4f9a27c64390e300cf7f86af415e5  main.js
+913a4421714476eba54acbdd53565b9c8ef836e57fa12c8a61758a3fed10ed3b  manifest.json
+9607b8fff861b57ae28a1fcffa7a8ed68bea7d6fed47dba060f08a84144ad36c  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.0.3
 
 ### English

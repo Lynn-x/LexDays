@@ -67,8 +67,16 @@ import TimeInput from '../src/views/TimeInput.svelte';
 import Today from '../src/views/today/Today.svelte';
 import { TodayView } from '../src/views/TodayView';
 import { HabitModal } from '../src/views/today/HabitModal';
+import { FullCalendarImportModal } from '../src/views/FullCalendarImportModal';
+import type { FullCalendarImporter, CalendarImportPlan } from '../src/data/importers/fullCalendar';
+import { ExportModal } from '../src/views/ExportModal';
+import ExportStage from '../src/views/export/ExportStage.svelte';
+import { ExportError, EXPORT_VALIDATION } from '../src/domain/exportPages';
+import { ExportService } from '../src/data/export/service';
+import { sectionEntries } from '../src/domain/note';
 import { QuickNoteModal } from '../src/views/today/QuickNoteModal';
-import { categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
+import { categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, periodicEntryMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
+import WeekFocus from '../src/views/planner/WeekFocus.svelte';
 import { NewProjectModal, ProjectPicker, ProjectSwitchModal } from '../src/views/project/ProjectPicker';
 import { cancelPending, startPending } from '../src/views/range.svelte';
 import PendingInput from '../src/views/planner/PendingInput.svelte';
@@ -92,6 +100,7 @@ async function fixture() {
 	await index.build();
 	const plugin = {
 		app: h.app, settings, index, projects, actions,
+		exporter: new ExportService(h.app, () => settings.weekStart),
 		showLunar: () => showLunarDates(settings.showLunar),
 		onRefresh: () => () => {},
 		openProject: vi.fn(),
@@ -180,6 +189,7 @@ describe('Obsidian is the only display language source', () => {
 		expect(getLang()).toBe('en'); expect(plugin.showLunar()).toBe(false);
 		const commands = vi.mocked(plugin.addCommand).mock.calls.map(([command]) => command);
 		noChinese(commands.map((command) => command.name));
+		expect(commands.find((command) => command.id === 'export-planner')?.name).toBe('Export planner…');
 		const refresh = vi.fn(); plugin.onRefresh(refresh);
 		const poll = vi.mocked(window.setInterval).mock.calls[0]![0] as () => void;
 		getLanguage.mockReturnValue('zh-tw'); poll();
@@ -239,6 +249,29 @@ describe('English dictionary, dates, 24h time helper and initialization', () => 
 });
 
 describe('English settings, views, modals, menus, preset categories and tour', () => {
+	it('Calendar dates different from the note date still open the exact original source line', async () => {
+		const f = await fixture();
+		const file = f.add('Daily/2026-12-01.md', '## Legacy\n- Planning [startTime:: 09:00] [date:: 2026-12-05]');
+		await f.index.onCreated(file as never);
+		const schedule = f.index.schedulesOn(TODAY).find((s) => s.path === file.path)!;
+		scheduleMenu(f.plugin, schedule, { x: 0, y: 0 });
+		await Menu.latest.items.find((item) => item.title === t('打开原笔记'))?.click?.();
+		expect(f.openFile).toHaveBeenCalledWith(file, { eState: { line: 1 } });
+	});
+	it('Full Calendar preview uses translated counts, safety note and exclusive end boundary', () => {
+		setLang('en');
+		const h = vaultHarness();
+		const plan: CalendarImportPlan = { folder: 'Events', scanned: 6, schedules: 1, spans: 1, tasks: 2, existing: 1, skipped: 1, notes: [], writes: [], sources: new Map(), configuration: '' };
+		const modal = new FullCalendarImportModal(h.app, {} as FullCalendarImporter, plan);
+		modal.open();
+		const text = collectDomStrings(modal.modalEl);
+		noChinese(text);
+		expect(text.join(' ')).toContain('exclusive');
+		expect(text.join(' ')).toContain('source folder stays unchanged');
+		expect(text.join(' ')).toContain('Already present');
+		expect(collectInputTypes(modal.modalEl)).not.toContain('date');
+		expect(collectInputTypes(modal.modalEl)).not.toContain('time');
+	});
 	it.each(['zh', 'en'] as const)('renders every settings group from a %s vault, including storage placeholders and preset categories, without Chinese', async (savedLanguage) => {
 		const f = await fixture();
 		const savedStorage = storageDefaults(savedLanguage);
@@ -492,6 +525,16 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		noChinese(Menu.latest.items.map((i) => i.title));
 		spanMenu(f.plugin, 'Launch', TODAY, { x: 0, y: 0 }, { onRename: vi.fn() });
 		noChinese(Menu.latest.items.map((i) => i.title));
+		for (const checked of [false, true]) {
+			periodicEntryMenu(
+				f.plugin,
+				'Weekly/2026-W49.md',
+				{ line: 2, raw: 'Ship release', text: 'Ship release', checked, checkbox: checked },
+				{ x: 0, y: 0 },
+				{ onToggle: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() },
+			);
+			noChinese(Menu.latest.items.map((i) => i.title));
+		}
 		const paneMenu = new Menu();
 		TodayView.prototype.onPaneMenu.call({ plugin: f.plugin }, paneMenu as unknown as ObsidianMenu, 'sidebar-context-menu');
 		noChinese(paneMenu.items.map((i) => i.title));
@@ -544,14 +587,213 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 				noChinese(html);
 			}
 		}
+		// Render WeekFocus in empty, mismatch, and populated states in English:
+		for (const timeline of [false, true]) {
+			const emptyFocus = clean(render(WeekFocus, {
+				props: {
+					plugin: f.plugin,
+					weeklyDate: TODAY,
+					onReload: vi.fn(),
+					timeline,
+					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: false, mismatchWeeklyPath: null, focusEntries: [] },
+				},
+			}).body);
+			noChinese(emptyFocus);
+			expect(emptyFocus).toContain('Add focus to weekly note');
+
+			const mismatchFocus = clean(render(WeekFocus, {
+				props: {
+					plugin: f.plugin,
+					weeklyDate: TODAY,
+					onReload: vi.fn(),
+					timeline,
+					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: false, mismatchWeeklyPath: 'Archive/2026-W49.md', focusEntries: [] },
+				},
+			}).body);
+			noChinese(mismatchFocus);
+			expect(mismatchFocus).toContain('Focus may be in Archive/2026-W49.md');
+			expect(mismatchFocus).toContain('Open');
+			expect(mismatchFocus).toContain('Storage settings');
+			expect(mismatchFocus.indexOf('Focus may be in Archive/2026-W49.md')).toBeLessThan(mismatchFocus.indexOf('Add focus to weekly note'));
+
+			const existingEmptyFocus = clean(render(WeekFocus, {
+				props: {
+					plugin: f.plugin,
+					weeklyDate: TODAY,
+					onReload: vi.fn(),
+					timeline,
+					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: true, mismatchWeeklyPath: null, focusEntries: [] },
+				},
+			}).body);
+			noChinese(existingEmptyFocus);
+			expect(existingEmptyFocus).toContain('Add focus to weekly note');
+			expect(existingEmptyFocus).not.toContain('lp-focus-mismatch');
+
+			const populatedFocus = clean(render(WeekFocus, {
+				props: {
+					plugin: f.plugin,
+					weeklyDate: TODAY,
+					onReload: vi.fn(),
+					timeline,
+					weekly: {
+						expectedWeeklyPath: 'Weekly/2026-W49.md',
+						weeklyNoteExists: true,
+						mismatchWeeklyPath: null,
+						focusEntries: [
+							{ line: 1, raw: 'Write release notes', text: 'Write release notes', checked: false, checkbox: false },
+							{ line: 2, raw: '- [x] Tag v1.1', text: 'Tag v1.1', checked: true, checkbox: true },
+						],
+					},
+				},
+			}).body);
+			noChinese(populatedFocus);
+			expect(populatedFocus).toContain('Write release notes');
+			expect(populatedFocus).toContain('Tag v1.1');
+		}
 		const detail = projectDetail(f.plugin, 'Projects/Launch.md', TODAY)!;
 		expect(detail).not.toBeNull();
 		const html = clean(render(ProjectDetail, { props: { plugin: f.plugin, detail, today: TODAY } }).body);
 		noChinese(html); expect(html).toContain('Dec 31'); expect(html).toContain('26 days left');
 	});
 
-	it('runs all 11 tour steps & sandbox views in English with 0 Chinese leaks even when vault contains Chinese notes, habits, projects and preset categories', async () => {
-		expect(TOUR_STEPS).toHaveLength(11);
+	it('renders ExportModal (including Date range expanded state, dynamic week/month titles and all validation prompts) and ExportStage across all views with 0 Chinese characters and 0 native date/time inputs', async () => {
+		const f = await fixture();
+		f.settings.categories = defaultCategories('zh'); // Chinese-initialized preset categories must still render in English
+		f.settings.showLunar = true;
+		f.add('Habits/Read.md', '---\nfrequency: "每天"\nstart: "2026-11-01"\nshowInSidebar: true\n---\n');
+		f.settings.habitFolder = 'Habits';
+		const clean = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
+		expect('导出失败：{reason}' in translations.en).toBe(false);
+
+		// 1. ExportModal in Project Detail, Projects Overview, Week, Month, and expanded Date range states
+		unmountSpy.mockClear();
+		mountedPickers.length = 0;
+		const detailModal = new ExportModal(f.plugin, { mode: 'projects', date: TODAY, project: 'Projects/Launch.md' });
+		detailModal.open();
+		const detailStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(detailStrings);
+		expect(detailStrings.join('\n')).toContain('Export');
+		expect(detailStrings.join('\n')).toContain('Content');
+		expect(detailStrings.join('\n')).toContain('This week');
+		expect(detailStrings.join('\n')).toContain('This month');
+		expect(detailStrings.join('\n')).toContain('This project');
+		expect(detailStrings.join('\n')).toContain('Projects overview');
+		expect(detailStrings.join('\n')).toContain('Date range');
+		expect(detailStrings.join('\n')).toContain('Format');
+		expect(detailStrings.join('\n')).toContain('Image (PNG)');
+		expect(detailStrings.join('\n')).toContain('PDF');
+		expect(collectInputTypes(detailModal.modalEl)).not.toContain('date');
+		expect(collectInputTypes(detailModal.modalEl)).not.toContain('time');
+
+		// Switch to Date range (expanded state) and verify every inline validation prompt in English
+		detailModal.selectContent('range');
+		const rangeStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(rangeStrings);
+		expect(rangeStrings.join('\n')).toContain('Start');
+		expect(rangeStrings.join('\n')).toContain('End');
+		expect(rangeStrings.join('\n')).toContain('Pages');
+		expect(rangeStrings.join('\n')).toContain('Week');
+		expect(rangeStrings.join('\n')).toContain('Month');
+		expect(rangeStrings.join('\n')).toContain('Format');
+		expect(rangeStrings.join('\n')).toContain('PDF');
+		expect(collectInputTypes(detailModal.modalEl)).not.toContain('date');
+		expect(collectInputTypes(detailModal.modalEl)).not.toContain('time');
+
+		// Validation 1: reversed dates
+		detailModal.setStartDate('2026-12-20');
+		detailModal.setEndDate('2026-12-01');
+		const reversedStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(reversedStrings);
+		expect(reversedStrings.join('\n')).toContain('End date is before start date');
+
+		// Validation 2: > 12 months
+		detailModal.setStartDate('2026-01-01');
+		detailModal.setEndDate('2027-01-01');
+		const tooLongStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(tooLongStrings);
+		expect(tooLongStrings.join('\n')).toContain('Export up to 12 months');
+
+		// Validation 3: no page types selected
+		detailModal.setStartDate('2026-12-01');
+		detailModal.setEndDate('2026-12-31');
+		detailModal.setPageTypes(false, false);
+		const noTypesStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(noTypesStrings);
+		expect(noTypesStrings.join('\n')).toContain('Select at least one page type');
+
+		// Validation 4: invalid date
+		detailModal.setPageTypes(true, true);
+		detailModal.setEndDate('invalid');
+		const invalidDateStrings = collectDomStrings(detailModal.modalEl);
+		noChinese(invalidDateStrings);
+		expect(invalidDateStrings.join('\n')).toContain('Select valid dates');
+		detailModal.close();
+		expect(unmountSpy).toHaveBeenCalledTimes(2);
+
+		// Validation 5: empty project & runtime TOO_TALL_FOR_PNG + Exporting… state
+		const emptyProjModal = new ExportModal(f.plugin, { scope: { kind: 'project', projectPath: '' } });
+		emptyProjModal.open();
+		const emptyProjStrings = collectDomStrings(emptyProjModal.modalEl);
+		noChinese(emptyProjStrings);
+		expect(emptyProjStrings.join('\n')).toContain('Select a project');
+
+		emptyProjModal.selectContent('project-overview');
+		let releaseExport!: () => void;
+		const runSpy = vi.spyOn(f.plugin.exporter, 'run').mockImplementationOnce(
+			() => new Promise<never>((_, reject) => {
+				releaseExport = () => reject(new ExportError('TOO_TALL_FOR_PNG'));
+			}),
+		);
+		const pendingSubmit = emptyProjModal.submit();
+		const exportingStrings = collectDomStrings(emptyProjModal.modalEl);
+		noChinese(exportingStrings);
+		expect(exportingStrings.join('\n')).toContain('Exporting…');
+		releaseExport();
+		await pendingSubmit;
+		expect(runSpy).toHaveBeenCalledOnce();
+		const tallStrings = collectDomStrings(emptyProjModal.modalEl);
+		noChinese(tallStrings);
+		expect(tallStrings.join('\n')).toContain('Too long for an image. Choose PDF.');
+		emptyProjModal.close();
+
+		// Navigated to a non-current week/month in English: uses English weekTitle & yearMonth with 0 Chinese
+		const pastModal = new ExportModal(f.plugin, { mode: 'week', date: '2026-11-15', weekStart: 1 });
+		pastModal.open();
+		const pastStrings = collectDomStrings(pastModal.modalEl);
+		noChinese(pastStrings);
+		expect(pastStrings.join('\n')).toContain('Nov 9 – 15, 2026');
+		expect(pastStrings.join('\n')).toContain('November 2026');
+		pastModal.close();
+
+		// Verify every EXPORT_VALIDATION constant translates cleanly without Chinese
+		for (const key of Object.values(EXPORT_VALIDATION)) noChinese(t(key));
+
+		// 2. ExportStage across all 5 read-only views (week grid, week timeline, month, project overview, project detail + empty fallback)
+		const stagePages = [
+			{ kind: 'week' as const, date: '2026-11-30', startDate: '2026-11-30', endDate: '2026-12-06', weekStyle: 'grid' as const },
+			{ kind: 'week' as const, date: '2026-11-30', startDate: '2026-11-30', endDate: '2026-12-06', weekStyle: 'timeline' as const },
+			{ kind: 'month' as const, date: '2026-12-01', startDate: '2026-12-01', endDate: '2026-12-31' },
+			{ kind: 'project' as const, projectOverview: true },
+			{ kind: 'project' as const, projectOverview: false, projectPath: 'Projects/Launch.md' },
+			{ kind: 'project' as const, projectOverview: false, projectPath: 'Projects/Missing.md' },
+		];
+		for (const page of stagePages) {
+			const stageHtml = clean(render(ExportStage, {
+				props: {
+					plugin: f.plugin,
+					page,
+					readonly: true,
+					initialWeekly: { expectedWeeklyPath: '', weeklyNoteExists: true, mismatchWeeklyPath: null, focusEntries: sectionEntries('## Focus\nShip v1.1 export\n- [x] Export reviewed', 'Focus') },
+					initialGoals: sectionEntries('## Goals\nLaunch\n- [x] Goal reviewed', 'Goals'),
+				},
+			}).body);
+			noChinese(stageHtml);
+			expect(stageHtml).not.toMatch(/<input\b[^>]*?\btype\s*=\s*['"](?:date|time)['"]/i);
+		}
+	});
+
+	it('runs all 12 tour steps & sandbox views in English with 0 Chinese leaks even when vault contains Chinese notes, habits, projects and preset categories', async () => {
+		expect(TOUR_STEPS).toHaveLength(12);
 		for (const step of TOUR_STEPS) {
 			for (const touch of [false, true]) {
 				const copy = stepCopy(step, touch);
@@ -611,6 +853,8 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		h.add('习惯/运动30分钟.md', '---\n频率: 每天\n开始: 2026-11-01\n显示在侧栏: true\n---\n');
 		h.add('项目/青柚咖啡品牌升级.md', `---\ntype: 项目\n状态: 进行中\n截止: ${TODAY}\n---\n## 里程碑\n- [ ] 定稿 📅 ${TODAY}\n`);
 		h.add('月记/2026-12.md', '## 本月目标\n- 完成品牌升级\n');
+		h.add('周记/2026-W49.md', '## 本周重点\n真实中文周重点\n');
+		h.add('归档/2026年第49周.md', '错位中文周记\n');
 		const index = new TaskIndex(h.app, () => settings);
 		const projects = new Projects(h.app);
 		const actions = new Actions(h.app, index, () => settings, projects);
@@ -626,7 +870,12 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 			noChinese(clean(render(Today, { props: { plugin } }).body));
 			for (const [mode, style] of [['week', 'grid'], ['week', 'timeline'], ['month', 'grid'], ['five', 'grid']] as const) {
 				settings.weekStyle = style;
-				noChinese(clean(render(Planner, { props: { plugin, view: {} as never, initial: TODAY, initialMode: mode, onDate: vi.fn() } }).body));
+				const page = clean(render(Planner, { props: { plugin, view: {} as never, initial: TODAY, initialMode: mode, onDate: vi.fn() } }).body);
+				noChinese(page);
+				if (mode === 'week') {
+					expect(page).toContain('Finalize the proposal draft');
+					expect(page).toContain('Hand off work before vacation');
+				}
 			}
 		}
 		index.leaveSandbox();
@@ -636,6 +885,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 
 /** Exact deferred-copy UI containers translated via t() at render time. */
 const DEFERRED: Record<string, string[]> = {
+	'domain/exportPages.ts': ['EXPORT_VALIDATION'],
 	'settings/tab.ts': ['TABS'], 'settings/groups.ts': ['PALETTES'],
 	'views/TodayView.ts': ['BLOCKS'], 'views/shared.ts': ['items'],
 	'views/planner/Planner.svelte': ['SEGS', 'WEEK_STYLES'],
@@ -678,8 +928,10 @@ const COMPAT_CJK: Record<string, readonly string[]> = {
 	'domain/share.ts': ['其他'],
 	'domain/task.ts': ['(来源', '（来源', '/[（(]来源[:：][^)）]*[)）]/'],
 	'domain/timeline.ts': ['/：/g'],
+	// Existing note filename syntax; these fragments are never displayed as UI copy.
+	'domain/weeklyPath.ts': ['|年第', '周)(?![0-9A-Za-z])'],
 	'data/actions.ts': ['心情', '习惯', '频率', '开始', '结束', '显示在侧栏'],
-	'data/dailyNotes.ts': ['YYYY年MM月'],
+	'data/dailyNotes.ts': ['YYYY年MM月', 'YYYY年', 'MM月'],
 	'data/habits.ts': ['频率', '开始', '结束', '显示在侧栏', '习惯'],
 	'data/index.ts': ['心情', '习惯'],
 	'data/projects.ts': ['/主页$/'],

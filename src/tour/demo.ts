@@ -1,7 +1,7 @@
 // 新手引导的示例内容：几篇只存在内存里的日记正文，交给索引照常解析（见 TaskIndex.enterSandbox）。
 // 故意放得少：一周里 4 条待办、3 段日程、1 条期间，只有今天有快速笔记和今日总结。
 import { weekDays } from '../domain/dates';
-import { normalizeHeading } from '../domain/note';
+import { normalizeHeading, type SectionEntry } from '../domain/note';
 import { scheduleLine } from '../domain/schedule';
 import type { Category } from '../domain/category';
 import type { SandboxNote } from '../data/index';
@@ -76,4 +76,14 @@ export function demoNotes(today: string, s: DemoSettings, tr: (zh: string) => st
 		content: [...section(s.summaryHeading, d.summary), ...section(s.scheduleHeading, d.schedules), ...section(s.tasksHeading, d.tasks), ...section(s.notesHeading, d.memos)].join('\n'),
 		frontmatter: { ...(d.tags.length ? { tags: d.tags } : {}), ...(d.mood ? { mood: d.mood } : {}) },
 	}));
+}
+
+/** 引导沙盒里的「本周重点」内存示例：一条列表、一条普通行，退出引导后零残留。 */
+export function demoFocusEntries(tr: (zh: string) => string): SectionEntry[] {
+	const first = tr('敲定方案初稿');
+	const second = tr('休年假前交接手头工作');
+	return [
+		{ line: 1, raw: `- ${first}`, text: first, checked: false, checkbox: false },
+		{ line: 2, raw: second, text: second, checked: false, checkbox: false },
+	];
 }

@@ -9,6 +9,9 @@ import { FontSuggest } from './fontSuggest';
 import { CHROMATIC_COLORS, COLORS, colorLabel, type ColorKey } from '../domain/colors';
 import { cleanCategories } from '../domain/category';
 import type LexDaysPlugin from '../main';
+import { FullCalendarImporter } from '../data/importers/fullCalendar';
+import { FullCalendarImportModal } from '../views/FullCalendarImportModal';
+import { showToast } from '../data/toast';
 
 /** 设置页读写值（给自己画控件的项用） */
 export interface SettingIO {
@@ -113,6 +116,7 @@ export function dailyGroup(app: App, settings: () => LexDaysSettings): SettingDe
 			{ name: t('日记命名'), visible: independent, control: { type: 'text', key: 'dailyFormat', placeholder: 'YYYY-MM-DD', validate: notEmpty } },
 			{ name: t('日记模板'), visible: independent, control: { type: 'text', key: 'dailyTemplate' } },
 			{ name: t('今日总结写在'), control: { type: 'text', key: 'summaryHeading', placeholder: storageDefaults(getLang()).summaryHeading, validate: notEmpty } },
+			{ name: t('兼容历史总结标题'), desc: t('多个标题用逗号分隔；仍兼容五年日记'), control: { type: 'text', key: 'summaryAliases' } },
 			{ name: t('待办写在'), control: { type: 'text', key: 'tasksHeading', placeholder: storageDefaults(getLang()).tasksHeading, validate: notEmpty } },
 			{ name: t('快速笔记写在'), desc: t('格式 - HH:mm 内容'), control: { type: 'text', key: 'notesHeading', placeholder: storageDefaults(getLang()).notesHeading, validate: notEmpty } },
 			{ name: t('周记放在'), visible: flat, desc: t('留空则与日记同目录'), control: { type: 'folder', key: 'weeklyFolder', placeholder: t('留空则与日记同目录') } },
@@ -133,6 +137,23 @@ export function advancedStorageGroup(): SettingDefinitionItem {
 			control: { type: 'textarea', key: 'skipHeadings' },
 		}],
 	};
+}
+
+export function fullCalendarGroup(plugin: LexDaysPlugin): SettingDefinitionItem {
+	return { type: 'group', heading: t('Full Calendar 导入'), items: [
+		{ name: t('事件文件夹'), control: { type: 'folder', key: 'fullCalendarFolder' } },
+		{ name: t('导入'), render: (setting) => {
+			setting.addButton((button) => button.setButtonText(t('扫描并预览导入')).onClick(async () => {
+				button.setDisabled(true);
+				try {
+					const importer = new FullCalendarImporter(plugin.app, plugin.index, plugin.actions.writer);
+					const plan = await importer.scan(plugin.settings.fullCalendarFolder);
+					new FullCalendarImportModal(plugin.app, importer, plan).open();
+				} catch (e) { showToast(t('扫描失败：{e}', { e: e instanceof Error ? e.message : String(e) })); }
+				finally { button.setDisabled(false); }
+			}));
+		} },
+	] };
 }
 
 export function spansGroup(): SettingDefinitionItem {
