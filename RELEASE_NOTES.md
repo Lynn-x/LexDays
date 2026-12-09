@@ -1,5 +1,31 @@
 # Release notes / 版本说明
 
+## 1.2.1
+
+### 中文
+
+- 修复部分主题或中文字体回退下，导出 PNG 的年度分区标题、期间名称末字换行、重叠的问题。
+- 导出时保持项目双图并排，日期范围仍在统计行右侧。
+
+需要 Obsidian **1.13.0+**。更新时只替换 `main.js`、`manifest.json`、`styles.css`，保留 `data.json` 和所有笔记。
+
+### English
+
+- Fixed PNG exports where Chinese section headings or span names wrapped at the last character and overlapped under some themes or fallback fonts.
+- Project exports keep the two charts side by side and the date range on the right of the statistics row.
+
+Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `styles.css`; keep `data.json` and all notes.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+c30b4a4e59606cdd74d6cd4df45b701ec9c642c880551645bc41f3055883d6e1  main.js
+ad34b5bd353c95d3ce1ed76cf4723ad2b7300160341beeefa0f8fef55681b821  manifest.json
+5890e40114d73742a9eaf889894389cc292f55d236ee49a3d68fd1625862cf3d  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.2.0
 
 ### 中文
@@ -22,13 +48,13 @@ Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `sty
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 b2e8ed247603e8bcf6b3e1e34906140e67ba75a5a9a35b239c7a674bcddc8a78  main.js
 1116d9a8427435e6ca442fe1b8b4bf7207b62ae253e765b212f23808b72ed551  manifest.json
 1f8fdde39623eed3ea0d9cb11cf95a4a02f29a60eda3822b327f279f5165f30d  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.1.1
 
@@ -48,13 +74,13 @@ Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `sty
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 4c1772ae29f1278873a1fd8aabd8b94ee63e42e95172f3fd1481792a15203722  main.js
 3577136c24670c23311b65ef129f7ac6b9629c96734e8479a22c2b3e0792ba03  manifest.json
 7f1ae6d019a3d184dfec02ac412f10b624a780ee572d47c72a2b6450c2a17b1f  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.1.0
 
@@ -112,13 +138,13 @@ Requires **Obsidian 1.13.0+**, unchanged from 1.0.3. When updating, replace only
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 74f410496fcb3e5e18a03398751f3e25b0f4f9a27c64390e300cf7f86af415e5  main.js
 913a4421714476eba54acbdd53565b9c8ef836e57fa12c8a61758a3fed10ed3b  manifest.json
 9607b8fff861b57ae28a1fcffa7a8ed68bea7d6fed47dba060f08a84144ad36c  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.0.3
 
@@ -140,13 +166,13 @@ Requires **Obsidian 1.13.0+**, unchanged from 1.0.3. When updating, replace only
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 3e3d40398b23a25f4a02102dad5fd05684da03f25d92a559c691c19e30bb7609  main.js
 c25f02f58e29452979c10839b9e2ae3c917d54a699708770556b9cdd0b014f10  manifest.json
 99db8b64942e01a7c44a8900658f49b15ea73cd5c503f2d069cac7863e3b5b73  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.0.2
 
@@ -166,13 +192,13 @@ c25f02f58e29452979c10839b9e2ae3c917d54a699708770556b9cdd0b014f10  manifest.json
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 55648871c913472e9f0f11e1fc2f13d0bb1d64f272fa63d3730fc7dcd5f487b2  main.js
 f195c9505bd8e5595faa88d4702d14350ab9e2a27f6a959015bd86e01cd63099  manifest.json
 5693c52c193c4b7bae320314beac32a645f30345cb59ca87f454e68ab6b9f44c  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.0.1
 
@@ -192,13 +218,13 @@ f195c9505bd8e5595faa88d4702d14350ab9e2a27f6a959015bd86e01cd63099  manifest.json
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 2185cc799e9ce43178ec5d1e7ae2331f37a238af7c558206a3eac4b4ea73a8d2  main.js
 925ba105253264bbb78e53751da2bdd5a9f85e0208f7a03af8fbbe5dee362709  manifest.json
 7da6b5f41315b6503cadd2dd80ba512cf99e6058b63030f6d0578c3d9e1ceeb4  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.0.0
 

@@ -340,7 +340,7 @@ body.planner-script.planner-script-greatvibes .lp-big .lp-l1 .lp-w-en { font-siz
 /* 小标题（本周重点、里程碑……）：和侧栏的 .lp-sec 同一种——正文字号、加粗、二级墨 */
 .lp-label { font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); color: var(--lp-ink-2); margin-top: var(--lp-sp-4); }
 .lp-cell > .lp-sec { margin: var(--lp-sp-3) 0 0; gap: var(--lp-sp-2); flex-wrap: nowrap; white-space: nowrap; }
-.lp-cell > .lp-sec > span:first-child, .lp-tl2-week .lp-tl2-head > .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-cell > .lp-sec > span:first-child, .lp-tl2-week .lp-tl2-head > .w { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-cell > .lp-sec > .lp-act, .lp-tl2-week .lp-tl2-head > .lp-act { flex: none; white-space: nowrap; }
 .lp-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; font-size: var(--lp-t-body); line-height: var(--lp-lh-body); margin-top: var(--lp-sp-1); }
 .lp-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: 0; }
@@ -441,6 +441,7 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-strip .n.is-sat { color: var(--lp-sat); } .lp-strip .n.is-sun { color: var(--lp-sun); }
 .lp-strip .dot { width: var(--lp-sp-1); height: var(--lp-sp-1); border-radius: 50%; background: var(--text-faint); margin: var(--lp-sp-1) auto 0; opacity: .6; }
 .lp-sec { display: flex; justify-content: space-between; align-items: baseline; margin: var(--lp-sp-4) 0 var(--lp-sp-2); font-size: var(--lp-t-body); color: var(--lp-ink-2); font-weight: var(--lp-fw-strong); }
+.lp-sec > span:first-child { white-space: nowrap; flex-shrink: 0; }
 .lp-sec .lp-act, .lp-tl2-head .lp-act { font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); color: var(--text-accent); white-space: nowrap; }
 /* 待办一条一行（照 Obsidian 文件列表、Todoist 列表行）：右边灰字是项目或日期，太长截断；过期只把日期标红 */
 /* 一行的高度是 --lp-row，复选框、文字、右边的小字自动同一条中线；鼠标停住、原地改字时底色往两边伸出去，行高不变 */
@@ -3358,7 +3359,7 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
 }
 .lp-yr-head { flex: none; display: flex; flex-direction: column; }
 .lp-yr-figs { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lp-sp-2) var(--lp-sp-6); }
-.lp-yr-fig { font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-2); white-space: nowrap; }
+.lp-yr-fig { flex-shrink: 0; font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-2); white-space: nowrap; }
 .lp-yr-num {
   font-family: var(--lp-num);
   font-size: var(--lp-t-heading);
@@ -3423,6 +3424,7 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   white-space: nowrap;
 }
 .lp-yr-mlabel {
+  flex-shrink: 0;
   padding-right: var(--lp-sp-2);
   font-size: var(--lp-t-meta);
   line-height: var(--lp-lh-body);
@@ -3572,6 +3574,7 @@ body .lp-view .lp-yr button.lp-yr-hab-name:not(.clickable-icon) {
 .lp-yr-mcell.is-lv3 { background: color-mix(in oklab, var(--lp-pc, var(--lp-accent)) 75%, var(--lp-page)); box-shadow: none; }
 .lp-yr-mcell.is-lv4 { background: var(--lp-pc, var(--lp-accent)); box-shadow: none; }
 .lp-yr-hab-cnt {
+  flex-shrink: 0;
   font-family: var(--lp-num);
   font-size: var(--lp-t-meta);
   line-height: var(--lp-lh-body);
@@ -3630,7 +3633,7 @@ body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon):hover {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lp-yr-span > .lp-ink { min-width: 0; overflow-wrap: anywhere; }
+.lp-yr-span > .lp-ink { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .lp-yr-notes {
   display: grid;
@@ -3651,6 +3654,7 @@ body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon):hover {
 }
 .lp-yr-mname,
 body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon) {
+  flex-shrink: 0;
   font-size: var(--lp-t-body);
   line-height: var(--lp-lh-body);
   color: var(--lp-ink-2);
@@ -3693,6 +3697,7 @@ body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon) {
 .lp-export-check input[type='checkbox'] { margin: 0; }
 
 /* 导出舞台只在离屏布局；printToPDF 切打印媒体时才露出独立的打印区。 */
+.lp-export.lp-export-probe { display: none !important; }
 .lp-export, .lp-export-print, .lp-export-theme {
   position: fixed; right: calc(100% + 1em); top: 0; pointer-events: none;
 }

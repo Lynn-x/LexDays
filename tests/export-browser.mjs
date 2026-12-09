@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { snapshotReflowRegression } from './export-snapshot-browser.mjs';
 
 const dir = path.resolve('scratch/export-browser');
 await mkdir(dir, { recursive: true });
@@ -100,6 +101,11 @@ try {
   await send('Page.navigate', { url: pathToFileURL(path.join(dir, 'index.html')).href });
   for (let i = 0; i < 100 && !await evaluate('Boolean(window.engine)'); i++) await new Promise((resolve) => setTimeout(resolve, 100));
   await send('Runtime.addBinding', { name: 'nativePrint' });
+  const snapshotLayout = await evaluate(`(${snapshotReflowRegression.toString()})()`);
+  await writeFile(path.join(dir, 'snapshot-reflow.json'), JSON.stringify(snapshotLayout, null, 2));
+  for (const result of snapshotLayout) for (const [key, value] of Object.entries(result)) {
+    if (key !== 'font') assert.equal(value, true, result.font + ': ' + key);
+  }
   const themeRegression = await evaluate(`(async () => {
     const style = document.getElementById('plugin-css'), current = style.textContent;
     const baseline = ${JSON.stringify(baseline)};
@@ -227,6 +233,7 @@ try {
   }
   execFileSync('python', ['tests/export-pdf-artifacts.py', dir], { stdio: 'inherit' });
   results.themeRegressionChecks = themeRegression;
+  results.snapshotLayout = snapshotLayout;
   results.periodicLayout = periodicLayout;
   results.summaryLayout = summaryLayout;
   await writeFile(path.join(dir, 'results.json'), JSON.stringify(results, null, 2));

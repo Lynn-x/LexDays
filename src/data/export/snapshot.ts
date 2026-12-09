@@ -1,6 +1,7 @@
 import { ExportError } from '../../domain/exportPages';
 import { exportDeadline } from './runtime';
 import { fontWeightsMatch } from './styles';
+import { readFlowLayout } from './layout';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const URLS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
@@ -21,6 +22,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 	const win = doc.defaultView;
 	if (!win) throw new ExportError('RASTER_FAILED');
 	await waitForExportAssets(element);
+	const layout = readFlowLayout(element);
 	const assets = new Map<string, Promise<string>>();
 	const fragments = new Set<string>();
 	const pseudoRules: string[] = [];
@@ -74,7 +76,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		// node. The longhand computed values below already contain their result.
 		for (const prop of computed) {
 			if (prop.startsWith('--')) continue;
-			const value = computed.getPropertyValue(prop);
+			const value = layout.get(source)?.get((pseudo ?? '') + prop) ?? computed.getPropertyValue(prop);
 			values.push(`${prop}:${value.includes('url(') ? await inline(value) : value};`);
 		}
 		declarations.cssText = values.join('');
