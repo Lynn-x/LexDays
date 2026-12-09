@@ -19,9 +19,13 @@ export const EXPORT_VALIDATION = {
 	reversed: '结束日期早于开始日期', tooLong: '最多导出 12 个月', noTypes: '请至少选择一种页面', invalidDate: '请选择有效日期', noProject: '请选择项目',
 } as const;
 export type ExportValidationError = (typeof EXPORT_VALIDATION)[keyof typeof EXPORT_VALIDATION];
-export type ExportErrorCode = ExportValidationError | 'TOO_TALL_FOR_PNG' | 'RASTER_FAILED' | 'ASSET_LOAD_FAILED' | 'EMPTY_EXPORT' | 'RANGE_REQUIRES_PDF' | 'INVALID_PDF_IMAGE';
+export type ExportErrorCode = ExportValidationError | 'TOO_TALL_FOR_PNG' | 'RASTER_FAILED' | 'ASSET_LOAD_FAILED' | 'EMPTY_EXPORT' | 'RANGE_REQUIRES_PDF' | 'INVALID_PDF_IMAGE' | 'SAVE_FAILED';
+export type ExportFailureReason = 'ASSET_TIMEOUT' | 'IMAGE_LOAD' | 'IMAGE_TIMEOUT' | 'IMAGE_RENDER' | 'IMAGE_SAVE';
 export class ExportError extends Error {
-	constructor(public readonly code: ExportErrorCode) { super(code); this.name = 'ExportError'; }
+	readonly cause?: unknown;
+	constructor(public readonly code: ExportErrorCode, public readonly reason?: ExportFailureReason, cause?: unknown) {
+		super(code); this.name = 'ExportError'; this.cause = cause;
+	}
 }
 export const MAX_EXPORT_PAGES = 66;
 

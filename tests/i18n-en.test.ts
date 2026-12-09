@@ -587,7 +587,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 				noChinese(html);
 			}
 		}
-		// Render WeekFocus in empty, mismatch, and populated states in English:
+		// Render WeekFocus in empty and populated states in English:
 		for (const timeline of [false, true]) {
 			const emptyFocus = clean(render(WeekFocus, {
 				props: {
@@ -595,26 +595,14 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 					weeklyDate: TODAY,
 					onReload: vi.fn(),
 					timeline,
-					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: false, mismatchWeeklyPath: null, focusEntries: [] },
+					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: false, focusEntries: [] },
 				},
 			}).body);
 			noChinese(emptyFocus);
 			expect(emptyFocus).toContain('Add focus to weekly note');
 
-			const mismatchFocus = clean(render(WeekFocus, {
-				props: {
-					plugin: f.plugin,
-					weeklyDate: TODAY,
-					onReload: vi.fn(),
-					timeline,
-					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: false, mismatchWeeklyPath: 'Archive/2026-W49.md', focusEntries: [] },
-				},
-			}).body);
-			noChinese(mismatchFocus);
-			expect(mismatchFocus).toContain('Focus may be in Archive/2026-W49.md');
-			expect(mismatchFocus).toContain('Open');
-			expect(mismatchFocus).toContain('Storage settings');
-			expect(mismatchFocus.indexOf('Focus may be in Archive/2026-W49.md')).toBeLessThan(mismatchFocus.indexOf('Add focus to weekly note'));
+			expect(emptyFocus).not.toContain('Focus may be in');
+			expect(emptyFocus).not.toContain('Storage settings');
 
 			const existingEmptyFocus = clean(render(WeekFocus, {
 				props: {
@@ -622,7 +610,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 					weeklyDate: TODAY,
 					onReload: vi.fn(),
 					timeline,
-					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: true, mismatchWeeklyPath: null, focusEntries: [] },
+					weekly: { expectedWeeklyPath: 'Weekly/2026-W49.md', weeklyNoteExists: true, focusEntries: [] },
 				},
 			}).body);
 			noChinese(existingEmptyFocus);
@@ -638,7 +626,6 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 					weekly: {
 						expectedWeeklyPath: 'Weekly/2026-W49.md',
 						weeklyNoteExists: true,
-						mismatchWeeklyPath: null,
 						focusEntries: [
 							{ line: 1, raw: 'Write release notes', text: 'Write release notes', checked: false, checkbox: false },
 							{ line: 2, raw: '- [x] Tag v1.1', text: 'Tag v1.1', checked: true, checkbox: true },
@@ -649,6 +636,28 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 			noChinese(populatedFocus);
 			expect(populatedFocus).toContain('Write release notes');
 			expect(populatedFocus).toContain('Tag v1.1');
+			expect(populatedFocus).toContain('lp-focus-del');
+			expect(populatedFocus).toContain('aria-label="Delete"');
+
+			const readonlyFocus = clean(render(WeekFocus, {
+				props: {
+					plugin: f.plugin,
+					weeklyDate: TODAY,
+					onReload: vi.fn(),
+					timeline,
+					readonly: true,
+					weekly: {
+						expectedWeeklyPath: 'Weekly/2026-W49.md',
+						weeklyNoteExists: true,
+						focusEntries: [
+							{ line: 1, raw: 'Write release notes', text: 'Write release notes', checked: false, checkbox: false },
+							{ line: 2, raw: '- [x] Tag v1.1', text: 'Tag v1.1', checked: true, checkbox: true },
+						],
+					},
+				},
+			}).body);
+			noChinese(readonlyFocus);
+			expect(readonlyFocus).not.toContain('lp-focus-del');
 		}
 		const detail = projectDetail(f.plugin, 'Projects/Launch.md', TODAY)!;
 		expect(detail).not.toBeNull();
@@ -783,11 +792,12 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 					plugin: f.plugin,
 					page,
 					readonly: true,
-					initialWeekly: { expectedWeeklyPath: '', weeklyNoteExists: true, mismatchWeeklyPath: null, focusEntries: sectionEntries('## Focus\nShip v1.1 export\n- [x] Export reviewed', 'Focus') },
+					initialWeekly: { expectedWeeklyPath: '', weeklyNoteExists: true, focusEntries: sectionEntries('## Focus\nShip v1.1 export\n- [x] Export reviewed', 'Focus') },
 					initialGoals: sectionEntries('## Goals\nLaunch\n- [x] Goal reviewed', 'Goals'),
 				},
 			}).body);
 			noChinese(stageHtml);
+			expect(stageHtml).not.toContain('lp-focus-del');
 			expect(stageHtml).not.toMatch(/<input\b[^>]*?\btype\s*=\s*['"](?:date|time)['"]/i);
 		}
 	});
@@ -928,8 +938,6 @@ const COMPAT_CJK: Record<string, readonly string[]> = {
 	'domain/share.ts': ['其他'],
 	'domain/task.ts': ['(来源', '（来源', '/[（(]来源[:：][^)）]*[)）]/'],
 	'domain/timeline.ts': ['/：/g'],
-	// Existing note filename syntax; these fragments are never displayed as UI copy.
-	'domain/weeklyPath.ts': ['|年第', '周)(?![0-9A-Za-z])'],
 	'data/actions.ts': ['心情', '习惯', '频率', '开始', '结束', '显示在侧栏'],
 	'data/dailyNotes.ts': ['YYYY年MM月', 'YYYY年', 'MM月'],
 	'data/habits.ts': ['频率', '开始', '结束', '显示在侧栏', '习惯'],

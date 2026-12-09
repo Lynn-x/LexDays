@@ -38,7 +38,7 @@ function canvasRaster() {
 		toBlob: (callback: BlobCallback) => callback(new Blob([new Uint8Array([255, 216, 128, 255, 217])], { type: 'image/jpeg' })),
 	} as unknown as HTMLCanvasElement));
 }
-beforeEach(() => { vi.clearAllMocks(); Platform.isDesktopApp = false; setLang('zh'); });
+beforeEach(() => { vi.stubGlobal('window', globalThis); vi.clearAllMocks(); Platform.isDesktopApp = false; setLang('zh'); });
 afterEach(() => setLang('zh'));
 
 describe('PDF export selection and recovery', () => {
@@ -157,10 +157,17 @@ describe('attachment save and service lifecycle', () => {
 		expect(message).toBe('已导出到 ' + file.path); expect(label).toBe('打开');
 		await open!(); expect(openFile).toHaveBeenCalledWith(file);
 	});
-	it('does not show a success toast if createBinary fails', async () => {
+	it.each(['path', 'binary'])('wraps %s save failures with a fixed reason and keeps the original cause', async (stage) => {
 		const { app } = appMock();
-		app.vault.createBinary.mockRejectedValueOnce(new Error('exists'));
-		await expect(saveExport(app as unknown as App, 'A.png', new Uint8Array())).rejects.toThrow('exists');
+		const cause = new Error("ENOENT: no such file or directory, open 'Z:\\example\\planner.png'");
+		if (stage === 'path') app.fileManager.getAvailablePathForAttachment.mockRejectedValueOnce(cause);
+		else app.vault.createBinary.mockRejectedValueOnce(cause);
+		const error: unknown = await saveExport(app as unknown as App, 'A.png', new Uint8Array()).catch((error: unknown) => error);
+		expect(error).toBeInstanceOf(ExportError);
+		expect(error).toMatchObject({ code: 'SAVE_FAILED', cause });
+		expect(exportErrorMessage(error)).toBe('无法导出此页面：文件无法保存');
+		setLang('en');
+		expect(exportErrorMessage(error)).toBe('Cannot export this page: the file cannot be saved');
 		expect(showToast).not.toHaveBeenCalled();
 	});
 	it('validates before mounting, selects the PNG theme, and always disposes after saving', async () => {
@@ -196,8 +203,9 @@ describe('attachment save and service lifecycle', () => {
 		vi.mocked(toPng).mockRejectedValueOnce(new ExportError('TOO_TALL_FOR_PNG'));
 		await expect(service.run({ kind: 'project', projectOverview: true }, 'png', render)).rejects.toMatchObject({ code: 'TOO_TALL_FOR_PNG' });
 		expect(dispose).toHaveBeenCalledOnce();
-		app.vault.createBinary.mockRejectedValueOnce(new Error('disk full'));
-		await expect(service.run({ kind: 'month', date: '2026-12-01' }, 'png', render)).rejects.toThrow('disk full');
+		const cause = new Error('disk full');
+		app.vault.createBinary.mockRejectedValueOnce(cause);
+		await expect(service.run({ kind: 'month', date: '2026-12-01' }, 'png', render)).rejects.toMatchObject({ code: 'SAVE_FAILED', cause });
 		expect(dispose).toHaveBeenCalledTimes(2);
 	});
 	it('requests light pages for PDF and cleans up even when the renderer returns an incomplete set', async () => {
@@ -214,10 +222,36 @@ describe('attachment save and service lifecycle', () => {
 			expect(dispose).toHaveBeenCalledTimes(2);
 		} finally { print.mockRestore(); }
 	});
-	it('localizes errors without exposing internal exception messages', () => {
+	it('localizes known errors and uses format-neutral generation failures', () => {
 		expect(exportErrorMessage(new ExportError('TOO_TALL_FOR_PNG'))).toBe('内容太长，请选 PDF');
+		expect(exportErrorMessage(new ExportError('RASTER_FAILED', 'IMAGE_TIMEOUT'))).toBe('无法导出此页面：页面生成超时');
+		expect(exportErrorMessage(new ExportError('RASTER_FAILED', 'IMAGE_RENDER'))).toBe('无法导出此页面：页面生成失败');
 		setLang('en');
 		expect(exportErrorMessage(new ExportError('请至少选择一种页面'))).toBe('Select at least one page type');
-		expect(exportErrorMessage(new Error('internal details'))).toBe('Could not export this page');
+		expect(exportErrorMessage(new ExportError('RASTER_FAILED', 'IMAGE_TIMEOUT'))).toBe('Cannot export this page: page generation timed out');
+		expect(exportErrorMessage(new ExportError('RASTER_FAILED', 'IMAGE_RENDER'))).toBe('Cannot export this page: page generation failed');
+	});
+	it.each([
+		new Error('Disk full'),
+		new Error("ENOENT: no such file or directory, open 'Z:\\example\\planner.png'"),
+		new TypeError("Cannot read properties of null (reading 'getContext')"),
+		new Error('The source image could not be decoded.'),
+		new Error('磁盘已满'),
+		'Z:\\example\\planner.png',
+		{ message: 'private details' },
+		null,
+	])('never displays an unknown exception or local path: %s', (error) => {
+		expect(exportErrorMessage(error)).toBe('无法导出此页面：页面生成失败');
+		setLang('en');
+		expect(exportErrorMessage(error)).toBe('Cannot export this page: page generation failed');
+	});
+	it.each([
+		['Failed to fetch', '无法读取图片或字体', 'an image or font cannot be loaded'],
+		['Network error', '无法读取图片或字体', 'an image or font cannot be loaded'],
+		['SecurityError: Tainted canvas', '图片无法保存', 'the image cannot be saved'],
+	])('classifies %s without including its original message', (message, zh, en) => {
+		expect(exportErrorMessage(new Error(message))).toBe(`无法导出此页面：${zh}`);
+		setLang('en');
+		expect(exportErrorMessage(new Error(message))).toBe(`Cannot export this page: ${en}`);
 	});
 });

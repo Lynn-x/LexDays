@@ -7,12 +7,26 @@ import { createExportContainer, type ExportTheme } from './stage';
 import { t } from '../../i18n';
 
 export function exportErrorMessage(error: unknown): string {
-	if (!(error instanceof ExportError)) return t('无法导出此页面');
-	if (error.code === 'TOO_TALL_FOR_PNG') return t('内容太长，请选 PDF');
-	if (error.code === 'ASSET_LOAD_FAILED') return t('无法读取图片或字体');
-	if (error.code === 'RANGE_REQUIRES_PDF') return t('选择日期时请用 PDF');
-	if (['RASTER_FAILED', 'EMPTY_EXPORT', 'INVALID_PDF_IMAGE'].includes(error.code)) return t('无法导出此页面');
-	return t(error.code);
+	let reason: string;
+	if (error instanceof ExportError) {
+		if (error.code === 'TOO_TALL_FOR_PNG') return t('内容太长，请选 PDF');
+		if (error.code === 'RANGE_REQUIRES_PDF') return t('选择日期时请用 PDF');
+		if (error.reason) reason = {
+			ASSET_TIMEOUT: t('读取图片或字体超时'), IMAGE_LOAD: t('图片加载失败'), IMAGE_TIMEOUT: t('页面生成超时'), IMAGE_RENDER: t('页面生成失败'), IMAGE_SAVE: t('图片无法保存'),
+		}[error.reason];
+		else if (error.code === 'ASSET_LOAD_FAILED') reason = t('无法读取图片或字体');
+		else if (error.code === 'EMPTY_EXPORT') reason = t('没有可导出的内容');
+		else if (error.code === 'INVALID_PDF_IMAGE') reason = t('无法生成 PDF');
+		else if (error.code === 'RASTER_FAILED') reason = t('页面生成失败');
+		else if (error.code === 'SAVE_FAILED') reason = t('文件无法保存');
+		else return t(error.code);
+	} else {
+		const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+		if (/fetch|network|load failed/i.test(message)) reason = t('无法读取图片或字体');
+		else if (/security|taint/i.test(message)) reason = t('图片无法保存');
+		else reason = t('页面生成失败');
+	}
+	return t('无法导出此页面：{reason}', { reason });
 }
 
 export interface RenderedExport { pages: HTMLElement[]; dispose: () => void | Promise<void> }

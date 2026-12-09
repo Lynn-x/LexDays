@@ -11,8 +11,8 @@ A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes
 | View | What you can do |
 | --- | --- |
 | Today sidebar | Work through due and overdue tasks, schedule the undated inbox, check habits and browse a quick-note timeline. Write a quick note, task or daily summary in the composer, and choose a mood beside it. |
-| Week · eight-cell spread | See a focus cell and seven days across two pages. Add and edit tasks, quick notes and summaries on the page. |
-| Week · timeline | Plan by the hour, create timed events by dragging, and move events or tasks to another time or day. Multi-day spans appear as highlighter strokes across the dates. |
+| Week · eight-cell spread | See a focus cell and seven days across two pages. Add and edit tasks, quick notes and summaries on the page. Add, edit and delete weekly focus entries; changes go back to the weekly note. |
+| Week · timeline | Plan by the hour, create timed events by dragging, and move events or tasks to another time or day. Multi-day spans appear as highlighter strokes across the dates. Add, edit and delete weekly focus entries here too. |
 | Month | See monthly goals, tasks, events, spans and daily moods. Add a task or an event on a date, or drag across dates to write a span. |
 | Five-year diary | Compare the same date across five years. Read and edit bullet summaries alongside hand-drawn mood stickers, or open the original daily note. |
 | Projects | Open an overview, then a project's detail page for its goal, status, deadline, milestones, tasks and events. Use the paper-style calendar to pick dates. |
@@ -33,7 +33,7 @@ No other community plugin is required. LexDays can create and manage daily notes
 
 ![Weekly focus, seven daily cells and the Today sidebar](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-week-grid.jpg)
 
-The eight-cell spread puts weekly focus beside seven days of spans, events, tasks, quick-note timelines and bullet summaries; Today adds a mini week calendar, due and overdue tasks, habits, an undated inbox and a composer. Edit entries on the page, check tasks, or use the sidebar composer for quick notes, tasks and daily summaries. Edits return to the source Markdown line or record block, new daily entries go into that day's note, and weekly focus stays in the weekly note.
+The eight-cell spread puts weekly focus beside seven days of spans, events, tasks, quick-note timelines and bullet summaries; Today adds a mini week calendar, due and overdue tasks, habits, an undated inbox and a composer. Edit entries on the page, check tasks, or use the sidebar composer for quick notes, tasks and daily summaries. Edits return to the source Markdown line or record block, and new daily entries go into that day's note. In both weekly layouts, add or edit weekly focus entries directly, or choose Delete from an entry's menu to remove its original line from the weekly note. The bottom notice offers Undo to restore the exact text.
 
 ### Month spread
 

@@ -332,7 +332,7 @@ export class Actions {
 
 	/** path 和 entry 来自 Store 快照；设置变化后不重定向到另一篇笔记。 */
 	changePeriodicEntry(kind: PeriodicNoteKind, path: string, entry: SectionEntry, change: SectionEntryChange): Promise<boolean> {
-		return this.run(t('已改好'), (tx) => tx.modify(this.file(path), (content) =>
+		return this.run('remove' in change ? t('已删除') : t('已改好'), (tx) => tx.modify(this.file(path), (content) =>
 			changeSectionEntry(content, this.settings()[kind === 'weekly' ? 'focusHeading' : 'goalsHeading'], entry, change)));
 	}
 

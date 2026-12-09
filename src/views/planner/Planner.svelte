@@ -126,11 +126,10 @@
 		return isCurrentWeek && !plugin.index.sandboxed ? stalledProjects(plugin, todayYmd()) : [];
 	});
 
-	// 本周重点：统一经 Store 读取原行模型、存在状态与同周错位候选；沙盒仅展示内存示例
+	// 本周重点：统一经 Store 读取原行模型与存在状态；沙盒仅展示内存示例
 	let weeklyState = $state<WeeklyNoteState>({
 		expectedWeeklyPath: '',
 		weeklyNoteExists: false,
-		mismatchWeeklyPath: null,
 		focusEntries: [],
 	});
 	let weeklySeq = 0;
@@ -152,7 +151,6 @@
 			weeklyState = {
 				expectedWeeklyPath: expected,
 				weeklyNoteExists: false,
-				mismatchWeeklyPath: null,
 				focusEntries: [],
 			};
 			return;
@@ -167,7 +165,6 @@
 			return {
 				expectedWeeklyPath: week.expectedWeeklyPath,
 				weeklyNoteExists: true,
-				mismatchWeeklyPath: null,
 				focusEntries: demoFocusEntries(t),
 			};
 		}
@@ -175,7 +172,6 @@
 		return {
 			expectedWeeklyPath: week.expectedWeeklyPath,
 			weeklyNoteExists: false,
-			mismatchWeeklyPath: null,
 			focusEntries: [],
 		};
 	});

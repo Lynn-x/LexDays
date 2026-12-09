@@ -35,7 +35,7 @@
 	const week = $derived(page.kind === 'week' ? weekModel(plugin, page.date, { weekStart: page.weekStart ?? plugin.settings.weekStart }) : null);
 	const detail = $derived(page.kind === 'project' && !page.projectOverview && page.projectPath ? projectDetail(plugin, page.projectPath, today) : null);
 
-	const emptyWeekly = (): WeeklyNoteState => ({ expectedWeeklyPath: week?.expectedWeeklyPath ?? '', weeklyNoteExists: week?.weeklyNoteExists ?? false, mismatchWeeklyPath: null, focusEntries: [] });
+	const emptyWeekly = (): WeeklyNoteState => ({ expectedWeeklyPath: week?.expectedWeeklyPath ?? '', weeklyNoteExists: week?.weeklyNoteExists ?? false, focusEntries: [] });
 	let weekly = $state<WeeklyNoteState>(untrack(() => initialWeekly ?? emptyWeekly()));
 	$effect(() => {
 		if (page.kind !== 'week' || !week) { weekly = emptyWeekly(); return; }

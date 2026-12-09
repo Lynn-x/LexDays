@@ -325,6 +325,20 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		modal.close();
 	});
 
+	it('导出失败保留原始异常并在窗口显示简短原因', async () => {
+		const f = await setupVault();
+		const modal = new ExportModal(f.plugin, { date: TODAY });
+		modal.open();
+		const error = new Error('Failed to fetch');
+		vi.spyOn(f.exporter, 'run').mockRejectedValueOnce(error);
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(await modal.submit()).toBe(false);
+			expect(log).toHaveBeenCalledWith('[LexDays] Export failed:', error);
+			expect(rowByName(modal, '格式').querySelector('.setting-item-description')?.textContent).toBe('无法导出此页面：无法读取图片或字体');
+		} finally { log.mockRestore(); }
+	});
+
 	it('执行中置灰防连点（导出中…），TOO_TALL_FOR_PNG 引导切换 PDF，成功后自动关窗', async () => {
 		const f = await setupVault();
 		const modal = new ExportModal(f.plugin, { mode: 'projects', date: TODAY, project: '项目/01 星河主页.md' });
@@ -448,14 +462,14 @@ describe('ExportStage 离屏只读完整展开与 createStageRenderer 生命周�
 		await result.dispose();
 	});
 
-	it.each(['grid', 'timeline'] as const)('#89 × #92：%s 空态导出抑制错位提示与添加链，候选周记只查路径不读正文', async (weekStyle) => {
+	it.each(['grid', 'timeline'] as const)('#89 × #92：%s 空态导出隐藏添加链，不读取其他同周文件', async (weekStyle) => {
 		const f = await setupVault();
 		f.contents.set('周记/2026-W50.md', '## 本周重点\n');
 		f.add('归档/2026-w50.md', '## 本周重点\n错位正文不应读取\n');
 		f.cachedRead.mockClear();
 		vi.spyOn(f.exporter, 'createContainer').mockImplementation(async () => ({ element: new MockElement('div') as unknown as HTMLElement, dispose: vi.fn() }));
 		const result = await createStageRenderer(f.plugin, {} as Document)(pagesFor({ kind: 'week', date: TODAY, weekStyle }), 'current');
-		expect(mountedStages[0]!.props.initialWeekly).toMatchObject({ mismatchWeeklyPath: '归档/2026-w50.md', focusEntries: [] });
+		expect(mountedStages[0]!.props.initialWeekly).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: true, focusEntries: [] });
 		noPeriodicActions(mountedStages[0]!.html);
 		expect(mountedStages[0]!.html).not.toContain('归档/');
 		expect(f.cachedRead.mock.calls.map(([file]) => file.path)).toEqual(['周记/2026-W50.md']);

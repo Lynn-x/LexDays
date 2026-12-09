@@ -1,14 +1,18 @@
 import { ExportError } from '../../domain/exportPages';
+import { exportDeadline } from './runtime';
+import { fontWeightsMatch } from './styles';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const URLS = /url\(["']?([^"')]+)["']?\)/g;
+const URLS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
 let serial = 0;
 
 export async function waitForExportAssets(element: HTMLElement): Promise<void> {
 	try {
-		await element.ownerDocument.fonts.ready;
-		await Promise.all([...element.querySelectorAll('img')].map((img) => img.decode()));
-	} catch { throw new ExportError('ASSET_LOAD_FAILED'); }
+		await exportDeadline(Promise.all([element.ownerDocument.fonts.ready, ...[...element.querySelectorAll('img')].map((img) => img.decode())]), 'ASSET_TIMEOUT');
+	} catch (error) {
+		if (error instanceof ExportError) throw error;
+		throw new ExportError('ASSET_LOAD_FAILED', 'IMAGE_LOAD', error);
+	}
 }
 
 /** A static clone: resolved CSS, pseudo elements, local SVG defs, fonts and assets travel together. */
@@ -28,7 +32,8 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		let pending = assets.get(url);
 		if (!pending) {
 			pending = (async () => {
-				const response = await win!.fetch(url);
+				const abort = new AbortController();
+				const response = await exportDeadline(win!.fetch(url, { signal: abort.signal }), 'ASSET_TIMEOUT', 5000, () => abort.abort());
 				if (!response.ok) throw new ExportError('ASSET_LOAD_FAILED');
 				const blob = await response.blob();
 				return new Promise<string>((resolve, reject) => {
@@ -47,12 +52,15 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		const parsed = new URL(url, doc.baseURI);
 		return parsed.hash && parsed.href.split('#')[0] === doc.URL.split('#')[0] ? parsed.hash.slice(1) : null;
 	}
-	async function inline(value: string): Promise<string> {
+	async function inline(value: string, fontBase?: string): Promise<string> {
 		for (const match of [...value.matchAll(URLS)]) {
-			const url = match[1]!;
+			const url = (match[1] ?? match[2] ?? match[3] ?? '').trim();
 			const id = fragment(url);
 			if (id) fragments.add(id);
-			value = value.replace(match[0], `url("${id ? '#' + id : await asset(new URL(url, doc.baseURI).href)}")`);
+			// Computed declarations are already resolved. Keep local defs/data; never
+			// copy theme @imports or decorative network resources into foreignObject.
+			const data = id ? '#' + id : url.startsWith('data:') ? url : fontBase ? await asset(new URL(url, fontBase).href) : '';
+			value = value.replace(match[0], data ? `url("${data}")` : 'none');
 		}
 		return value;
 	}
@@ -61,7 +69,15 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		families.add(computed.fontFamily);
 		if (pseudo && ['none', 'normal', ''].includes(computed.content)) return '';
 		const declarations = doc.createElement('span').style;
-		for (const prop of computed) declarations.setProperty(prop, await inline(computed.getPropertyValue(prop)));
+		const values: string[] = [];
+		// Custom properties include unused theme assets, often repeated on every
+		// node. The longhand computed values below already contain their result.
+		for (const prop of computed) {
+			if (prop.startsWith('--')) continue;
+			const value = computed.getPropertyValue(prop);
+			values.push(`${prop}:${value.includes('url(') ? await inline(value) : value};`);
+		}
+		declarations.cssText = values.join('');
 		declarations.setProperty('animation', 'none');
 		declarations.setProperty('transition', 'none');
 		if (source === element && !pseudo) {
@@ -73,7 +89,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		return declarations.cssText;
 	}
 	async function clone(source: Element): Promise<Element> {
-		if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED'].includes(source.tagName)) return doc.createElement('span');
+		if (['SCRIPT', 'STYLE', 'LINK', 'IFRAME', 'OBJECT', 'EMBED'].includes(source.tagName.toUpperCase())) return doc.createElement('span');
 		let target = source.cloneNode(false) as Element;
 		if (source.tagName === 'CANVAS') {
 			target = doc.createElement('img');
@@ -100,6 +116,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 			const id = fragment(url);
 			if (id) { fragments.add(id); target.setAttribute(attr, '#' + id); }
 			else if (attr === 'src' || source.localName === 'image') target.setAttribute(attr, await asset(new URL(url, doc.baseURI).href));
+			else target.removeAttribute(attr);
 		}
 		target.removeAttribute('srcset');
 		for (const child of source.childNodes) target.appendChild(child.nodeType === 1 ? await clone(child as Element) : child.cloneNode(true));
@@ -115,14 +132,21 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		const source = doc.getElementById(id);
 		if (source) defs.appendChild(await clone(source));
 	}
-	async function fonts(rules: CSSRuleList): Promise<string[]> {
+	const loadedFonts = [...doc.fonts].filter((face) => face.status === 'loaded');
+	async function fonts(rules: CSSRuleList, base: string): Promise<string[]> {
 		const out: string[] = [];
 		for (const rule of rules) {
 			if (rule.cssText.startsWith('@font-face')) {
 				const face = rule as CSSFontFaceRule;
 				const family = face.style.getPropertyValue('font-family').replace(/["']/g, '').trim();
-				if ([...families].some((used) => used.replace(/["']/g, '').split(',').some((part) => part.trim() === family))) out.push(await inline(rule.cssText));
-			} else if ('cssRules' in rule) out.push(...await fonts((rule as CSSGroupingRule).cssRules));
+				const used = [...families].some((list) => list.replace(/["']/g, '').split(',').some((part) => part.trim() === family));
+				const loaded = loadedFonts.some((font) => font.family.replace(/["']/g, '') === family && font.style === (face.style.fontStyle || 'normal') && fontWeightsMatch(font.weight, face.style.fontWeight));
+				if (used && loaded) {
+					// Unloaded fallback/italic faces may reference nonexistent files in a
+					// third-party theme. They must not make a rendered page unexportable.
+					try { out.push(await inline(rule.cssText, base)); } catch { /* Preserve the browser's existing font fallback. */ }
+				}
+			} else if ('cssRules' in rule) out.push(...await fonts((rule as CSSGroupingRule).cssRules, base));
 		}
 		return out;
 	}
@@ -130,7 +154,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 	for (const sheet of doc.styleSheets) {
 		let rules: CSSRuleList;
 		try { rules = sheet.cssRules; } catch { continue; /* Cross-origin theme sheets are covered by computed styles. */ }
-		faces.push(...await fonts(rules));
+		faces.push(...await fonts(rules, sheet.href || doc.baseURI));
 	}
 	css.textContent = [...new Set(faces), ...pseudoRules].join('\n');
 	root.prepend(css, defs);

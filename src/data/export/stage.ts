@@ -1,4 +1,5 @@
 import { ExportError } from '../../domain/exportPages';
+import { exportThemeCss } from './styles';
 
 export type ExportTheme = 'current' | 'light';
 
@@ -29,17 +30,13 @@ async function lightVariables(doc: Document, target: HTMLElement): Promise<void>
 		for (const attr of [...doc.body.attributes]) if (attr.name.startsWith('data-')) child.body.setAttribute(attr.name, attr.value);
 		// Appearance settings are inline on body; preserve the user's font choices and scale.
 		for (const prop of doc.body.style) if (prop.startsWith('--planner-') || prop.startsWith('--lp-')) child.body.style.setProperty(prop, doc.body.style.getPropertyValue(prop));
-		await Promise.all([...doc.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel="stylesheet"]')].map(async (source) => {
-			const clone = source.cloneNode(true) as HTMLStyleElement | HTMLLinkElement;
-			if (source.tagName !== 'LINK') { child.head.appendChild(clone); return; }
-			(clone as HTMLLinkElement).href = (source as HTMLLinkElement).href;
-			await new Promise<void>((resolve, reject) => {
-				const timeout = doc.defaultView!.setTimeout(() => reject(new ExportError('ASSET_LOAD_FAILED')), 10_000);
-				clone.onload = () => { doc.defaultView!.clearTimeout(timeout); resolve(); };
-				clone.onerror = () => { doc.defaultView!.clearTimeout(timeout); reject(new ExportError('ASSET_LOAD_FAILED')); };
-				child.head.appendChild(clone);
-			});
-		}));
+		for (const source of doc.styleSheets) {
+			let text: string;
+			try { text = exportThemeCss(source.cssRules); } catch { continue; /* Unreadable cross-origin rules cannot be copied. */ }
+			const style = child.createElement('style');
+			style.textContent = text;
+			child.head.appendChild(style);
+		}
 		const computed = child.defaultView.getComputedStyle(child.body);
 		for (const prop of computed) if (prop.startsWith('--')) target.style.setProperty(prop, computed.getPropertyValue(prop));
 	} finally { frame.remove(); }

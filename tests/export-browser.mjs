@@ -21,7 +21,8 @@ import { DEFAULT_SETTINGS } from './src/settings/defaults';
 import { mount } from 'svelte';
 import MoodSticker from './src/views/MoodSticker.svelte';
 import { Platform } from 'obsidian';
-Object.assign(window, { engine: { createExportContainer, toPng, toPdf, snapshot, applyAppearance, DEFAULT_SETTINGS, mount, MoodSticker, Platform } });
+import { waitForExportFrame } from './src/data/export/runtime';
+Object.assign(window, { engine: { createExportContainer, toPng, toPdf, snapshot, applyAppearance, DEFAULT_SETTINGS, mount, MoodSticker, Platform, waitForExportFrame } });
 `, resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, format: 'iife', platform: 'browser', conditions: ['browser'], mainFields: ['svelte', 'browser', 'module', 'main'],
   outfile: path.join(dir, 'engine.js'),
@@ -163,7 +164,29 @@ try {
       return stage;
     };
     const dark = await build('current');
+    // Item 96: a theme ships one valid embedded face plus a missing italic face
+    // of the same family. An unused theme variable must not trigger a fetch either.
+    const thirdParty = document.createElement('style');
+    thirdParty.textContent = '@font-face{font-family:"LP Great Vibes";font-style:italic;src:url("app://obsidian.md/public/fonts/missing.woff2")}';
+    document.head.append(thirdParty);
+    dark.element.style.setProperty('--third-party-image', 'url("app://obsidian.md/missing.png")');
+    const rawStyle=document.createElement('style');
+    rawStyle.textContent='@import "https://example.invalid/export.css";';dark.element.append(rawStyle);
+    const originalFetch=window.fetch;
+    const exportFetches=[];
+    window.fetch=(...args)=>{exportFetches.push(String(args[0]));return originalFetch(...args)};
     const darkBytes = await toPng(dark.element);
+    const isolatedSnapshot=new XMLSerializer().serializeToString(await snapshot(dark.element));
+    const thirdPartySafe=!exportFetches.some(url=>url.includes('missing.')) && !isolatedSnapshot.includes('@import') && !isolatedSnapshot.includes('app://');
+    window.fetch=originalFetch;thirdParty.remove();rawStyle.remove();
+    const raf=window.requestAnimationFrame;const cancelRaf=window.cancelAnimationFrame;
+    window.requestAnimationFrame=()=>1;window.cancelAnimationFrame=()=>{};
+    const frameStart=performance.now();await engine.waitForExportFrame(window);const backgroundFrameMs=performance.now()-frameStart;
+    window.requestAnimationFrame=raf;window.cancelAnimationFrame=cancelRaf;
+    const serialize=XMLSerializer.prototype.serializeToString;
+    let decodeFailure;
+    try {XMLSerializer.prototype.serializeToString=()=>'<svg><invalid>';await toPng(dark.element);}catch(error){decodeFailure=error.reason;}
+    finally{XMLSerializer.prototype.serializeToString=serialize;}
     const light = await build('light');
     const lightBytes = await toPng(light.element);
     const snap = await snapshot(light.element);
@@ -191,7 +214,7 @@ try {
     try {await toPng(light.element);} catch(error) {longPng=error.code;}
     const longPdf = await toPdf([light.element]);
     const fontChoicePreserved=getComputedStyle(dark.element.querySelector('h1')).fontFamily===getComputedStyle(light.element.querySelector('h1')).fontFamily && getComputedStyle(dark.element.querySelector('h1')).fontSize===getComputedStyle(light.element.querySelector('h1')).fontSize;
-    const out = {vectorFailure,fontChoicePreserved,dark:await inspect(darkBytes),light:await inspect(lightBytes),darkBackground:bg(dark.element),lightBackground:bg(light.element),
+    const out = {backgroundFrameMs,decodeFailure,thirdPartySafe,vectorFailure,fontChoicePreserved,dark:await inspect(darkBytes),light:await inspect(lightBytes),darkBackground:bg(dark.element),lightBackground:bg(light.element),
       inlineFont:xml.includes('data:font/ttf'),inlineBlob:!xml.includes('blob:'),hasMarkerDef:xml.includes('id="lp-marker-'),screenStable,longPng,
       mobilePdfPages:(new TextDecoder().decode(mobilePdf).match(/\\/Type \\/Page\\b/g)||[]).length,
       longPdfPages:(new TextDecoder().decode(longPdf).match(/\\/Type \\/Page\\b/g)||[]).length,
@@ -210,9 +233,11 @@ try {
   assert.equal(results.vectorFailure, '');
   assert.deepEqual(results.dark.pixel, [34, 34, 34, 255]);
   assert.equal(results.light.width, 3200); assert.equal(results.light.height, 2262);
-  for (const key of ['inlineFont', 'inlineBlob', 'hasMarkerDef', 'screenStable', 'fontChoicePreserved']) assert.equal(results[key], true, key);
+  for (const key of ['thirdPartySafe', 'inlineFont', 'inlineBlob', 'hasMarkerDef', 'screenStable', 'fontChoicePreserved']) assert.equal(results[key], true, key);
   assert.equal(results.mobilePdfPages, 2); assert.equal(results.longPdfPages, 8);
   assert.equal(results.longPng, 'TOO_TALL_FOR_PNG');
+  assert.ok(results.backgroundFrameMs >= 25 && results.backgroundFrameMs < 200, 'suspended rAF uses the 32 ms fallback');
+  assert.equal(results.decodeFailure, 'IMAGE_RENDER');
   assert.deepEqual(results.periodicLayout, { wrapped: true, bounded: true, separate: true });
   assert.deepEqual(results.summaryLayout, { textInsideBox: true, textInsideCell: true, separateFromNextDay: true });
   console.log(JSON.stringify(results, null, 2));

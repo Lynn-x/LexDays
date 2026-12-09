@@ -1,14 +1,13 @@
 <script lang="ts">
 	// 周八格（第 1 格）与周时间轴（第 8 栏）共用的「本周重点」：
-	// 1. 已有条目（列表或普通段落行）：单击文字原地改，点序号打开原行，右键/长按出菜单（做完/编辑/打开原笔记/删除）；
+	// 1. 已有条目（列表或普通段落行）：单击文字原地改（清空保存即删除，Esc 取消恢复），点序号打开原行，桌面悬停行尾 × 或右键/长按菜单删除；
 	// 2. 正常空态：点击直接在纸面原地添加并写进本周周记（栏头右侧另配「打开周记」定位章节）；
-	// 3. 错位周记提示（mismatchWeeklyPath 非空）：一行紧凑纸感小字，一键打开那篇笔记或进入存储设置。
 	import { tick as nextTick } from 'svelte';
 	import type LexDaysPlugin from '../../main';
 	import type { WeeklyNoteState } from '../../data/periodicNotes';
 	import type { SectionEntry } from '../../domain/note';
 	import { t } from '../../i18n';
-	import { icon, longpress, openLine, openPath, periodicEntryMenu } from '../shared';
+	import { icon, longpress, openLine, periodicEntryMenu } from '../shared';
 
 	let { plugin, weekly, weeklyDate, onReload, timeline = false, readonly = false }: {
 		plugin: LexDaysPlugin;
@@ -77,11 +76,13 @@
 	async function removeEntry(entry: SectionEntry) {
 		if (plugin.index.sandboxed || busy) return;
 		editingKey = null;
+		editVal = '';
 		busy = true;
 		try {
 			await plugin.actions.changePeriodicEntry('weekly', weekly.expectedWeeklyPath, entry, { remove: true });
 			await onReload();
 		} finally {
+			await nextTick();
 			busy = false;
 		}
 	}
@@ -92,15 +93,24 @@
 		const next = editVal.trim();
 		editingKey = null;
 		editVal = '';
+		if (!next) {
+			await removeEntry(entry);
+			return;
+		}
+		if (next === entry.text.trim()) {
+			if (thenNew) {
+				drafting = true;
+				draftVal = '';
+			}
+			return;
+		}
 		busy = true;
 		let ok = true;
 		try {
-			if (next && next !== entry.text.trim()) {
-				ok = await plugin.actions.changePeriodicEntry('weekly', weekly.expectedWeeklyPath, entry, { text: next });
-				await onReload();
-			}
+			ok = await plugin.actions.changePeriodicEntry('weekly', weekly.expectedWeeklyPath, entry, { text: next });
+			await onReload();
 		} finally {
-			if (thenNew && ok && next) {
+			if (thenNew && ok) {
 				drafting = true;
 				draftVal = '';
 			}
@@ -188,6 +198,12 @@
 					<span class="lp-focus-tx lp-ink" role="textbox" tabindex="0" aria-readonly="false"
 						onclick={() => { if (plugin.index.sandboxed) return; if (entry.checked) void openLine(plugin.app, weekly.expectedWeeklyPath, entry.line); else startEdit(entry); }}
 						onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); startEdit(entry); } }}>{entry.text}</span>
+					{#if !plugin.index.sandboxed}
+						<button type="button" class="clickable-icon lp-focus-del" aria-label={t('删除')} use:icon={'x'}
+							disabled={busy}
+							onpointerdown={(e) => e.stopPropagation()}
+							onclick={(e) => { e.preventDefault(); e.stopPropagation(); void removeEntry(entry); }}></button>
+					{/if}
 				{/if}
 			</div>
 		{/each}
@@ -207,17 +223,6 @@
 			</div>
 		{/if}
 	{:else}
-		{#if weekly.mismatchWeeklyPath}
-			<div class="lp-focus-mismatch">
-				<span class="lp-focus-mismatch-tx" title={weekly.mismatchWeeklyPath}>{t('本周重点可能在 {path}', { path: weekly.mismatchWeeklyPath })}</span>
-				<span class="lp-focus-mismatch-acts">
-					<button type="button" class="lp-focus-link"
-						onclick={(e) => { if (!plugin.index.sandboxed) void openPath(plugin.app, weekly.mismatchWeeklyPath!, e.ctrlKey || e.metaKey); }}>{t('打开')}</button>
-					<button type="button" class="lp-focus-link"
-						onclick={() => plugin.openSettings?.('storage')}>{t('存储设置')}</button>
-				</span>
-			</div>
-		{/if}
 		{#if drafting}
 			<div class="lp-focus-item is-editing">
 				<b>{NUMS[0]}</b>

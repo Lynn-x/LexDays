@@ -315,23 +315,40 @@ body.planner-script.planner-script-greatvibes .lp-big .lp-l1 .lp-w-en { font-siz
 .lp-focus-item.is-done .lp-focus-tx { color: var(--lp-ink-3); text-decoration: line-through; }
 .lp-focus-item.is-editing { border-bottom: var(--border-width) solid var(--lp-accent); }
 .lp-focus-item input.lp-edit { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
+body .lp-view .lp-focus-item button.lp-focus-del,
+.lp-focus-item button.lp-focus-del {
+  appearance: none; -webkit-appearance: none;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: auto; height: auto; min-width: 0; min-height: 0;
+  margin: 0; padding: var(--lp-sp-0); border: 0; border-radius: var(--lp-rd-1);
+  background: transparent; background-color: transparent; box-shadow: none; outline: none;
+  color: var(--icon-color); font-size: var(--lp-t-body); line-height: var(--lp-lh-tight);
+  cursor: pointer; opacity: 0; pointer-events: none;
+  transition: opacity .12s ease, color .12s ease;
+}
+.lp-focus-item button.lp-focus-del .svg-icon,
+.lp-focus-item button.lp-focus-del svg { width: var(--lp-ic-lg); height: var(--lp-ic-lg); }
+body .lp-view .lp-focus-item:hover button.lp-focus-del,
+body .lp-view .lp-focus-item:has(:focus-visible) button.lp-focus-del,
+.lp-focus-item:hover button.lp-focus-del,
+.lp-focus-item:has(:focus-visible) button.lp-focus-del {
+  opacity: 1; pointer-events: auto; background: transparent; background-color: transparent; box-shadow: none;
+}
+body .lp-view .lp-focus-item button.lp-focus-del:hover,
+body .lp-view .lp-focus-item button.lp-focus-del:active,
+.lp-focus-item button.lp-focus-del:hover,
+.lp-focus-item button.lp-focus-del:active {
+  opacity: 1; color: var(--lp-red, var(--text-error));
+  background: transparent; background-color: transparent; box-shadow: none; border: 0; outline: none;
+}
+body .lp-view .lp-focus-item button.lp-focus-del:focus-visible,
+.lp-focus-item button.lp-focus-del:focus-visible {
+  opacity: 1; color: var(--lp-red, var(--text-error));
+  background: transparent; background-color: transparent; outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 32%, transparent);
+}
 .lp-focus-empty { gap: var(--lp-sp-1); line-height: var(--lp-lh-body); overflow-wrap: anywhere; }
 .lp-focus-empty .svg-icon, .lp-focus-empty svg { width: var(--lp-ic); height: var(--lp-ic); }
-.lp-focus-mismatch { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lp-sp-0) var(--lp-sp-2); margin-bottom: var(--lp-sp-1); font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--lp-ink-3); min-width: 0; }
-.lp-focus-mismatch-tx { min-width: 0; overflow-wrap: anywhere; }
-.lp-focus-mismatch-acts { display: inline-flex; align-items: baseline; gap: var(--lp-sp-2); flex: none; }
-body .lp-view button.lp-focus-link:not(.clickable-icon) {
-  appearance: none; -webkit-appearance: none;
-  display: inline; width: auto; height: auto; min-width: 0; min-height: 0;
-  margin: 0; padding: 0; border: 0; border-radius: 0;
-  background: transparent; background-color: transparent; box-shadow: none; outline: none;
-  font-family: inherit; font-size: inherit; font-weight: var(--lp-fw-regular); line-height: inherit;
-  color: var(--lp-ink-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
-}
-body .lp-view button.lp-focus-link:not(.clickable-icon):hover,
-body .lp-view button.lp-focus-link:not(.clickable-icon):focus-visible {
-  color: var(--text-accent); background: transparent; background-color: transparent; box-shadow: none; outline: none;
-}
 
 /* ---------- 侧栏「今天」 ---------- */
 /* 侧栏只管今天：上面一栏能滚动，底部固定快速记录框（照 Thino 编辑器；输入框在下，照聊天软件） */
@@ -1716,9 +1733,11 @@ body .lp-view .lp-sched-edit input.lp-time-input:focus-visible {
   box-shadow: none;
 }
 
-/* 触屏（无鼠标停住）：侧栏待办不出停住图标，周八格常显极淡「+ 添加待办」 */
+/* 触屏（无鼠标停住）：侧栏待办与本周重点不出停住图标，周八格常显极淡「+ 添加待办」 */
 @media (hover: none) {
-  .lp-task .lp-acts { display: none; }
+  .lp-task .lp-acts,
+  body .lp-view .lp-focus-item button.lp-focus-del,
+  .lp-focus-item button.lp-focus-del { display: none; }
   .lp-task.is-hover { background: transparent; margin: 0; padding: 0; }
   .lp-cell .lp-add, .lp-tl2-week .lp-tl2-focus .lp-add { display: flex; opacity: .5; }
 }

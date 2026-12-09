@@ -1,10 +1,27 @@
 import { ExportError } from '../../domain/exportPages';
 import { snapshot } from './snapshot';
+import { exportDeadline } from './runtime';
 
 export const PNG_SCALE = 2;
 const MAX_SIDE = 16_000;
 const MAX_PIXELS = 16_777_216;
 export type RasterSlice = { top: number; height: number; fitHeight?: number };
+
+export function exportSvgText(svg: Element, serializer: XMLSerializer): string {
+	// XML 1.0 forbids these characters even when a note can contain them.
+	// eslint-disable-next-line no-control-regex -- Remove invalid XML before image decoding.
+	return serializer.serializeToString(svg).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (part) => part.length === 2 ? part : '');
+}
+
+export async function canvasBytes(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg'): Promise<Uint8Array> {
+	try {
+		const blob = await exportDeadline(new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new ExportError('RASTER_FAILED', 'IMAGE_SAVE')), type, .95)), 'IMAGE_TIMEOUT');
+		return new Uint8Array(await blob.arrayBuffer());
+	} catch (error) {
+		if (error instanceof ExportError) throw error;
+		throw new ExportError('RASTER_FAILED', 'IMAGE_SAVE', error);
+	}
+}
 
 export function rasterSize(width: number, height: number, scale = PNG_SCALE): { width: number; height: number } {
 	const w = Math.ceil(width * scale), h = Math.ceil(height * scale);
@@ -44,22 +61,28 @@ export async function toCanvas(element: HTMLElement, scale = PNG_SCALE, slice?: 
 	foreign.appendChild(root); svg.appendChild(foreign);
 	const image = doc.createElement('img');
 	// A data URL keeps embedded fonts/images origin-clean in WebKit; SVG blob URLs can taint it.
-	image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new win.XMLSerializer().serializeToString(svg));
 	try {
-		await image.decode();
+		const loaded = new Promise<void>((resolve, reject) => {
+			image.onload = () => resolve();
+			image.onerror = (error) => reject(new ExportError('RASTER_FAILED', 'IMAGE_RENDER', error));
+		});
+		image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(exportSvgText(svg, new win.XMLSerializer()));
+		await exportDeadline(Promise.all([loaded, image.decode()]), 'IMAGE_TIMEOUT', 5000, () => image.removeAttribute('src'));
 		const canvas = doc.createElement('canvas');
 		canvas.width = size.width; canvas.height = size.height;
 		const context = canvas.getContext('2d');
 		if (!context) throw new ExportError('RASTER_FAILED');
 		context.drawImage(image, 0, 0, size.width, size.height);
 		return canvas;
-	} catch { throw new ExportError('RASTER_FAILED'); }
+	} catch (error) {
+		if (error instanceof ExportError) throw error;
+		throw new ExportError('RASTER_FAILED', 'IMAGE_RENDER', error);
+	} finally { image.onload = null; image.onerror = null; }
 }
 
 export async function toPng(element: HTMLElement, scale = PNG_SCALE): Promise<Uint8Array> {
 	const canvas = await toCanvas(element, scale);
 	try {
-		const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new ExportError('RASTER_FAILED')), 'image/png'));
-		return new Uint8Array(await blob.arrayBuffer());
+		return await canvasBytes(canvas, 'image/png');
 	} finally { canvas.width = 0; canvas.height = 0; }
 }

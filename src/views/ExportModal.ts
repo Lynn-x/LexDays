@@ -5,6 +5,7 @@ import { mount, tick, unmount } from 'svelte';
 import type LexDaysPlugin from '../main';
 import type { Project } from '../data/projects';
 import type { ExportRenderer } from '../data/export/service';
+import { waitForExportFrame } from '../data/export/runtime';
 import { addDays, daysInMonth, todayYmd, weekStart } from '../domain/dates';
 import {
 	EXPORT_VALIDATION,
@@ -84,6 +85,7 @@ export function createStageRenderer(plugin: LexDaysPlugin, doc: Document = activ
 				}));
 			}
 			await tick();
+			if (doc.defaultView) await waitForExportFrame(doc.defaultView);
 			return { pages: hosts.map((host) => host.element), dispose };
 		} catch (error) {
 			await dispose();
@@ -401,6 +403,7 @@ export class ExportModal extends Modal {
 			return true;
 		} catch (error) {
 			this.exporting = false;
+			console.error('[LexDays] Export failed:', error);
 			this.runtimeErrorCode = error instanceof ExportError ? error.code : null;
 			this.runtimeError = this.plugin.exporter.errorMessage(error);
 			this.syncState();

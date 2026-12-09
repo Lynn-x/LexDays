@@ -163,8 +163,10 @@ export class Writer {
 		const label = typeof message === 'function' ? message() : message;
 		if (tx.changes.length === 0 || label === null) return true;
 		showToast(label, async () => {
+			if (this.index.sandboxed) return;
 			try {
 				const ok = await enqueue(this.app, '\0transaction', () => this.revert(tx.changes, false));
+				if (this.index.sandboxed) return;
 				showToast(ok ? t('已撤销') : t('笔记在这之后又改过，没有撤销'));
 			} catch (e) {
 				showToast(t('写回失败：{e}', { e: e instanceof Error ? e.message : String(e) }));
@@ -175,6 +177,7 @@ export class Writer {
 
 	/** 按相反顺序退回；force＝出错时的回滚（不比对） */
 	private async revert(changes: UndoChange[], force: boolean): Promise<boolean> {
+		if (!force && this.index.sandboxed) return false;
 		if (!force) {
 			for (const c of changes) {
 				if (!('file' in c)) { if (!c.unchanged()) return false; continue; }
@@ -185,13 +188,21 @@ export class Writer {
 		let rollbackError: Error | undefined;
 		for (const c of [...changes].reverse()) {
 			try {
+				if (!force && this.index.sandboxed) return false;
 				if (!('file' in c)) {
 					await c.revert();
 				} else if (c.created) {
 					await enqueue(this.app, c.file.path, () => this.app.fileManager.trashFile(c.file));
 					this.index.onDeleted(c.file.path);
 				} else {
-					await enqueue(this.app, c.file.path, () => this.app.vault.process(c.file, () => c.before));
+					let restored = false;
+					await enqueue(this.app, c.file.path, () => this.app.vault.process(c.file, (content) => {
+						// 预读之后仍可能有外部编辑；最终核对必须和写回在同一次 process 内。
+						if (!force && (this.index.sandboxed || content !== c.after)) return content;
+						restored = true;
+						return c.before;
+					}));
+					if (!restored) return false;
 					await this.index.onCreated(c.file);
 				}
 			} catch (e) {

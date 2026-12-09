@@ -1,6 +1,6 @@
 import { Platform } from 'obsidian';
 import { ExportError, EXPORT_VALIDATION, MAX_EXPORT_PAGES, pdfPageLayout, type ExportPage } from '../../domain/exportPages';
-import { toCanvas } from './raster';
+import { canvasBytes, toCanvas } from './raster';
 import { imagePdf, type PdfImage } from './pdfWriter';
 import { snapshot, waitForExportAssets } from './snapshot';
 
@@ -108,8 +108,7 @@ export async function toPdf(pages: readonly HTMLElement[], options: PdfOptions =
 			const slice = fit < 1 ? { top: 0, height, fitHeight: pageHeight } : { top, height: Math.min(pageHeight, height - top) };
 			const canvas = await (options.raster ?? toCanvas)(page, 2, slice);
 			try {
-				const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new ExportError('RASTER_FAILED')), 'image/jpeg', .95));
-				images.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height });
+				images.push({ jpeg: await canvasBytes(canvas, 'image/jpeg'), width: canvas.width, height: canvas.height });
 			} finally { canvas.width = 0; canvas.height = 0; }
 		}
 	}

@@ -1,5 +1,31 @@
 # Release notes / 版本说明
 
+## 1.1.1
+
+### 中文
+
+- 修复部分第三方主题声明了未加载或缺失字体时，导出图片等待后失败的问题。导出异常会提示具体原因。
+- 周八格和时间轴的「本周重点」支持悬停点击行尾删除按钮，或清空后保存，同步删除周记对应行，支持撤销。移除多余的路径猜测提示。
+
+需要 Obsidian **1.13.0+**。更新时只替换 `main.js`、`manifest.json`、`styles.css`，保留 `data.json` 和所有笔记。
+
+### English
+
+- Fixed image exports failing after a wait when a third-party theme declares fonts that are missing or have not loaded. Export errors now show a specific reason.
+- In the weekly grid and timeline, hover over a Weekly focus entry to delete it, or clear its text and save. This removes the corresponding line from the weekly note and supports undo. Removed unnecessary path suggestions.
+
+Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `styles.css`; keep `data.json` and all notes.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+4c1772ae29f1278873a1fd8aabd8b94ee63e42e95172f3fd1481792a15203722  main.js
+3577136c24670c23311b65ef129f7ac6b9629c96734e8479a22c2b3e0792ba03  manifest.json
+7f1ae6d019a3d184dfec02ac412f10b624a780ee572d47c72a2b6450c2a17b1f  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.1.0
 
 ### 中文
