@@ -57,6 +57,7 @@ import { weekModel, weekTitle } from '../src/stores/week';
 import { monthModel } from '../src/stores/month';
 import { todayModel } from '../src/stores/today';
 import { fiveModel } from '../src/stores/five';
+import { loadYearNotes, yearModel } from '../src/stores/year';
 import { projectDetail } from '../src/stores/projects';
 import { demoNotes } from '../src/tour/demo';
 import { stepCopy, TOUR_DONE, TOUR_STEPS, TOUR_WELCOME } from '../src/tour/steps';
@@ -575,12 +576,13 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		expect(openEmptyVal).toContain('December 2026');
 	});
 
-	it('renders sidebar, grid, timeline, month, five years, project overview and project detail without Chinese', async () => {
+	it('renders sidebar, grid, timeline, month, year, five years, project overview and project detail without Chinese', async () => {
 		const f = await fixture();
-		for (const model of [todayModel(f.plugin), weekModel(f.plugin, TODAY), monthModel(f.plugin, TODAY), fiveModel(f.plugin, TODAY)]) noChinese(model);
+		for (const model of [todayModel(f.plugin), weekModel(f.plugin, TODAY), monthModel(f.plugin, TODAY), yearModel(f.plugin, TODAY), fiveModel(f.plugin, TODAY)]) noChinese(model);
+		noChinese(await loadYearNotes(f.plugin, 2026));
 		const clean = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 		noChinese(clean(render(Today, { props: { plugin: f.plugin } }).body));
-		for (const mode of ['week', 'month', 'five', 'projects'] as const) {
+		for (const mode of ['week', 'month', 'year', 'five', 'projects'] as const) {
 			for (const style of mode === 'week' ? ['grid', 'timeline'] as const : ['grid'] as const) {
 				f.settings.weekStyle = style;
 				const html = clean(render(Planner, { props: { plugin: f.plugin, view: {} as never, initial: TODAY, initialMode: mode, onDate: vi.fn() } }).body);
@@ -685,6 +687,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		expect(detailStrings.join('\n')).toContain('Content');
 		expect(detailStrings.join('\n')).toContain('This week');
 		expect(detailStrings.join('\n')).toContain('This month');
+		expect(detailStrings.join('\n')).toContain('This year');
 		expect(detailStrings.join('\n')).toContain('This project');
 		expect(detailStrings.join('\n')).toContain('Projects overview');
 		expect(detailStrings.join('\n')).toContain('Date range');
@@ -765,23 +768,25 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		expect(tallStrings.join('\n')).toContain('Too long for an image. Choose PDF.');
 		emptyProjModal.close();
 
-		// Navigated to a non-current week/month in English: uses English weekTitle & yearMonth with 0 Chinese
-		const pastModal = new ExportModal(f.plugin, { mode: 'week', date: '2026-11-15', weekStart: 1 });
+		// Navigated to a non-current week/month/year in English: uses English weekTitle, yearMonth & plain year with 0 Chinese
+		const pastModal = new ExportModal(f.plugin, { mode: 'year', date: '2025-11-15', weekStart: 1 });
 		pastModal.open();
 		const pastStrings = collectDomStrings(pastModal.modalEl);
 		noChinese(pastStrings);
-		expect(pastStrings.join('\n')).toContain('Nov 9 – 15, 2026');
-		expect(pastStrings.join('\n')).toContain('November 2026');
+		expect(pastStrings.join('\n')).toContain('Nov 10 – 16, 2025');
+		expect(pastStrings.join('\n')).toContain('November 2025');
+		expect(pastStrings.join('\n')).toContain('2025');
 		pastModal.close();
 
 		// Verify every EXPORT_VALIDATION constant translates cleanly without Chinese
 		for (const key of Object.values(EXPORT_VALIDATION)) noChinese(t(key));
 
-		// 2. ExportStage across all 5 read-only views (week grid, week timeline, month, project overview, project detail + empty fallback)
+		// 2. ExportStage across all 6 read-only views (week grid, week timeline, month, year, project overview, project detail + empty fallback)
 		const stagePages = [
 			{ kind: 'week' as const, date: '2026-11-30', startDate: '2026-11-30', endDate: '2026-12-06', weekStyle: 'grid' as const },
 			{ kind: 'week' as const, date: '2026-11-30', startDate: '2026-11-30', endDate: '2026-12-06', weekStyle: 'timeline' as const },
 			{ kind: 'month' as const, date: '2026-12-01', startDate: '2026-12-01', endDate: '2026-12-31' },
+			{ kind: 'year' as const, date: '2026-01-01', startDate: '2026-01-01', endDate: '2026-12-31' },
 			{ kind: 'project' as const, projectOverview: true },
 			{ kind: 'project' as const, projectOverview: false, projectPath: 'Projects/Launch.md' },
 			{ kind: 'project' as const, projectOverview: false, projectPath: 'Projects/Missing.md' },
@@ -794,6 +799,12 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 					readonly: true,
 					initialWeekly: { expectedWeeklyPath: '', weeklyNoteExists: true, focusEntries: sectionEntries('## Focus\nShip v1.1 export\n- [x] Export reviewed', 'Focus') },
 					initialGoals: sectionEntries('## Goals\nLaunch\n- [x] Goal reviewed', 'Goals'),
+					initialNotes: Array.from({ length: 12 }, (_, m) => ({
+						month: m + 1,
+						path: `Monthly/2026-${String(m + 1).padStart(2, '0')}.md`,
+						exists: m === 11,
+						sentence: m === 11 ? 'Shipped the annual poster.' : '',
+					})),
 				},
 			}).body);
 			noChinese(stageHtml);
@@ -878,7 +889,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		for (const omit of [undefined, 'task', 'memo', 'summary', 'mood'] as const) {
 			index.enterSandbox(demoNotes(TODAY, settings, t, omit));
 			noChinese(clean(render(Today, { props: { plugin } }).body));
-			for (const [mode, style] of [['week', 'grid'], ['week', 'timeline'], ['month', 'grid'], ['five', 'grid']] as const) {
+			for (const [mode, style] of [['week', 'grid'], ['week', 'timeline'], ['month', 'grid'], ['year', 'grid'], ['five', 'grid']] as const) {
 				settings.weekStyle = style;
 				const page = clean(render(Planner, { props: { plugin, view: {} as never, initial: TODAY, initialMode: mode, onDate: vi.fn() } }).body);
 				noChinese(page);

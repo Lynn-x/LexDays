@@ -1,5 +1,5 @@
 // 视图共用：图标、触屏长按、打开笔记、各类右键菜单、改期/改时间弹窗、分类菜单。
-import { type App, Menu, Modal, Setting, TFile, setIcon } from 'obsidian';
+import { type App, Menu, Modal, type PaneType, Setting, TFile, setIcon } from 'obsidian';
 import { schedulePath, type Schedule } from '../domain/schedule';
 import type { FileMemo, SectionEntry } from '../domain/note';
 import { addDays, todayYmd, weekday } from '../domain/dates';
@@ -153,17 +153,17 @@ export function editableTaskText(task: Pick<Task, 'description' | 'display'>): s
 	return stripped || task.display || task.description;
 }
 
-export async function openLine(app: App, path: string, line: number, newLeaf = false): Promise<void> {
+export async function openLine(app: App, path: string, line: number, newLeaf: PaneType | boolean = false): Promise<void> {
 	const f = app.vault.getAbstractFileByPath(path);
 	if (!(f instanceof TFile)) return;
 	await app.workspace.getLeaf(newLeaf).openFile(f, { eState: { line } });
 }
 
-export async function openTask(app: App, task: Task, newLeaf = false): Promise<void> {
+export async function openTask(app: App, task: Task, newLeaf: PaneType | boolean = false): Promise<void> {
 	await openLine(app, task.path, task.line, newLeaf);
 }
 
-export async function openPath(app: App, path: string, newLeaf = false): Promise<void> {
+export async function openPath(app: App, path: string, newLeaf: PaneType | boolean = false): Promise<void> {
 	const f = app.vault.getAbstractFileByPath(path);
 	if (f instanceof TFile) await app.workspace.getLeaf(newLeaf).openFile(f);
 }

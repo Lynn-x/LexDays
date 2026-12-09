@@ -4,6 +4,17 @@ import { imagePdf } from '../src/data/export/pdfWriter';
 const jpeg = new Uint8Array([255, 216, 255, 224, 0, 2, 128, 255, 217]);
 const image = { jpeg, width: 3200, height: 2262 };
 describe('portable PDF writer', () => {
+	it('supports a portrait MediaBox per page while retaining the landscape default in a mixed PDF', () => {
+		const bytes = imagePdf([{ ...image, width: 2262, height: 3200, page: { width: 595.275591, height: 841.889764 } }, image]);
+		const text = new TextDecoder().decode(bytes);
+		expect(text).toContain('/MediaBox [0 0 595.275591 841.889764]');
+		expect(text).toContain('/MediaBox [0 0 841.889764 595.275591]');
+		expect(text).toContain('/Type /Pages /Count 2');
+		expect(text).toContain('595.11083 0 0 841.88976 0 0.00000 cm');
+	});
+	it.each([{ width: 0, height: 1 }, { width: NaN, height: 1 }, { width: 1, height: Infinity }])('rejects invalid page dimensions %j', (page) => {
+		expect(() => imagePdf([{ ...image, page }])).toThrow('INVALID_PDF_IMAGE');
+	});
 	it.each([1, 2, 66])('writes a %i-page PDF with byte-accurate xref, stream lengths and page tree', (count) => {
 		const bytes = imagePdf(Array.from({ length: count }, () => image));
 		const text = Buffer.from(bytes).toString('latin1');

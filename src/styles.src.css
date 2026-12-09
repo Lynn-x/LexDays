@@ -163,8 +163,9 @@ body.planner-script .lp-cnw { display: none; }
 .lp-top > .clickable-icon { flex: none; margin-left: 0; }
 .lp-top-title { flex: 1; min-width: 0; font-size: var(--lp-t-ui); color: var(--lp-ink-1); }
 .lp-top-title.is-big { display: flex; align-items: baseline; gap: var(--lp-sp-3); }
+.lp-top-title.is-big:has(> .lp-yr-year) { flex: 1 0 auto; }
 .lp-top:has(.lp-top-title.is-big) { min-height: calc(var(--lp-sp-8) + var(--lp-sp-4) + var(--lp-sp-1)); margin-bottom: var(--lp-sp-1); }
-.lp-top .lp-actions { flex: none; }
+.lp-top .lp-actions { flex: none; margin-left: auto; }
 .lp-top .lp-actions .lp-seg { flex: none; white-space: nowrap; margin-right: var(--lp-sp-4); }
 .lp-top .lp-actions .lp-seg:has(+ .lp-wstyle) { margin-right: var(--lp-sp-1); }
 /* ---------- 标题栏里的操作（周 月 年 五年、周样式切换、今天、前后翻） ---------- */
@@ -172,6 +173,27 @@ body.planner-script .lp-cnw { display: none; }
 .lp-seg { display: flex; gap: var(--lp-sp-4); font-size: var(--lp-t-ui); margin-right: var(--lp-sp-3); }
 .lp-seg span { color: var(--lp-ink-2); padding: var(--lp-sp-0) 0; cursor: pointer; }
 .lp-seg span.is-active { color: var(--lp-ink-1); box-shadow: inset 0 -2px 0 var(--lp-accent, var(--interactive-accent)); }
+body .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon) {
+  appearance: none; -webkit-appearance: none;
+  display: none; align-items: center; gap: var(--lp-sp-1); flex: none;
+  height: auto; min-height: 0; min-width: 0; margin: 0 var(--lp-sp-1) 0 0; padding: var(--lp-sp-1) var(--lp-sp-2);
+  border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--lp-rd-1);
+  background: transparent; background-color: transparent; box-shadow: none; outline: none;
+  color: var(--lp-ink-1); font-size: var(--lp-t-ui); font-weight: var(--lp-fw-regular); line-height: var(--lp-lh-tight);
+  cursor: pointer; white-space: nowrap;
+  transition: color .14s ease, border-color .14s ease, background-color .14s ease;
+}
+body .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon):hover {
+  border-color: var(--background-modifier-border-hover);
+  background: var(--background-modifier-hover); background-color: var(--background-modifier-hover);
+  box-shadow: none;
+}
+body .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 32%, transparent);
+}
+.lp-seg-menu-ic { display: inline-flex; align-items: center; justify-content: center; color: var(--lp-ink-2); line-height: var(--lp-lh-tight); }
+.lp-seg-menu-ic .svg-icon, .lp-seg-menu-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
 /* 周视图顶栏 [八格 | 时间轴] 双图标一键切换（仅周视图显示，复用 .lp-seg 轻巧风格并高优先级重置 Obsidian 默认 button 样式） */
 .lp-wstyle {
   display: inline-flex; align-items: center; flex: none; gap: var(--lp-sp-0);
@@ -223,10 +245,24 @@ body .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn:not(.clickable
   .lp-top .lp-actions .lp-seg:has(+ .lp-wstyle) { margin-right: var(--lp-sp-1); }
   .lp-top .lp-actions .lp-wstyle { display: none; }
 }
+@media (max-width: 480px) {
+  .lp-view { padding-inline: var(--lp-sp-4); }
+}
 @container (max-width: 34em) {
   .lp-top .lp-actions { gap: var(--lp-sp-1); }
+  body .lp-view .lp-top .lp-actions > button:not(.clickable-icon) { padding-inline: var(--lp-sp-2); }
+  body .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon) { margin-right: 0; }
   .lp-top .lp-actions .lp-seg { gap: var(--lp-sp-2); margin-right: var(--lp-sp-2); }
   .lp-top .lp-actions .lp-wstyle { display: none; }
+}
+@container (max-width: 70em) {
+  .lp-top .lp-actions .lp-seg { gap: var(--lp-sp-2); margin-right: var(--lp-sp-2); }
+  .lp-top .lp-actions .lp-seg:has(+ .lp-wstyle) { margin-right: var(--lp-sp-1); }
+}
+/* 顶栏容器 <= 61em（英文 760px 及以下周/月/年/五年标题留足间距，宽屏展开 5 个分段）：5 个分段收进 .lp-seg-menu 下拉按钮 */
+@container (max-width: 61em) {
+  .lp-top .lp-actions .lp-seg { display: none; }
+  body .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon) { display: inline-flex; }
 }
 .lp-note-inline { font-size: var(--lp-t-body); color: var(--lp-ink-3); margin-left: var(--lp-sp-2); }
 
@@ -3282,6 +3318,374 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
 }
 .lp-font-suggest { font-family: var(--lp-suggest-font); }
 
+/* ---------- 年视图（A4 竖版手账海报：今年刻度 → 12×31 蓝橙心情点阵 → 习惯全年细条 → 期间与月度总结）----------
+   分区只靠细线、留白与 .lp-sec 小标题，不套框、不画左竖条；心情点阵用蓝-橙分叉色阶与点径/空实心四重编码。 */
+.lp-yr-year {
+  font-family: var(--lp-num);
+  font-size: min(var(--lp-t-display-xxl), 8cqi);
+  font-weight: var(--lp-fw-medium);
+  line-height: var(--lp-lh-tight);
+  color: var(--lp-ink-1);
+  font-variant-numeric: tabular-nums;
+}
+.lp-yr {
+  --lp-yr-cell: 1.6em;
+  --lp-yr-none: var(--lp-line);
+  --lp-yr-note: var(--lp-ink-3);
+  --lp-yr-m1: var(--lp-c-blue);
+  --lp-yr-m2: color-mix(in oklab, var(--lp-c-blue) 50%, var(--lp-page));
+  --lp-yr-m3: color-mix(in oklab, var(--text-muted) 38%, var(--lp-page));
+  --lp-yr-m4: color-mix(in oklab, var(--lp-c-orange) 50%, var(--lp-page));
+  --lp-yr-m5: var(--lp-c-orange);
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--lp-sp-4);
+  font-size: var(--lp-t-body);
+  color: var(--lp-ink-1);
+}
+:is(body, :where(.lp-export)).theme-dark .lp-yr:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
+  --lp-yr-note: var(--lp-ink-2);
+  --lp-yr-m1: color-mix(in oklab, var(--lp-c-blue) 82%, var(--text-normal));
+  --lp-yr-m2: color-mix(in oklab, var(--lp-c-blue) 74%, var(--lp-page));
+  --lp-yr-m3: color-mix(in oklab, var(--text-faint) 78%, var(--lp-page));
+  --lp-yr-m4: color-mix(in oklab, var(--lp-c-orange) 74%, var(--lp-page));
+  --lp-yr-m5: color-mix(in oklab, var(--lp-c-orange) 84%, var(--text-normal));
+}
+.lp-yr-head { flex: none; display: flex; flex-direction: column; }
+.lp-yr-figs { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lp-sp-2) var(--lp-sp-6); }
+.lp-yr-fig { font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-2); white-space: nowrap; }
+.lp-yr-num {
+  font-family: var(--lp-num);
+  font-size: var(--lp-t-heading);
+  font-weight: var(--lp-fw-strong);
+  line-height: var(--lp-lh-tight);
+  color: var(--lp-ink-1);
+  font-variant-numeric: tabular-nums;
+}
+.lp-yr-head > .lp-wshare { margin-top: var(--lp-sp-2); margin-bottom: var(--lp-sp-1); }
+.lp-yr-legend {
+  --lp-yr-cell: 1.25em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lp-sp-1) var(--lp-sp-4);
+  font-size: var(--lp-t-meta);
+  font-weight: var(--lp-fw-regular);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+}
+.lp-yr-litem { display: inline-flex; align-items: center; gap: var(--lp-sp-1); white-space: nowrap; }
+.lp-yr-ldot { flex: none; display: inline-block; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--text-muted)); }
+
+.lp-yr-sec {
+  flex: none;
+  margin-top: var(--lp-sp-4);
+  padding-top: var(--lp-sp-4);
+  border-top: var(--border-width) solid var(--lp-line);
+}
+.lp-yr-sec > .lp-sec:first-child { margin-top: 0; }
+.lp-yr-sec > .lp-sec:only-child { margin-bottom: 0; }
+.lp-yr-sec.is-mood { flex: none; display: flex; flex-direction: column; }
+.lp-sec.lp-yr-mhead { flex-wrap: wrap; align-items: center; gap: var(--lp-sp-1) var(--lp-sp-4); }
+
+/* ② 12 行 × 31 列心情点阵 */
+.lp-yr-mood {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto repeat(31, minmax(0, 1fr));
+  grid-template-rows: auto repeat(12, calc(var(--lp-row) + var(--lp-sp-1)));
+  column-gap: 0;
+  row-gap: 0;
+  padding-right: var(--lp-sp-1);
+}
+.lp-yr-mrow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-width: 0;
+}
+.lp-yr-mrow.is-head { padding-bottom: var(--lp-sp-1); }
+.lp-yr-dhead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--lp-num);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-tight);
+  color: var(--lp-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lp-yr-mlabel {
+  padding-right: var(--lp-sp-2);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+  white-space: nowrap;
+  text-align: start;
+}
+body .lp-view .lp-yr button.lp-yr-mlabel:not(.clickable-icon),
+body .lp-view .lp-yr button.lp-yr-hab-name:not(.clickable-icon),
+body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon),
+body .lp-view .lp-yr button.lp-yr-empty-act:not(.clickable-icon) {
+  appearance: none; -webkit-appearance: none;
+  display: block;
+  justify-content: flex-start;
+  text-align: start;
+  height: auto; min-height: 0; min-width: 0; margin: 0; padding: 0;
+  border: 0; border-radius: var(--lp-rd-1);
+  background: transparent; background-color: transparent; box-shadow: none; outline: none;
+  font-family: inherit; font-weight: var(--lp-fw-regular);
+  cursor: pointer;
+  transition: color .14s ease;
+}
+body .lp-view .lp-yr button.lp-yr-mlabel:not(.clickable-icon) {
+  padding-right: var(--lp-sp-2);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+  text-align: start;
+}
+body .lp-view .lp-yr button.lp-yr-mlabel:not(.clickable-icon):hover,
+body .lp-view .lp-yr button.lp-yr-hab-name:not(.clickable-icon):hover,
+body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon):hover,
+body .lp-view .lp-yr button.lp-yr-empty-act:not(.clickable-icon):hover {
+  color: var(--text-accent);
+  background: transparent; background-color: transparent; box-shadow: none;
+}
+body .lp-view .lp-yr button.lp-yr-mlabel:not(.clickable-icon):focus-visible,
+body .lp-view .lp-yr button.lp-yr-hab-name:not(.clickable-icon):focus-visible,
+body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon):focus-visible,
+body .lp-view .lp-yr button.lp-yr-empty-act:not(.clickable-icon):focus-visible,
+body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 32%, transparent);
+}
+body .lp-view .lp-yr button.lp-yr-empty-act:not(.clickable-icon) {
+  font-size: var(--lp-t-body);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+}
+
+.lp-yr-dot {
+  --lp-yr-s: .72;
+  box-sizing: border-box;
+  display: inline-block;
+  justify-self: center;
+  align-self: center;
+  width: min(calc(var(--lp-yr-cell) * var(--lp-yr-s)), calc(100% * var(--lp-yr-s)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.lp-yr-legend .lp-yr-dot {
+  flex: none;
+  width: calc(var(--lp-yr-cell) * var(--lp-yr-s));
+}
+.lp-yr-dot.is-none { --lp-yr-s: .28; background: var(--lp-yr-none); }
+.lp-yr-dot.is-note { --lp-yr-s: .64; background: transparent; border: 1.25px solid var(--lp-yr-note); }
+.lp-yr-dot.is-m1,
+.lp-yr-dot.is-m2,
+.lp-yr-dot.is-m3,
+.lp-yr-dot.is-m4,
+.lp-yr-dot.is-m5 {
+  --lp-yr-s: .75;
+  box-shadow: inset 0 0 0 .5px color-mix(in oklab, currentColor 30%, transparent);
+}
+.lp-yr-dot.is-m1 { background: var(--lp-yr-m1); }
+.lp-yr-dot.is-m2 { background: var(--lp-yr-m2); }
+.lp-yr-dot.is-m3 { background: var(--lp-yr-m3); }
+.lp-yr-dot.is-m4 { background: var(--lp-yr-m4); }
+.lp-yr-dot.is-m5 { background: var(--lp-yr-m5); }
+.lp-yr-dot.is-today { outline: 1.5px solid var(--lp-accent); outline-offset: 1px; }
+.lp-yr-dot.is-future { --lp-yr-s: 0; width: 0; height: 0; background: transparent; pointer-events: none; }
+.lp-yr-dot.is-hit { position: relative; cursor: pointer; }
+.lp-yr-dot.is-hit::after { content: ""; position: absolute; inset: calc(var(--lp-sp-0) * -1); }
+
+/* ③ 习惯全年细条（宽屏 12 月段每日竖笔，窄屏 12 个月度浓淡格） */
+.lp-yr-habits { display: flex; flex-direction: column; }
+.lp-yr-hlist { display: flex; flex-direction: column; gap: var(--lp-sp-0); }
+.lp-yr-hab {
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--lp-sp-3);
+  min-height: var(--lp-row-dense);
+  font-size: var(--lp-t-body);
+}
+.lp-yr-hab-name,
+body .lp-view .lp-yr button.lp-yr-hab-name:not(.clickable-icon) {
+  min-width: 0;
+  font-size: var(--lp-t-body);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-2);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-yr-strip.is-wide {
+  display: flex;
+  align-items: stretch;
+  gap: var(--lp-sp-1);
+  height: .85em;
+  min-width: 0;
+}
+.lp-yr-seg {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.lp-yr-tick {
+  display: block;
+  width: 72%;
+  height: 100%;
+  justify-self: center;
+  background: transparent;
+}
+.lp-yr-tick.is-off { background: var(--lp-line); }
+.lp-yr-tick.is-on { background: var(--lp-pc, var(--lp-accent)); }
+
+.lp-yr-strip.is-narrow {
+  display: none;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--lp-sp-1);
+  height: .85em;
+  min-width: 0;
+}
+.lp-yr-mcell {
+  display: block;
+  height: 100%;
+  border-radius: var(--lp-rd-1);
+  background: var(--lp-page);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+}
+.lp-yr-mcell.is-lv1 { background: color-mix(in oklab, var(--lp-pc, var(--lp-accent)) 25%, var(--lp-page)); box-shadow: none; }
+.lp-yr-mcell.is-lv2 { background: color-mix(in oklab, var(--lp-pc, var(--lp-accent)) 50%, var(--lp-page)); box-shadow: none; }
+.lp-yr-mcell.is-lv3 { background: color-mix(in oklab, var(--lp-pc, var(--lp-accent)) 75%, var(--lp-page)); box-shadow: none; }
+.lp-yr-mcell.is-lv4 { background: var(--lp-pc, var(--lp-accent)); box-shadow: none; }
+.lp-yr-hab-cnt {
+  font-family: var(--lp-num);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* ④ 期间与月度总结 */
+.lp-yr-spans {
+  columns: 2;
+  column-gap: var(--lp-sp-6);
+}
+.lp-yr-span,
+body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon) {
+  appearance: none; -webkit-appearance: none;
+  box-sizing: border-box;
+  break-inside: avoid;
+  display: flex;
+  align-items: baseline;
+  gap: var(--lp-sp-2);
+  width: 100%;
+  height: auto;
+  min-height: var(--lp-row-dense);
+  margin: 0;
+  padding: var(--lp-sp-0) 0;
+  border: 0;
+  border-radius: var(--lp-rd-1);
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  outline: none;
+  font-family: inherit;
+  font-size: var(--lp-t-body);
+  font-weight: var(--lp-fw-regular);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-1);
+  justify-content: flex-start;
+  text-align: start;
+}
+body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon) { cursor: pointer; }
+body .lp-view .lp-yr button.lp-yr-span:not(.clickable-icon):hover {
+  color: var(--text-accent);
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+.lp-yr-sdot { flex: none; display: inline-block; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--text-muted)); }
+.lp-yr-sdate {
+  flex: none;
+  font-family: var(--lp-num);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lp-yr-span > .lp-ink { min-width: 0; overflow-wrap: anywhere; }
+
+.lp-yr-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: repeat(6, auto);
+  grid-auto-flow: column;
+  column-gap: var(--lp-sp-6);
+  row-gap: var(--lp-sp-0);
+}
+.lp-yr-note {
+  display: grid;
+  grid-template-columns: 5.6em minmax(0, 1fr);
+  column-gap: var(--lp-sp-2);
+  align-items: baseline;
+  min-height: var(--lp-row-dense);
+  font-size: var(--lp-t-body);
+  line-height: var(--lp-lh-body);
+}
+.lp-yr-mname,
+body .lp-view .lp-yr button.lp-yr-mname:not(.clickable-icon) {
+  font-size: var(--lp-t-body);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-2);
+  text-align: start;
+  white-space: nowrap;
+}
+.lp-yr-sent {
+  min-width: 0;
+  color: var(--lp-ink-1);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.lp-yr-more {
+  margin-top: var(--lp-sp-1);
+  font-size: var(--lp-t-meta);
+  line-height: var(--lp-lh-body);
+  color: var(--lp-ink-3);
+}
+
+@container (max-width: 40em) {
+  .lp-yr-dhead:not(.is-key) { visibility: hidden; }
+  .lp-yr-hab { grid-template-columns: 6.5em minmax(0, 1fr) auto; column-gap: var(--lp-sp-2); }
+  .lp-yr-strip.is-wide { display: none; }
+  .lp-yr-strip.is-narrow { display: grid; }
+  .lp-yr-spans { columns: 1; }
+  .lp-yr-notes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
+}
+
 /* 导出弹窗行内错误与页面勾选项（沿用 Obsidian 原生 Setting 行，不自画框） */
 .setting-item-description.lp-export-error { color: var(--text-error); }
 .lp-export-pages { display: inline-flex; align-items: center; gap: var(--lp-sp-3); }
@@ -3293,6 +3697,12 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   position: fixed; right: calc(100% + 1em); top: 0; pointer-events: none;
 }
 .lp-export, .lp-export-print { width: var(--lp-export-width); height: auto; }
+.lp-export-print { width: max-content; }
+.lp-export[data-lp-export-kind="year"] {
+  --lp-export-width: 1131px; /* lp-allow: A4 年页导出固定宽度，2x PNG 为 2262px */
+  --lp-export-height: 1600px; /* lp-allow: A4 年页导出固定高度，2x PNG 为 3200px */
+  height: var(--lp-export-height);
+}
 .lp-export {
   box-sizing: border-box; min-height: var(--lp-export-height); padding: var(--lp-sp-8);
   background: var(--background-primary); color: var(--text-normal);
@@ -3324,7 +3734,8 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
 .lp-export-stage .lp-tl2-b.lp-sbar .t,
 .lp-export-stage .lp-tl2-tt,
 .lp-export-stage .lp-tl2-tt .lp-ink,
-.lp-export-stage .lp-tl2-hab span { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
+.lp-export-stage .lp-tl2-hab span,
+.lp-export-stage .lp-yr-hab-name { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
 .lp-export-stage .lp-mt > span.lp-pj-flag,
 .lp-export-stage .lp-tl2-chip > span.lp-pj-flag { flex: none; text-overflow: clip; margin-top: var(--lp-sp-0); }
 .lp-export-stage .lp-mt > span.lp-ink,
@@ -3344,27 +3755,49 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
 .lp-export-stage .lp-span,
 .lp-export-stage .lp-wspan span { overflow: hidden !important; }
 .lp-export-stage .lp-cal2,
-.lp-export-stage .lp-pj { flex: 1; }
+.lp-export-stage .lp-pj,
+.lp-export-stage .lp-yr { flex: 1; }
+.lp-export-stage .lp-yr {
+  --lp-yr-cell: 2.55em;
+  justify-content: space-between;
+  padding-bottom: 0;
+}
+.lp-export-stage .lp-yr-sec.is-mood { flex: 4 1 auto; }
+.lp-export-stage .lp-yr-mood {
+  flex: 1 1 auto;
+  grid-template-rows: auto repeat(12, minmax(calc(var(--lp-row) + var(--lp-sp-1)), 1fr));
+}
+.lp-export-stage .lp-yr-habits:has(> .lp-yr-hlist),
+.lp-export-stage .lp-yr-sec:has(> .lp-yr-notes) {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.lp-export-stage .lp-yr-hlist { flex: 1 1 auto; justify-content: space-between; }
+.lp-export-stage .lp-yr-notes { flex: 1 1 auto; align-content: space-between; }
 .lp-export-stage .lp-pj-overview,
 .lp-export-stage .lp-pj-detail { max-width: none; padding-bottom: 0; }
 .lp-export.theme-light { color-scheme: light; background: var(--color-base-00); }
 .lp-export, .lp-export * { overflow: visible !important; max-height: none !important; -webkit-line-clamp: unset !important; }
 .lp-export-theme { width: 1em; height: 1em; visibility: hidden; }
 .lp-export-sheet {
+  page: lp-export;
   width: var(--lp-export-sheet-width, var(--lp-export-width)); min-height: var(--lp-export-height);
   background: var(--lp-export-paper, var(--color-base-00)); break-after: page;
 }
 .lp-export-sheet-fit { display: flex; justify-content: center; align-items: flex-start; height: var(--lp-export-sheet-height); break-inside: avoid; }
 .lp-export-fit { flex: none; width: var(--lp-export-sheet-width); zoom: var(--lp-export-fit); }
 .lp-export-sheet:last-child { break-after: auto; }
+.lp-export-sheet.is-portrait { page: lp-export-portrait; }
 @page lp-export { size: A4 landscape; margin: 0; }
+@page lp-export-portrait { size: A4 portrait; margin: 0; }
 @media print {
   html.lp-export-printing, html.lp-export-printing body { background: var(--lp-export-paper) !important; }
   body:has(> .lp-export-print) > :not(.lp-export-print) { display: none !important; }
   body:has(> .lp-export-print) { margin: 0; padding: 0; overflow: visible !important; }
   .lp-export-print.print {
-    position: static; width: var(--lp-export-width); zoom: var(--lp-export-print-scale);
+    position: static; width: max-content; zoom: var(--lp-export-print-scale);
     margin: 0; padding: 0; background: var(--lp-export-paper);
-    page: lp-export; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
 }

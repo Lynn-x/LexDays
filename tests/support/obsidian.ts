@@ -19,6 +19,9 @@ export const debounce = (fn: () => void) => {
 export const getLanguage = vi.fn(() => 'zh');
 export const setTooltip = vi.fn();
 export const Platform = { isMobile: false };
+export const Keymap = {
+	isModEvent: (e?: { metaKey?: boolean; ctrlKey?: boolean } | null): boolean => Boolean(e?.metaKey || e?.ctrlKey),
+};
 
 export class TFile {
 	stat = { mtime: Date.now(), ctime: Date.now(), size: 0 };
@@ -351,11 +354,12 @@ export function vaultHarness() {
 	});
 	const fileToLinktext = vi.fn((file: TFile, _source: string, _omit: boolean) => file.path.replace(/\.md$/, ''));
 	const openFile = vi.fn(async (_file: unknown) => {});
+	const getLeaf = vi.fn((_newLeaf?: boolean) => ({ openFile }));
 	const plugins = vi.fn((_id: string): { settings: Record<string, unknown> } | null => null);
 	const rawApp = {
 		internalPlugins: { getPluginById: () => core }, plugins: { getPlugin: plugins },
 		metadataCache: { getFileCache: cache, fileToLinktext, on: vi.fn() },
-		workspace: { on: vi.fn(), onLayoutReady: (cb: () => void | Promise<void>) => layoutCallbacks.push(cb), iterateAllLeaves: () => {}, getLeaf: () => ({ openFile }) },
+		workspace: { on: vi.fn(), onLayoutReady: (cb: () => void | Promise<void>) => layoutCallbacks.push(cb), iterateAllLeaves: () => {}, getLeaf },
 		vault: {
 			on: vi.fn(),
 			getRoot: () => entries.get(''), getAbstractFileByPath: (path: string) => entries.get(path) ?? null,
@@ -375,5 +379,5 @@ export function vaultHarness() {
 			trashFile: async (file: TFile) => { entries.delete(file.path); contents.delete(file.path); },
 		},
 	};
-	return { app: rawApp as unknown as App, rawApp, add, contents, core, cachedRead, cache, fileToLinktext, openFile, plugins, layoutCallbacks };
+	return { app: rawApp as unknown as App, rawApp, add, contents, core, cachedRead, cache, fileToLinktext, openFile, getLeaf, plugins, layoutCallbacks };
 }

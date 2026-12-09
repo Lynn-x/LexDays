@@ -1,7 +1,7 @@
 import { Platform } from 'obsidian';
 import { ExportError, EXPORT_VALIDATION, MAX_EXPORT_PAGES, pdfPageLayout, type ExportPage } from '../../domain/exportPages';
 import { canvasBytes, toCanvas } from './raster';
-import { imagePdf, type PdfImage } from './pdfWriter';
+import { imagePdf, PDF_HEIGHT, PDF_WIDTH, type PdfImage } from './pdfWriter';
 import { snapshot, waitForExportAssets } from './snapshot';
 
 export type PrintOptions = { landscape: boolean; printBackground: boolean; preferCSSPageSize: boolean };
@@ -29,10 +29,11 @@ const queues = new WeakMap<Document, Promise<unknown>>();
 type PageLayout = ReturnType<typeof pdfPageLayout> & { width: number; height: number };
 
 /** Chromium emits plain page/font dictionaries even though its content streams are compressed. */
-function validVectorPdf(bytes: Uint8Array, count: number, hasText: boolean): boolean {
+function validVectorPdf(bytes: Uint8Array, count: number, hasText: boolean, exactCount: boolean): boolean {
 	const pdf = new TextDecoder().decode(bytes);
+	const actual = [...pdf.matchAll(/\/Type\s*\/Page\b/g)].length;
 	return pdf.startsWith('%PDF-') && /%%EOF\s*$/.test(pdf)
-		&& [...pdf.matchAll(/\/Type\s*\/Page\b/g)].length >= count
+		&& (exactCount ? actual === count : actual >= count)
 		&& /stream\r?\n[\s\S]+?\r?\nendstream/.test(pdf)
 		&& (!hasText || /\/Font\s*(?:<<|\d+\s+\d+\s+R)/.test(pdf));
 }
@@ -51,7 +52,7 @@ async function vectorPdf(pages: readonly HTMLElement[], layouts: readonly PageLa
 			for (const [index, page] of pages.entries()) {
 				const layout = layouts[index]!;
 				const sheet = doc.createElement('section');
-				sheet.className = 'lp-export-sheet';
+				sheet.className = layout.orientation === 'portrait' ? 'lp-export-sheet is-portrait' : 'lp-export-sheet';
 				sheet.style.setProperty('--lp-export-sheet-width', `${layout.width}px`);
 				sheet.style.setProperty('--lp-export-sheet-height', `${layout.pageHeight}px`);
 				const copy = await snapshot(page);
@@ -70,8 +71,8 @@ async function vectorPdf(pages: readonly HTMLElement[], layouts: readonly PageLa
 			html.classList.add('lp-export-printing');
 			doc.body.appendChild(stage);
 			await doc.fonts.ready;
-			const bytes = await printer.printToPDF({ landscape: true, printBackground: true, preferCSSPageSize: true });
-			if (!validVectorPdf(bytes, layouts.reduce((sum, layout) => sum + layout.count, 0), pages.some((page) => Boolean(page.innerText?.trim())))) throw new ExportError('RASTER_FAILED');
+			const bytes = await printer.printToPDF({ landscape: layouts.every((l) => l.orientation === 'landscape'), printBackground: true, preferCSSPageSize: true });
+			if (!validVectorPdf(bytes, layouts.reduce((sum, layout) => sum + layout.count, 0), pages.some((page) => Boolean(page.innerText?.trim())), layouts.every((l) => l.orientation === 'portrait'))) throw new ExportError('RASTER_FAILED');
 			return new Uint8Array(bytes);
 		} finally {
 			stage.remove();
@@ -91,7 +92,7 @@ export async function toPdf(pages: readonly HTMLElement[], options: PdfOptions =
 		const width = page.scrollWidth || page.getBoundingClientRect().width;
 		const height = page.scrollHeight || page.getBoundingClientRect().height;
 		const kind = options.pageKinds?.[index] ?? page.dataset?.lpExportKind;
-		return { width, height, ...pdfPageLayout(width, height, kind === 'week' || kind === 'month' || kind === 'project' ? kind : undefined) };
+		return { width, height, ...pdfPageLayout(width, height, kind === 'week' || kind === 'month' || kind === 'project' || kind === 'year' ? kind : undefined) };
 	});
 	const physicalPages = layouts.reduce((sum, layout) => sum + layout.count, 0);
 	if (physicalPages > MAX_EXPORT_PAGES) throw new ExportError(EXPORT_VALIDATION.tooLong);
@@ -103,12 +104,13 @@ export async function toPdf(pages: readonly HTMLElement[], options: PdfOptions =
 	}
 	const images: PdfImage[] = [];
 	for (const [index, page] of pages.entries()) {
-		const { height, pageHeight, fit } = layouts[index]!;
-		for (let top = 0; top < height; top += fit < 1 ? height : pageHeight) {
-			const slice = fit < 1 ? { top: 0, height, fitHeight: pageHeight } : { top, height: Math.min(pageHeight, height - top) };
+		const { height, pageHeight, fit, orientation } = layouts[index]!;
+		for (let top = 0; top < height; top += fit < 1 || orientation === 'portrait' ? height : pageHeight) {
+			const slice = fit < 1 || orientation === 'portrait' ? { top: 0, height, fitHeight: pageHeight } : { top, height: Math.min(pageHeight, height - top) };
 			const canvas = await (options.raster ?? toCanvas)(page, 2, slice);
 			try {
-				images.push({ jpeg: await canvasBytes(canvas, 'image/jpeg'), width: canvas.width, height: canvas.height });
+				images.push({ jpeg: await canvasBytes(canvas, 'image/jpeg'), width: canvas.width, height: canvas.height,
+					page: orientation === 'portrait' ? { width: PDF_HEIGHT, height: PDF_WIDTH } : undefined });
 			} finally { canvas.width = 0; canvas.height = 0; }
 		}
 	}

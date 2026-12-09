@@ -21,7 +21,7 @@ function cssStyle() {
 	const props = new Map<string, string>();
 	return { getPropertyValue: (key: string) => props.get(key) ?? '', getPropertyPriority: () => '', setProperty: (key: string, value: string) => props.set(key, value), removeProperty: (key: string) => props.delete(key) };
 }
-function page(width = 1600, height = 1131, kind?: 'week' | 'month' | 'project'): HTMLElement {
+function page(width = 1600, height = 1131, kind?: 'week' | 'month' | 'project' | 'year'): HTMLElement {
 	const classes = new Set<string>();
 	const doc = {
 		fonts: { ready: Promise.resolve() },
@@ -42,6 +42,35 @@ beforeEach(() => { vi.stubGlobal('window', globalThis); vi.clearAllMocks(); Plat
 afterEach(() => setLang('zh'));
 
 describe('PDF export selection and recovery', () => {
+	it('prints a single year in portrait with a named portrait sheet and no raster fallback', async () => {
+		Platform.isDesktopApp = true;
+		const first = page(1131, 1600, 'year'), raster = canvasRaster();
+		const bytes = new TextEncoder().encode('%PDF-1.4\n/Type /Page\n/Font << /F1 2 0 R >>\nstream\nBT (Year) Tj ET\nendstream\n%%EOF\n');
+		const printToPDF = vi.fn(async () => {
+			const sheet = vi.mocked(first.ownerDocument.createElement).mock.results[1]!.value;
+			expect(sheet.className).toBe('lp-export-sheet is-portrait');
+			expect(sheet.style.getPropertyValue('--lp-export-sheet-height')).toBe('1600px');
+			return bytes;
+		});
+		expect(await toPdf([first], { getPrinter: () => ({ printToPDF }), raster })).toEqual(bytes);
+		expect(printToPDF).toHaveBeenCalledWith({ landscape: false, printBackground: true, preferCSSPageSize: true });
+		expect(raster).not.toHaveBeenCalled();
+	});
+	it.each([1500, 1600, 1700, 4000])('rasterizes a %ipx-high year as one portrait page', async (height) => {
+		const raster = vi.fn<typeof toCanvas>(async () => ({ width: 2262, height: 3200,
+			toBlob: (cb: BlobCallback) => cb(new Blob([new Uint8Array([255, 216, 128, 255, 217])], { type: 'image/jpeg' })) } as unknown as HTMLCanvasElement));
+		const first = page(1131, height, 'year'), bytes = await toPdf([first], { raster });
+		expect(new TextDecoder().decode(bytes)).toContain('/Type /Pages /Count 1');
+		expect(new TextDecoder().decode(bytes)).toContain('/MediaBox [0 0 595.275591 841.889764]');
+		expect(raster).toHaveBeenCalledExactlyOnceWith(first, 2, { top: 0, height, fitHeight: 1600 });
+	});
+	it('recovers to a single raster page when the desktop printer adds an unwanted second year page', async () => {
+		Platform.isDesktopApp = true;
+		const extraPage = new TextEncoder().encode('%PDF-1.4\n/Type /Page\n/Type /Page\n/Font << /F1 2 0 R >>\nstream\nBT (Year) Tj ET\nendstream\n%%EOF\n');
+		const raster = canvasRaster();
+		const bytes = await toPdf([page(1131, 1600, 'year')], { raster, getPrinter: () => ({ printToPDF: async () => extraPage }) });
+		expect(raster).toHaveBeenCalledOnce(); expect(new TextDecoder().decode(bytes)).toContain('/Type /Pages /Count 1');
+	});
 	it('keeps a moderately tall planning page together in the raster PDF', async () => {
 		const raster = canvasRaster();
 		const bytes = await toPdf([page(1600, 1377, 'week')], { raster });
@@ -126,6 +155,7 @@ describe('PDF export selection and recovery', () => {
 });
 
 describe('PNG canvas guards', () => {
+	it('uses the portrait year dimensions at 2x', () => expect(rasterSize(1131, 1600)).toEqual({ width: 2262, height: 3200 }));
 	it('uses two physical pixels per CSS pixel', () => expect(rasterSize(1600, 1131)).toEqual({ width: 3200, height: 2262 }));
 	it.each([[1600, 8001], [8001, 100], [4000, 4000]])('rejects unsafe dimensions %s x %s', (width, height) => {
 		expect(() => rasterSize(width, height)).toThrow('TOO_TALL_FOR_PNG');

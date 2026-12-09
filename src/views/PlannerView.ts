@@ -10,12 +10,12 @@ import type LexDaysPlugin from '../main';
 
 export const PLANNER_VIEW = 'lexdays-planner';
 
-export type PlannerMode = 'week' | 'month' | 'five' | 'projects';
+export type PlannerMode = 'week' | 'month' | 'year' | 'five' | 'projects';
 export type ViewMode = PlannerMode;
 export type WeekStyle = 'grid' | 'timeline';
 /** project：项目页里看的是哪个项目（项目笔记的路径）；null＝回到总览 */
 export interface PlannerShowOptions { date?: string; mode?: ViewMode; weekStyle?: WeekStyle | null; project?: string | null }
-const MODES: readonly PlannerMode[] = ['week', 'month', 'five', 'projects'];
+const MODES: readonly PlannerMode[] = ['week', 'month', 'year', 'five', 'projects'];
 
 interface PlannerExports {
 	setDate: (d: string, mode?: PlannerMode) => void;
@@ -120,9 +120,12 @@ export class PlannerView extends ItemView implements HoverParent {
 
 	private renderTabs() {
 		if (!this.tabs) return;
-		// 一周跨两个月时，按这周中间那天算（和左上角大字月份一致）
-		const mid = this.mode === 'month' || this.mode === 'five' ? this.date : (weekDays(this.date, this.plugin.settings.weekStart)[3] ?? this.date);
-		const cur = Number(mid.slice(5, 7));
+		const activeMode = this.mode ?? this.plugin.settings.defaultView;
+		// 一周跨两个月时，按这周中间那天算（和左上角大字月份一致）；年视图不高亮单月
+		const mid = activeMode === 'month' || activeMode === 'year' || activeMode === 'five'
+			? this.date
+			: (weekDays(this.date, this.plugin.settings.weekStart)[3] ?? this.date);
+		const cur = activeMode === 'year' ? 0 : Number(mid.slice(5, 7));
 		const year = mid.slice(0, 4);
 		this.tabs.empty();
 		for (let m = 1; m <= 12; m++) {

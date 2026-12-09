@@ -1,6 +1,6 @@
 import { ExportError } from '../../domain/exportPages';
 
-export type PdfImage = { jpeg: Uint8Array; width: number; height: number };
+export type PdfImage = { jpeg: Uint8Array; width: number; height: number; page?: { width: number; height: number } };
 export const PDF_WIDTH = 841.889764;
 export const PDF_HEIGHT = 595.275591;
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -27,12 +27,14 @@ export function imagePdf(images: readonly PdfImage[]): Uint8Array {
 	object(2, `<< /Type /Pages /Count ${images.length} /Kids [${images.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
 	images.forEach((image, i) => {
 		const { jpeg, width, height } = image;
+		const page = image.page ?? { width: PDF_WIDTH, height: PDF_HEIGHT };
+		if (![page.width, page.height].every((n) => Number.isFinite(n) && n > 0)) throw new ExportError('INVALID_PDF_IMAGE');
 		if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || jpeg[0] !== 255 || jpeg[1] !== 216 || jpeg[jpeg.length - 2] !== 255 || jpeg[jpeg.length - 1] !== 217) throw new ExportError('INVALID_PDF_IMAGE');
 		const id = 3 + i * 3;
-		const factor = Math.min(PDF_WIDTH / width, PDF_HEIGHT / height);
+		const factor = Math.min(page.width / width, page.height / height);
 		const w = width * factor, h = height * factor;
-		const command = encode(`q\n${w.toFixed(5)} 0 0 ${h.toFixed(5)} 0 ${(PDF_HEIGHT - h).toFixed(5)} cm\n/Im${i} Do\nQ`);
-		object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_WIDTH} ${PDF_HEIGHT}] /Resources << /XObject << /Im${i} ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>`);
+		const command = encode(`q\n${w.toFixed(5)} 0 0 ${h.toFixed(5)} 0 ${Math.max(0, page.height - h).toFixed(5)} cm\n/Im${i} Do\nQ`);
+		object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /XObject << /Im${i} ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>`);
 		object(id + 1, [encode(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, encode('\nendstream')]);
 		object(id + 2, [encode(`<< /Length ${command.length} >>\nstream\n`), command, encode('\nendstream')]);
 	});

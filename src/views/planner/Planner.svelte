@@ -17,6 +17,7 @@
 	import Word from '../Word.svelte';
 	import DayCell from './DayCell.svelte';
 	import Month from './Month.svelte';
+	import Year from './Year.svelte';
 	import Five from './Five.svelte';
 	import WeekTimeline from './WeekTimeline.svelte';
 	import WeekFocus from './WeekFocus.svelte';
@@ -25,7 +26,7 @@
 	import { clearRange } from '../range.svelte';
 	import { openExportModal, type ExportContext } from '../ExportModal';
 
-	type Mode = 'week' | 'month' | 'five' | 'projects';
+	type Mode = 'week' | 'month' | 'year' | 'five' | 'projects';
 	type WeekStyle = 'grid' | 'timeline';
 	let { plugin, view, initial, initialMode, initialWeekStyle = null, initialProject = null, onDate }:
 		{ plugin: LexDaysPlugin; view: PlannerView; initial: string; initialMode: Mode; initialWeekStyle?: WeekStyle | null; initialProject?: string | null;
@@ -90,17 +91,27 @@
 		onDate(d, m, project);
 	}
 
-	// 上一页、下一页：周翻一周，月翻一个月，五年翻三天
+	// 上一页、下一页：周翻一周，月翻一个月，年翻一年，五年翻三天
 	function page(n: number) {
-		// 五年视图一次看三天，翻页也翻三天
-		go(mode === 'month' ? addMonths(anchor, n) : addDays(anchor, mode === 'week' ? 7 * n : FIVE_DAYS * n));
+		if (mode === 'year') go(addMonths(anchor, 12 * n));
+		else if (mode === 'month') go(addMonths(anchor, n));
+		else go(addDays(anchor, mode === 'week' ? 7 * n : FIVE_DAYS * n));
 	}
 
 	let dir = $state(0);
 	// 系统设了「减少动态效果」就不动（照苹果 HIG、WCAG 2.3.3）
 	const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 	const flipIn = $derived({ x: dir * 48, duration: dir && !reduceMotion ? 220 : 0, easing: cubicOut, opacity: 0 });
-	const SEGS: [Mode, string][] = [['week', '周'], ['month', '月'], ['five', '五年'], ['projects', '项目']];
+	const SEGS: [Mode, string][] = [['week', '周'], ['month', '月'], ['year', '年'], ['five', '五年'], ['projects', '项目']];
+	const currentSegLabel = $derived(SEGS.find(([k]) => k === mode)?.[1] ?? SEGS[0]![1]);
+
+	function openModeMenu(e: MouseEvent) {
+		const menu = new Menu();
+		for (const [k, label] of SEGS) {
+			menu.addItem((i) => i.setTitle(t(label)).setChecked(mode === k).onClick(() => go(anchor, k)));
+		}
+		menu.showAtMouseEvent(e);
+	}
 	const WEEK_STYLES: [WeekStyle, string, string][] = [
 		['grid', 'layout-grid', '八格'],
 		['timeline', 'clock', '时间轴'],
@@ -181,7 +192,9 @@
 
 	function more(e: MouseEvent) {
 		const menu = new Menu();
-		menu.addItem((i) => i.setTitle(t('打开周记')).setIcon('calendar-range').onClick(() => void plugin.actions.openWeekly(week.mid)));
+		if (mode !== 'year') {
+			menu.addItem((i) => i.setTitle(t('打开周记')).setIcon('calendar-range').onClick(() => void plugin.actions.openWeekly(week.mid)));
+		}
 		if (mode === 'week') {
 			menu.addSeparator();
 			for (const [style, ic, label] of WEEK_STYLES) {
@@ -224,6 +237,8 @@
 			<div class="lp-top-title">{week.title}<span class="lp-note-inline">{t('第 {n} 周', { n: week.num })}</span></div>
 		{:else if mode === 'month'}
 			<div class="lp-top-title is-big"><span class="lp-mword2"><Word cn={words.month(Number(anchor.slice(5, 7)))} en={words.monthEn(Number(anchor.slice(5, 7)))} /></span><span class="lp-myear">{anchor.slice(0, 4)}</span></div>
+		{:else if mode === 'year'}
+			<div class="lp-top-title is-big"><span class="lp-yr-year">{anchor.slice(0, 4)}</span></div>
 		{:else if mode === 'five'}
 			<div class="lp-top-title">{weekTitle(anchor, addDays(anchor, FIVE_DAYS - 1))}<span class="lp-note-inline">{t('五年日记')}</span></div>
 		{:else if project}
@@ -239,6 +254,10 @@
 			<div class="lp-top-title">{t('项目')}</div>
 		{/if}
 		<div class="lp-actions">
+			<button type="button" class="lp-seg-menu" aria-haspopup="menu" onclick={openModeMenu}>
+				<span>{t(currentSegLabel)}</span>
+				<span class="lp-seg-menu-ic" use:icon={'chevron-down'} aria-hidden="true"></span>
+			</button>
 			<div class="lp-seg" data-lp-tour="view-mode">
 				{#each SEGS as [k, label] (k)}
 					<span class:is-active={mode === k} role="tab" tabindex="0" aria-selected={mode === k} data-lp-tour={k === 'projects' ? 'projects-tab' : undefined}
@@ -295,6 +314,8 @@
 		<Projects {plugin} {tick} path={project} creating={creatingProject} onOpen={openProject} onCreating={(on) => { creatingProject = on; }} />
 	{:else if mode === 'month'}
 		<Month {plugin} {view} {anchor} {tick} onWeek={(d) => go(d, 'week')} />
+	{:else if mode === 'year'}
+		<Year {plugin} {anchor} {tick} onWeek={(d) => go(d, 'week')} onMonth={(d) => go(d, 'month')} />
 	{:else if mode === 'five'}
 		<Five {plugin} {anchor} {tick} />
 	{:else if displayedWeekStyle === 'timeline'}

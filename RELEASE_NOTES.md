@@ -1,5 +1,35 @@
 # Release notes / 版本说明
 
+## 1.2.0
+
+### 中文
+
+- 新增年视图：一页看全年刻度与时间占比、12 × 31 蓝橙心情与记录点阵、习惯全年打卡、期间和 12 个月总结首句。点没有日记的日期会打开对应周，不会新建空笔记。
+- 年视图「更多 → 导出…」默认选择本年，可保存为 2262 × 3200 竖版高清 PNG 或单页 A4 竖版 PDF。桌面原生 PDF 保留可选中文字和矢量图形；移动端及原生打印不可用时使用图片 PDF。
+- 窄屏顶栏把周、月、年、五年、项目收在视图下拉菜单里。
+- LexDays 已在官方社区插件市场上架。在 Obsidian「设置 → 第三方插件 → 社区插件市场」搜索 LexDays，安装并启用即可。
+
+需要 Obsidian **1.13.0+**。更新时只替换 `main.js`、`manifest.json`、`styles.css`，保留 `data.json` 和所有笔记。
+
+### English
+
+- Added Year view: see the year's timeline and time shares, a 12 × 31 grid of blue-to-orange mood and entry dots, habit check-ins, spans, and the opening sentence of each monthly review. A date without a daily note opens its week without creating a note.
+- In Year view, **More → Export…** selects **This year** by default. Save a 2262 × 3200 portrait PNG or a single portrait A4 PDF. Native desktop PDFs keep selectable text and vector graphics; mobile and fallback PDFs use image pages.
+- On narrow screens, Week, Month, Year, Five-year and Projects are available from a view dropdown.
+- LexDays is available in the official community plugin directory. In Obsidian, open **Settings → Community plugins → Browse**, search for **LexDays**, then install and enable it.
+
+Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `styles.css`; keep `data.json` and all notes.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+b2e8ed247603e8bcf6b3e1e34906140e67ba75a5a9a35b239c7a674bcddc8a78  main.js
+1116d9a8427435e6ca442fe1b8b4bf7207b62ae253e765b212f23808b72ed551  manifest.json
+1f8fdde39623eed3ea0d9cb11cf95a4a02f29a60eda3822b327f279f5165f30d  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.1.1
 
 ### 中文

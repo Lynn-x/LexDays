@@ -5,6 +5,11 @@ import { setLang, t } from '../src/i18n';
 
 afterEach(() => setLang('zh'));
 describe('export page planning', () => {
+	it('plans one complete year and validates its anchor without adding years to ranges', () => {
+		expect(pagesFor({ kind: 'year', date: '2028-02-29' })).toEqual([{ kind: 'year', date: '2028-01-01', startDate: '2028-01-01', endDate: '2028-12-31' }]);
+		expect(validateExport({ kind: 'year', date: '2026-02-29' })).toBe('请选择有效日期');
+		expect(pagesFor({ kind: 'range', startDate: '2026-01-01', endDate: '2026-12-31' }).some((p) => p.kind === 'year')).toBe(false);
+	});
 	it('follows a Sunday-start user for the displayed week', () => {
 		const scope = { kind: 'week' as const, date: '2026-12-09', weekStart: 0 as const };
 		expect(pagesFor(scope)[0]).toMatchObject({ startDate: '2026-12-06', endDate: '2026-12-12' });
@@ -75,6 +80,13 @@ describe('export page planning', () => {
 });
 
 describe('PDF planning page layout', () => {
+	it('always fits a year to one A4 portrait page, including arbitrarily tall content', () => {
+		expect(pdfPageLayout(1131, 1600, 'year')).toEqual({ orientation: 'portrait', pageHeight: 1600, fit: 1, count: 1 });
+		expect(pdfPageLayout(1131, 1700, 'year')).toEqual({ orientation: 'portrait', pageHeight: 1600, fit: 1600 / 1700, count: 1 });
+		expect(pdfPageLayout(1131, 16000, 'year')).toMatchObject({ orientation: 'portrait', fit: 0.1, count: 1 });
+		expect(pdfPageLayout(1131, 100, 'year')).toMatchObject({ orientation: 'portrait', fit: 1, count: 1 });
+		expect(pdfPageLayout(1600, 1131, 'month').orientation).toBe('landscape');
+	});
 	it.each(['week', 'month'] as const)('fits moderately tall %s pages and preserves the extreme-page escape hatch', (kind) => {
 		expect(pdfPageLayout(1600, 1131, kind)).toMatchObject({ count: 1, fit: 1 });
 		expect(pdfPageLayout(1600, 1377, kind)).toMatchObject({ count: 1 });
@@ -89,6 +101,10 @@ describe('PDF planning page layout', () => {
 	});
 });
 describe('localized safe file names', () => {
+	it('names years in both languages', () => {
+		expect(exportFileName({ kind: 'year', date: '2026-06-15' }, 'png')).toBe('手账 2026.png');
+		setLang('en'); expect(exportFileName({ kind: 'year', date: '2026-06-15' }, 'pdf')).toBe('Planner 2026.pdf');
+	});
 	it('uses ISO week year, natural month and custom range', () => {
 		setLang('zh');
 		expect(exportFileName({ kind: 'week', date: '2027-01-01' }, 'png')).toBe('手账 2026-W53.png');

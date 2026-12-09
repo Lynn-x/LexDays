@@ -29,7 +29,21 @@ export function showLunarDates(preference: boolean | null): boolean {
 	return lang === 'zh' && preference !== false;
 }
 
+/** Stored heading aliases stay fixed in both interface languages. */
+export const MONTHLY_SUMMARY_FALLBACKS = ['月度总结', '月度复盘', '本月总结', '本月复盘', 'Monthly review', 'Monthly summary'] as const;
+
 const EN: Record<string, string> = {
+	'本年': 'This year',
+	'{y} 年': '{y}',
+	'日记 {n} 天': 'Days journaled: {n}',
+	'完成待办 {n} 条': 'Tasks done: {n}',
+	'日程 {n} 小时': 'Event hours: {n}',
+	'期间 {n} 段': 'Spans: {n}',
+	'没有记录': 'No entry',
+	'没记心情': 'No mood',
+	'月度总结': 'Monthly review',
+	'{n} 天': '{n} d',
+	'还有 {n} 段': '{n} more',
 	'导出…': 'Export…',
 	'导出手账…': 'Export planner…',
 	'导出': 'Export',

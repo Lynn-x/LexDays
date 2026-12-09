@@ -1,7 +1,71 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createExportContainer } from '../src/data/export/stage';
 import { exportThemeCss, fontWeightsMatch, stripExternalCssUrls } from '../src/data/export/styles';
 
 describe('third-party styles in isolated exports', () => {
+	it('does not copy body --lp-export-* layout dimensions inline so portrait year CSS overrides apply', async () => {
+		const inline = new Map<string, string>();
+		const styleObj = (seed: Record<string, string> = {}) => {
+			const map = new Map(Object.entries(seed));
+			return Object.assign([...map.keys()], {
+				getPropertyValue: (k: string) => map.get(k) ?? '',
+				setProperty: (k: string, v: string) => { map.set(k, v); },
+			});
+		};
+		const childComputed = styleObj({
+			'--color-base-00': '#ffffff',
+			'--text-normal': '#222222',
+			'--lp-export-width': '1600px',
+			'--lp-export-height': '1131px',
+			'--lp-export-print-scale': '.7015748031',
+		});
+		const childDoc = {
+			defaultView: { getComputedStyle: () => childComputed },
+			body: { className: '', classList: { remove: () => {}, add: () => {} }, setAttribute: () => {}, style: styleObj() },
+			head: { appendChild: () => {} },
+			createElement: () => ({ textContent: '' }),
+		};
+		const doc = {
+			body: {
+				className: 'theme-dark',
+				classList: { contains: (c: string) => c === 'theme-dark' },
+				dataset: { lpPalette: 'watercolor' },
+				attributes: [],
+				style: styleObj(),
+				appendChild: () => {},
+			},
+			styleSheets: [],
+			createElement: (tag: string) => tag === 'iframe'
+				? { className: '', setAttribute: () => {}, remove: () => {}, contentDocument: childDoc }
+				: {
+					className: '',
+					dataset: {} as Record<string, string>,
+					setAttribute: () => {},
+					remove: () => {},
+					style: {
+						setProperty: (k: string, v: string) => { inline.set(k, v); },
+						getPropertyValue: (k: string) => inline.get(k) ?? '',
+					},
+				},
+		} as unknown as Document;
+		const host = await createExportContainer(doc, 'light');
+		expect(inline.get('--color-base-00')).toBe('#ffffff');
+		expect(inline.has('--lp-export-width')).toBe(false);
+		expect(inline.has('--lp-export-height')).toBe(false);
+		expect(inline.has('--lp-export-print-scale')).toBe(false);
+		host.dispose();
+	});
+	it('assigns named landscape and portrait pages per sheet with the proven print scale', () => {
+		const css = readFileSync('src/styles.src.css', 'utf8');
+		expect(css).toMatch(/@page lp-export-portrait\s*\{\s*size: A4 portrait; margin: 0;/);
+		expect(css).toMatch(/\.lp-export-sheet\s*\{\s*page: lp-export;/);
+		expect(css).toContain('.lp-export-sheet.is-portrait { page: lp-export-portrait; }');
+		expect(css.match(/\.lp-export-print\.print\s*\{([^}]+)\}/)![1]).not.toMatch(/\bpage:/);
+		expect(Number(/--lp-export-print-scale:\s*([\d.]+)/.exec(css)![1]) * 1600).toBeLessThanOrEqual(297 / 25.4 * 96);
+		expect(css).toContain('--lp-export-print-scale: .7015748031;');
+		expect(css.match(/\.lp-export\[data-lp-export-kind="year"\]\s*\{([^}]+)\}/)![1]).toMatch(/--lp-export-width: 1131px;[\s\S]*--lp-export-height: 1600px;/);
+	});
 	it.each([
 		['normal', '400', true], ['700', 'bold', true], ['', 'normal', true],
 		['100 900', '100   900', true], ['normal bold', '400 700', true],

@@ -22,6 +22,7 @@ import type { SectionEntry } from '../domain/note';
 import type { WeeklyNoteState } from '../data/periodicNotes';
 import { t, yearMonth } from '../i18n';
 import { loadMonthlyGoals } from '../stores/month';
+import { loadYearNotes, type YearMonthNote } from '../stores/year';
 import { loadWeeklyNote, weekTitle } from '../stores/week';
 import { DateFieldGroup } from './dateField';
 import type { PlannerMode } from './PlannerView';
@@ -36,7 +37,7 @@ export interface ExportContext extends ExportWeekOptions {
 	doc?: Document;
 }
 
-type ContentChoice = 'week' | 'month' | 'this-project' | 'project-overview' | 'range' | `project:${string}`;
+type ContentChoice = 'week' | 'month' | 'year' | 'this-project' | 'project-overview' | 'range' | `project:${string}`;
 
 function sortedProjects(plugin: LexDaysPlugin): Project[] {
 	const rank = { active: 0, paused: 1, done: 2 } as const;
@@ -53,13 +54,14 @@ function monthBounds(anchor: string): { startDate: string; endDate: string } {
 async function preloadPageData(
 	plugin: LexDaysPlugin,
 	page: ExportPage,
-): Promise<{ initialWeekly?: WeeklyNoteState; initialGoals?: SectionEntry[] }> {
+): Promise<{ initialWeekly?: WeeklyNoteState; initialGoals?: SectionEntry[]; initialNotes?: YearMonthNote[] }> {
 	if (page.kind === 'week') {
 		return { initialWeekly: await loadWeeklyNote(plugin, page.date, { weekStart: page.weekStart ?? plugin.settings.weekStart }) };
 	}
 	if (page.kind === 'month') {
 		return { initialGoals: await loadMonthlyGoals(plugin, page.date) };
 	}
+	if (page.kind === 'year') return { initialNotes: await loadYearNotes(plugin, Number(page.date.slice(0, 4))) };
 	return {};
 }
 
@@ -152,8 +154,8 @@ export class ExportModal extends Modal {
 				this.content = 'week';
 				this.anchor = scope.date;
 				if (scope.weekStyle) this.weekStyle = scope.weekStyle;
-			} else if (scope.kind === 'month') {
-				this.content = 'month';
+			} else if (scope.kind === 'month' || scope.kind === 'year') {
+				this.content = scope.kind;
 				this.anchor = scope.date;
 			} else if (scope.kind === 'range') {
 				this.firstDay = scope.weekStart ?? scope.firstDay ?? this.firstDay;
@@ -174,6 +176,8 @@ export class ExportModal extends Modal {
 			}
 		} else if (context.mode === 'month') {
 			this.content = 'month';
+		} else if (context.mode === 'year') {
+			this.content = 'year';
 		} else if (context.mode === 'five') {
 			this.content = 'range';
 		} else if (context.mode === 'projects') {
@@ -186,6 +190,7 @@ export class ExportModal extends Modal {
 	buildScope(): ExportScope {
 		if (this.content === 'week') return { kind: 'week', date: this.anchor, weekStyle: this.weekStyle, weekStart: this.firstDay };
 		if (this.content === 'month') return { kind: 'month', date: this.anchor };
+		if (this.content === 'year') return { kind: 'year', date: this.anchor };
 		if (this.content === 'range') {
 			return {
 				kind: 'range',
@@ -221,6 +226,10 @@ export class ExportModal extends Modal {
 		const monthLabel = this.anchor.slice(0, 7) === today.slice(0, 7)
 			? t('本月')
 			: yearMonth(this.anchor.slice(0, 7));
+		const anchorYear = this.anchor.slice(0, 4);
+		const yearLabel = anchorYear === today.slice(0, 4)
+			? t('本年')
+			: t('{y} 年', { y: anchorYear });
 		const projects = sortedProjects(this.plugin);
 		const currentProject = this.currentProjectPath ? this.plugin.projects.byPath(this.currentProjectPath) : undefined;
 
@@ -228,6 +237,7 @@ export class ExportModal extends Modal {
 			this.contentSelect = dd.selectEl;
 			dd.addOption('week', weekLabel);
 			dd.addOption('month', monthLabel);
+			dd.addOption('year', yearLabel);
 			if (this.currentProjectPath) {
 				dd.addOption('this-project', t('这个项目'));
 			}

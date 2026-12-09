@@ -4,7 +4,7 @@
 
 **English** | [简体中文](README.zh-CN.md) · [Release notes](RELEASE_NOTES.md)
 
-A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes, meeting notes and project notes into Today, weekly, monthly, five-year and project views. Changes go back to the relevant Markdown line or record block.
+A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes, meeting notes and project notes into Today, weekly, monthly, yearly, five-year and project views. Changes go back to the relevant Markdown line or record block.
 
 ## What it does
 
@@ -14,12 +14,19 @@ A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes
 | Week · eight-cell spread | See a focus cell and seven days across two pages. Add and edit tasks, quick notes and summaries on the page. Add, edit and delete weekly focus entries; changes go back to the weekly note. |
 | Week · timeline | Plan by the hour, create timed events by dragging, and move events or tasks to another time or day. Multi-day spans appear as highlighter strokes across the dates. Add, edit and delete weekly focus entries here too. |
 | Month | See monthly goals, tasks, events, spans and daily moods. Add a task or an event on a date, or drag across dates to write a span. |
+| Year | See the full year, time shares, a 12 × 31 mood and entry grid, habit check-ins, spans and the opening sentence of each monthly review. Export a single-page annual poster as a 2262 × 3200 PNG or portrait A4 PDF. |
 | Five-year diary | Compare the same date across five years. Read and edit bullet summaries alongside hand-drawn mood stickers, or open the original daily note. |
 | Projects | Open an overview, then a project's detail page for its goal, status, deadline, milestones, tasks and events. Use the paper-style calendar to pick dates. |
 
 Each project overview module can be hidden separately in settings.
 
 No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Repeating tasks support daily, weekday, weekly and monthly rules; completing or cancelling an occurrence can create the next one.
+
+## New in 1.2.0
+
+- **Year view.** Read the year on one page: time shares, blue-to-orange mood dots, habit check-ins, spans and monthly review highlights. A date without a daily note opens its week without creating a note.
+- **Annual poster export.** Choose **More → Export…** from Year to save a 2262 × 3200 portrait PNG or a single portrait A4 PDF. Native desktop PDFs keep selectable text and vector graphics.
+- **View menu on narrow screens.** Week, Month, Year, Five-year and Projects stay available in one dropdown. You can also install LexDays directly by searching for it in Obsidian Community plugins.
 
 ## New in 1.1.0
 
@@ -129,11 +136,11 @@ Requires **Obsidian 1.13.0 or later**. The interface supports English and Simpli
 
 ### Community plugins
 
-After approval in the community directory, open **Settings → Community plugins → Browse**, search for **LexDays**, then install and enable it. A release on GitHub does not by itself mean directory approval.
+Open **Settings → Community plugins → Browse** in Obsidian, search for **LexDays**, then install and enable it. LexDays is available in the [official community plugin directory](https://community.obsidian.md/plugins/lexdays).
 
 ### BRAT
 
-Once the public release is available, install [BRAT](https://github.com/TfTHacker/obsidian42-brat). Run **BRAT: Add a beta plugin for testing**, enter `Lynn-x/LexDays`, select the release and enable LexDays.
+Alternatively, install [BRAT](https://github.com/TfTHacker/obsidian42-brat). Run **BRAT: Add a beta plugin for testing**, enter `Lynn-x/LexDays`, select the release and enable LexDays.
 
 ### Manual
 

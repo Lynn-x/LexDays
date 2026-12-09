@@ -7,12 +7,14 @@ export type ExportWeekOptions = { weekStart?: 0 | 1; firstDay?: 0 | 1 };
 export type ExportScope =
 	| ({ kind: 'week'; date: Ymd; weekStyle?: WeekStyle } & ExportWeekOptions)
 	| { kind: 'month'; date: Ymd }
+	| { kind: 'year'; date: Ymd }
 	| { kind: 'project'; projectPath: string; projectOverview?: false; projectName?: string }
 	| { kind: 'project'; projectOverview: true; projectPath?: never }
 	| ({ kind: 'range'; startDate: Ymd; endDate: Ymd; includeMonths?: boolean; includeWeeks?: boolean; weekStyle?: WeekStyle } & ExportWeekOptions);
 export type ExportPage =
 	| { kind: 'week'; date: Ymd; startDate: Ymd; endDate: Ymd; weekStyle: WeekStyle; weekStart?: 0 | 1 }
 	| { kind: 'month'; date: Ymd; startDate: Ymd; endDate: Ymd }
+	| { kind: 'year'; date: Ymd; startDate: Ymd; endDate: Ymd }
 	| { kind: 'project'; projectOverview: boolean; projectPath?: string };
 /** Translation keys stay stable when the interface language changes; the UI translates at display time. */
 export const EXPORT_VALIDATION = {
@@ -61,6 +63,10 @@ export function pagesFor(scope: ExportScope, options: ExportWeekOptions = {}): E
 	if (error) throw new ExportError(error);
 	if (scope.kind === 'project') return [{ kind: 'project', projectOverview: scope.projectOverview === true, projectPath: scope.projectPath }];
 	if (scope.kind === 'month') return [monthPage(scope.date)];
+	if (scope.kind === 'year') {
+		const year = scope.date.slice(0, 4), date = `${year}-01-01`;
+		return [{ kind: 'year', date, startDate: date, endDate: `${year}-12-31` }];
+	}
 	const firstDay = scope.weekStart ?? scope.firstDay ?? options.weekStart ?? options.firstDay ?? 1;
 	if (scope.kind === 'week') return [weekPage(scope.date, scope.weekStyle, firstDay)];
 	const pages: ExportPage[] = [];
@@ -81,12 +87,16 @@ export function pagesFor(scope: ExportScope, options: ExportWeekOptions = {}): E
 }
 
 /** A4 landscape. Only moderately tall planner pages shrink; long streams retain natural pagination. */
-export function pdfPageLayout(width: number, height: number, kind?: ExportPage['kind']): { pageHeight: number; fit: number; count: number } {
+export function pdfPageLayout(width: number, height: number, kind?: ExportPage['kind']): { orientation: 'landscape' | 'portrait'; pageHeight: number; fit: number; count: number } {
 	if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new ExportError('RASTER_FAILED');
+	if (kind === 'year') {
+		const pageHeight = Math.round(width * 297 / 210);
+		return { orientation: 'portrait', pageHeight, fit: Math.min(1, pageHeight / height), count: 1 };
+	}
 	const pageHeight = width * 210 / 297;
 	const ratio = height / pageHeight;
 	const fit = (kind === 'week' || kind === 'month') && ratio > 1 && ratio <= 1.55 ? 1 / ratio : 1;
-	return { pageHeight, fit, count: fit < 1 ? 1 : Math.ceil(ratio) };
+	return { orientation: 'landscape', pageHeight, fit, count: fit < 1 ? 1 : Math.ceil(ratio) };
 }
 
 export function exportFileName(scope: ExportScope, format: ExportFormat): string {
@@ -100,6 +110,7 @@ export function exportFileName(scope: ExportScope, format: ExportFormat): string
 		let period: string;
 		if (scope.kind === 'range') period = t('{start} 至 {end}', { start: scope.startDate, end: scope.endDate });
 		else if (scope.kind === 'month') period = scope.date.slice(0, 7);
+		else if (scope.kind === 'year') period = scope.date.slice(0, 4);
 		else {
 			const firstDay = scope.weekStart ?? scope.firstDay ?? 1;
 			const start = weekStart(scope.date, firstDay);

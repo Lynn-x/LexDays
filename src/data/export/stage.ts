@@ -38,6 +38,6 @@ async function lightVariables(doc: Document, target: HTMLElement): Promise<void>
 			child.head.appendChild(style);
 		}
 		const computed = child.defaultView.getComputedStyle(child.body);
-		for (const prop of computed) if (prop.startsWith('--')) target.style.setProperty(prop, computed.getPropertyValue(prop));
+		for (const prop of computed) if (prop.startsWith('--') && !prop.startsWith('--lp-export-')) target.style.setProperty(prop, computed.getPropertyValue(prop));
 	} finally { frame.remove(); }
 }

@@ -104,7 +104,8 @@ try {
     const style = document.getElementById('plugin-css'), current = style.textContent;
     const baseline = ${JSON.stringify(baseline)};
     const fixture = document.createElement('div'); fixture.className='lp-view';
-    fixture.innerHTML='<div class="lp-top"><div class="lp-actions"><div class="lp-wstyle"><button class="lp-wstyle-btn is-active">Week</button></div></div></div><div class="lp-wspan lp-pc-blue has-fold"></div><div class="lp-span lp-hl lp-pc-green"></div><div class="lp-tl2-b lp-sbar is-picked"></div><input type="checkbox" class="task-list-item-checkbox" data-task="-" checked><div class="lp-tour-mask"></div><div class="lp-tour"><button class="lp-tour-btn lp-tour-primary">Next</button></div><div class="lp-ptip"></div>';
+    // Match the real toolbar: its flexible title consumes the space before actions.
+    fixture.innerHTML='<div class="lp-top"><div class="lp-top-title">2026</div><div class="lp-actions"><div class="lp-wstyle"><button class="lp-wstyle-btn is-active">Week</button></div></div></div><div class="lp-wspan lp-pc-blue has-fold"></div><div class="lp-span lp-hl lp-pc-green"></div><div class="lp-tl2-b lp-sbar is-picked"></div><input type="checkbox" class="task-list-item-checkbox" data-task="-" checked><div class="lp-tour-mask"></div><div class="lp-tour"><button class="lp-tour-btn lp-tour-primary">Next</button></div><div class="lp-ptip"></div>';
     document.body.append(fixture);
     const read=()=>[fixture,...fixture.querySelectorAll('*')].flatMap(el=>['','::before','::after'].map(p=>{
       const computed=getComputedStyle(el,p||null);return [...computed].filter(k=>!k.startsWith('--lp-export')).sort().map(k=>k+':'+computed.getPropertyValue(k)).join(';');

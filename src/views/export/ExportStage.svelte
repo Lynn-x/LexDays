@@ -9,11 +9,13 @@
 	import { t, words, yearMonth } from '../../i18n';
 	import { loadWeeklyNote, weekModel } from '../../stores/week';
 	import { projectDetail } from '../../stores/projects';
+	import type { YearMonthNote } from '../../stores/year';
 	import Word from '../Word.svelte';
 	import DayCell from '../planner/DayCell.svelte';
 	import WeekTimeline from '../planner/WeekTimeline.svelte';
 	import WeekFocus from '../planner/WeekFocus.svelte';
 	import Month from '../planner/Month.svelte';
+	import Year from '../planner/Year.svelte';
 	import Projects from '../planner/Projects.svelte';
 	import ProjectDetail from '../planner/ProjectDetail.svelte';
 
@@ -23,12 +25,14 @@
 		readonly = true,
 		initialWeekly,
 		initialGoals,
+		initialNotes,
 	}: {
 		plugin: LexDaysPlugin;
 		page: ExportPage;
 		readonly?: boolean;
 		initialWeekly?: WeeklyNoteState;
 		initialGoals?: SectionEntry[];
+		initialNotes?: YearMonthNote[];
 	} = $props();
 
 	const today = $derived(todayYmd());
@@ -90,6 +94,11 @@
 				</div>
 			</div>
 		{/if}
+	{:else if page.kind === 'year'}
+		<div class="lp-top">
+			<div class="lp-top-title is-big"><span class="lp-yr-year">{page.date.slice(0, 4)}</span></div>
+		</div>
+		<Year {plugin} anchor={page.date} tick={0} {readonly} {initialNotes} />
 	{:else if page.kind === 'month'}
 		{@const monthNum = Number(page.date.slice(5, 7))}
 		<div class="lp-top">

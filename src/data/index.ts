@@ -3,7 +3,7 @@
 import { type App, Events, TFile, debounce, type CachedMetadata } from 'obsidian';
 import { ownSummary, parseFileTasks, parseMemos, parseSchedules, splitLines, summaryOf, type FileMemo, type FileTask } from '../domain/note';
 import { goalOf, inMilestones, isProjectType, isTemplatePath, milestoneRanges, type Goal } from '../domain/project';
-import { parseSpanTag } from '../domain/category';
+import { parseSpanTag, withSpanCategory } from '../domain/category';
 import { parseScheduleLine, scheduleCovers, type Schedule } from '../domain/schedule';
 import { propertyValue, scalarProperty } from '../domain/properties';
 import { isOverdue, taskDate } from '../domain/rules';
@@ -329,8 +329,8 @@ export class TaskIndex extends Events {
 		return this.shown.goals.get(path);
 	}
 
-	/** 名字对得上的期间，连着的几天合成一段（名字不分大小写；带分类段的按显示名比） */
-	spanRuns(names: string[]): { name: string; start: string; end: string }[] {
+	/** 连续日期合成期间；默认按显示名匹配项目，年视图保留完整分类标识。 */
+	spanRuns(names: string[], options: { preserveCategory?: boolean } = {}): { name: string; start: string; end: string }[] {
 		const want = new Set(names.map((n) => n.trim().replace(/\s+/g, '-').toLowerCase()).filter(Boolean));
 		if (!want.size) return [];
 		const prefix = this.settings().spanPrefix;
@@ -339,7 +339,8 @@ export class TaskIndex extends Events {
 			const info = this.shown.days.get(path);
 			if (!info) continue;
 			for (const tag of info.tags) {
-				const name = parseSpanTag(tag, prefix)?.name;
+				const parsed = parseSpanTag(tag, prefix);
+				const name = parsed && (options.preserveCategory ? withSpanCategory(parsed.name, parsed.categoryId) : parsed.name);
 				if (name && want.has(name.toLowerCase())) byName.set(name, [...(byName.get(name) ?? []), date]);
 			}
 		}

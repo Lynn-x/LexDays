@@ -48,6 +48,7 @@ import { setLang, showLunarDates } from '../src/i18n';
 import { initialSettings } from '../src/settings/defaults';
 import { loadWeeklyNote } from '../src/stores/week';
 import { loadMonthlyGoals } from '../src/stores/month';
+import { loadYearNotes } from '../src/stores/year';
 import { createStageRenderer, ExportModal } from '../src/views/ExportModal';
 import ExportStage from '../src/views/export/ExportStage.svelte';
 import { PlannerView } from '../src/views/PlannerView';
@@ -205,6 +206,17 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		expect(monthModal.buildScope()).toEqual({ kind: 'month', date: '2026-12-18' });
 		monthModal.close();
 
+		// 2.5 年视图 → 本年（PNG 与 PDF 均可选，不展开日期范围行）
+		const yearModal = new ExportModal(f.plugin, { mode: 'year', date: '2026-12-18' });
+		yearModal.open();
+		expect(yearModal.buildScope()).toEqual({ kind: 'year', date: '2026-12-18' });
+		expect(yearModal.effectiveFormat()).toBe('png');
+		expect(rowByName(yearModal, '开始').hidden).toBe(true);
+		expect(rowByName(yearModal, '格式').querySelector('select')!.disabled).toBe(false);
+		yearModal.selectFormat('pdf');
+		expect(yearModal.effectiveFormat()).toBe('pdf');
+		yearModal.close();
+
 		// 3. 项目详情页 → 这个项目（同时可在下拉切到项目总览或别的项目）
 		const detailModal = new ExportModal(f.plugin, { mode: 'projects', date: TODAY, project: '项目/01 星河主页.md' });
 		detailModal.open();
@@ -221,7 +233,7 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		overviewModal.open();
 		expect(overviewModal.buildScope()).toEqual({ kind: 'project', projectOverview: true });
 		const optionLabels = rowByName(overviewModal, '内容').querySelectorAll('option').map((o) => o.textContent);
-		expect(optionLabels).toEqual(['本周', '本月', '项目总览', '项目 星河', '项目 远山', '项目 归档', '日期范围']);
+		expect(optionLabels).toEqual(['本周', '本月', '本年', '项目总览', '项目 星河', '项目 远山', '项目 归档', '日期范围']);
 		overviewModal.close();
 
 		// 5. 五年视图 → 日期范围（自动展开开始/结束/页面，保留置灰的格式行显示 PDF；切回单页后恢复原格式与可选状态）
@@ -251,29 +263,42 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		fiveModal.close();
 	});
 
-	it('翻页到非当前周或月时，内容选项按 settings.weekStart 动态显示对应周标题或年月标题', async () => {
+	it('翻页到非当前周、月或年时，内容选项按 settings.weekStart 动态显示对应周标题、年月标题或年份标题', async () => {
 		const f = await setupVault();
 		const labelsOf = (modal: ExportModal) =>
-			rowByName(modal, '内容').querySelectorAll('option').slice(0, 2).map((o) => o.textContent);
+			rowByName(modal, '内容').querySelectorAll('option').slice(0, 3).map((o) => o.textContent);
 
-		// 翻到 11 月：周与月均用所看周/月标题，不再误标「本周 / 本月」
+		// 翻到同年 11 月：周与月用所看周/月标题，年份仍为「本年」
 		const novModal = new ExportModal(f.plugin, { mode: 'week', date: '2026-11-15' });
 		novModal.open();
-		expect(labelsOf(novModal)).toEqual(['2026 年 11 月 9 日 – 15 日', '2026 年 11 月']);
+		expect(labelsOf(novModal)).toEqual(['2026 年 11 月 9 日 – 15 日', '2026 年 11 月', '本年']);
 		novModal.close();
+
+		// 翻到往年 2025：年选项显示「2025 年」（英文显示「2025」）
+		const pastYearModal = new ExportModal(f.plugin, { mode: 'year', date: '2025-06-15' });
+		pastYearModal.open();
+		expect(pastYearModal.buildScope()).toEqual({ kind: 'year', date: '2025-06-15' });
+		expect(labelsOf(pastYearModal)).toEqual(['2025 年 6 月 9 日 – 15 日', '2025 年 6 月', '2025 年']);
+		pastYearModal.close();
+		setLang('en');
+		const pastYearEn = new ExportModal(f.plugin, { mode: 'year', date: '2025-06-15' });
+		pastYearEn.open();
+		expect(rowByName(pastYearEn, 'Content').querySelectorAll('option')[2]?.textContent).toBe('2025');
+		pastYearEn.close();
+		setLang('zh');
 
 		// 2026-12-06（周日），今天是 2026-12-09（周三）：
 		// 周一开头用户看 12-06 属于上周，月仍是本月；周日开头用户看 12-06 正好属于本周
 		f.settings.weekStart = 1;
 		const monStartModal = new ExportModal(f.plugin, { mode: 'week', date: '2026-12-06' });
 		monStartModal.open();
-		expect(labelsOf(monStartModal)).toEqual(['2026 年 11 月 30 日 – 12 月 6 日', '本月']);
+		expect(labelsOf(monStartModal)).toEqual(['2026 年 11 月 30 日 – 12 月 6 日', '本月', '本年']);
 		monStartModal.close();
 
 		f.settings.weekStart = 0;
 		const sunStartModal = new ExportModal(f.plugin, { mode: 'week', date: '2026-12-06' });
 		sunStartModal.open();
-		expect(labelsOf(sunStartModal)).toEqual(['本周', '本月']);
+		expect(labelsOf(sunStartModal)).toEqual(['本周', '本月', '本年']);
 		sunStartModal.close();
 	});
 
@@ -414,6 +439,12 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		activePlanner = view;
 		await exportCmd!.callback!();
 		expect(openedModal!.buildScope()).toEqual({ kind: 'month', date: '2026-11-15' });
+
+		// 激活的手账视图处于年视图 → 智能预选所看年份
+		view.date = '2025-08-20';
+		view.mode = 'year';
+		await exportCmd!.callback!();
+		expect(openedModal!.buildScope()).toEqual({ kind: 'year', date: '2025-08-20' });
 
 		// 顶栏「更多」菜单包含「导出…」
 		const Planner = (await import('../src/views/planner/Planner.svelte')).default;
@@ -575,6 +606,75 @@ describe('ExportStage 离屏只读完整展开与 createStageRenderer 生命周�
 		expect(detailHtml).not.toContain('lp-pj-filter');
 		expect(detailHtml).not.toContain('lp-pj-fold-btn');
 		expect(detailHtml).not.toContain('更早');
+	});
+
+	it('年度导出舞台预载 12 篇月度总结、完整挂载 Year.svelte、按导出上限截断并在无习惯/无月结时静默收起空块', async () => {
+		const f = await setupVault();
+		f.contents.set('月记/2026-12.md', '## 本月目标\n- 目标一\n\n## 月度总结\n十二月顺利收官年度手账海报。后续补充。\n');
+		for (let i = 5; i <= 12; i++) {
+			f.add(`习惯/习惯${String(i).padStart(2, '0')}.md`, '---\n频率: 每天\n开始: 2026-01-01\n显示在侧栏: true\n---\n');
+		}
+		for (let i = 1; i <= 26; i++) {
+			const mm = String(((i - 1) % 11) + 1).padStart(2, '0');
+			const dd = String(((i - 1) % 27) + 1).padStart(2, '0');
+			const d = `2026-${mm}-${dd}`;
+			if (!f.contents.has(`日记/${d}.md`)) {
+				f.add(`日记/${d}.md`, `---\ntags: ["期间/年度阶段${i}"]\n---\n## 快速笔记\n- 09:00 记事\n`);
+			}
+		}
+		await f.index.build();
+
+		const yearPages = pagesFor({ kind: 'year', date: TODAY });
+		expect(yearPages).toEqual([{ kind: 'year', date: '2026-01-01', startDate: '2026-01-01', endDate: '2026-12-31' }]);
+
+		vi.spyOn(f.exporter, 'createContainer').mockImplementation(async () => ({
+			element: new MockElement('div') as unknown as HTMLElement,
+			dispose: vi.fn(),
+		}));
+		const rendered = await createStageRenderer(f.plugin, {} as Document)(yearPages, 'light');
+		expect(rendered.pages[0]!.getAttribute('data-lp-export-kind')).toBe('year');
+		expect(mountedStages).toHaveLength(1);
+		expect(mountedStages[0]!.props.initialNotes).toHaveLength(12);
+		const html = mountedStages[0]!.html;
+		expect(html).toContain('lp-yr-year');
+		expect(html).toContain('2026');
+		expect(html).toContain('十二月顺利收官年度手账海报。');
+		expect(html).toContain('还有 2 个');
+		expect(html).toContain('还有 3 段');
+		noPeriodicActions(html);
+		expect(html).not.toContain('还没有习惯');
+		await rendered.dispose();
+
+		// 空库只读年度导出：空习惯块（含标题）与全空月度总结块均静默不画
+		const emptyH = vaultHarness();
+		const emptySettings = initialSettings('zh', false);
+		const emptyIdx = new TaskIndex(emptyH.app, () => emptySettings);
+		const emptyProj = new Projects(emptyH.app);
+		const emptyAct = new Actions(emptyH.app, emptyIdx, () => emptySettings, emptyProj);
+		await emptyIdx.build();
+		const emptyPlugin = {
+			app: emptyH.app,
+			settings: emptySettings,
+			index: emptyIdx,
+			projects: emptyProj,
+			actions: emptyAct,
+			exporter: new ExportService(emptyH.app, () => emptySettings.weekStart),
+			showLunar: () => false,
+			onRefresh: () => () => {},
+		} as unknown as LexDaysPlugin;
+		const emptyYearHtml = clean(render(ExportStage, {
+			props: {
+				plugin: emptyPlugin,
+				page: yearPages[0]!,
+				readonly: true,
+				initialNotes: await loadYearNotes(emptyPlugin, 2026),
+			},
+		}).body);
+		expect(emptyYearHtml).toContain('lp-yr-mood');
+		expect(emptyYearHtml).not.toContain('lp-yr-habits');
+		expect(emptyYearHtml).not.toContain('还没有习惯');
+		expect(emptyYearHtml).not.toContain('lp-yr-notes');
+		expect(emptyYearHtml).not.toContain('月度总结');
 	});
 
 	it('createStageRenderer 按页挂载离屏容器、预加载周记/月记并在完成后彻底卸载清理', async () => {
