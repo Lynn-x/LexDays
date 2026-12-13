@@ -80,8 +80,9 @@ export async function toCanvas(element: HTMLElement, scale = PNG_SCALE, slice?: 
 	} finally { image.onload = null; image.onerror = null; }
 }
 
-export async function toPng(element: HTMLElement, scale = PNG_SCALE): Promise<Uint8Array> {
-	const canvas = await toCanvas(element, scale);
+export async function toPng(element: HTMLElement, scale = PNG_SCALE, fitHeight?: number): Promise<Uint8Array> {
+	const page = fitHeight === undefined ? undefined : { top: 0, height: element.scrollHeight, fitHeight };
+	const canvas = await toCanvas(element, scale, page);
 	try {
 		return await canvasBytes(canvas, 'image/png');
 	} finally { canvas.width = 0; canvas.height = 0; }

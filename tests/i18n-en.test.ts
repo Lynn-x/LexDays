@@ -76,7 +76,7 @@ import { ExportError, EXPORT_VALIDATION } from '../src/domain/exportPages';
 import { ExportService } from '../src/data/export/service';
 import { sectionEntries } from '../src/domain/note';
 import { QuickNoteModal } from '../src/views/today/QuickNoteModal';
-import { categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, periodicEntryMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
+import { chooseScheduleScope, openRepeatMenu, categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, periodicEntryMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
 import WeekFocus from '../src/views/planner/WeekFocus.svelte';
 import { NewProjectModal, ProjectPicker, ProjectSwitchModal } from '../src/views/project/ProjectPicker';
 import { cancelPending, startPending } from '../src/views/range.svelte';
@@ -191,6 +191,20 @@ describe('Obsidian is the only display language source', () => {
 		const commands = vi.mocked(plugin.addCommand).mock.calls.map(([command]) => command);
 		noChinese(commands.map((command) => command.name));
 		expect(commands.find((command) => command.id === 'export-planner')?.name).toBe('Export planner…');
+		const toggle = commands.find((command) => command.id === 'toggle-todo')!;
+		expect(toggle.name).toBe('Toggle Todo');
+		const { PlannerView } = await import('../src/views/PlannerView');
+		const view = Object.assign(Object.create(PlannerView.prototype), { toggleTodo: vi.fn() });
+		view.leaf = { view };
+		const revealLeaf = vi.fn();
+		Object.assign(h.rawApp.workspace, { getActiveViewOfType: () => view, getLeavesOfType: () => [], revealLeaf });
+		await toggle.callback?.();
+		expect(revealLeaf).toHaveBeenCalledWith(view.leaf);
+		expect(view.toggleTodo).toHaveBeenCalledOnce();
+		Object.assign(h.rawApp.workspace, { getActiveViewOfType: () => null });
+		const open = vi.spyOn(plugin, 'openPlanner').mockResolvedValue();
+		await toggle.callback?.();
+		expect(open).toHaveBeenCalledWith(undefined, { todo: true });
 		const refresh = vi.fn(); plugin.onRefresh(refresh);
 		const poll = vi.mocked(window.setInterval).mock.calls[0]![0] as () => void;
 		getLanguage.mockReturnValue('zh-tw'); poll();
@@ -250,6 +264,79 @@ describe('English dictionary, dates, 24h time helper and initialization', () => 
 });
 
 describe('English settings, views, modals, menus, preset categories and tour', () => {
+	it('renders the active parent folder, new note example and habit location in English', async () => {
+		const f = await fixture();
+		f.settings.folderLayout = 'shared';
+		f.settings.sharedFolder = 'Planner';
+		f.settings.habitsInSharedFolder = true;
+		const tab = new LexDaysSettingTab(f.app, f.plugin);
+		const definitions = tab.getSettingDefinitions();
+		noChinese(definitions);
+		const text = JSON.stringify(definitions);
+		expect(text).toContain('Month → week → day, in one parent folder');
+		expect(text).toContain('Example daily note: Planner/');
+		expect(text).toContain('New habit notes will go in Planner/Habits');
+		expect(text).not.toContain('"key":"habitFolder"');
+	});
+	it.each(['zh', 'en'] as const)('retains the %s vault category ID on disk across display-language changes', async (vaultLanguage) => {
+		const f = await fixture();
+		f.settings.categories = defaultCategories(vaultLanguage);
+		const path = 'Projects/Launch.md';
+		const id = f.settings.categories[0]!.id;
+		setLang('en');
+		expect(await f.plugin.actions.setCategory({ kind: 'project', path }, id)).toBe(true);
+		const written = f.contents.get(path);
+		expect(written).toContain(`lexdays-category: ${id}\n`);
+		expect(weekModel(f.plugin, TODAY).share[0]).toMatchObject({ id, name: 'Work', minutes: 60 });
+		setLang('zh');
+		expect(projectDetail(f.plugin, path)?.category?.id).toBe(id);
+		expect(f.contents.get(path)).toBe(written);
+	});
+	it('uses the same five repeat choices for events and tasks and edits an inclusive end date in DatePicker', async () => {
+		const f = await fixture();
+		const task = f.index.tasksOn(TODAY)[0]!, sched = f.index.schedulesOn(TODAY)[0]!;
+		const select = (title: string) => Menu.latest.items.find((i) => i.title === title)!.click!();
+		for (const open of [() => taskMenu(f.plugin, task, { x: 0, y: 0 }), () => scheduleMenu(f.plugin, sched, { x: 0, y: 0 })]) {
+			open(); select('Repeat');
+			expect(Menu.latest.items).toHaveLength(7);
+			expect(Menu.latest.items.map((i) => i.title)).toContain('Every two weeks');
+			expect(Menu.latest.items.at(-1)?.disabled).toBe(true);
+			noChinese(Menu.latest.items.map((i) => i.title));
+		}
+		const choose = vi.fn();
+		openRepeatMenu(f.plugin, 'every 2 weeks until 2026-12-30', { x: 0, y: 0 }, choose);
+		expect(Menu.latest.items.find((i) => i.checked)?.title).toBe('Every two weeks');
+		select('End date…');
+		const picker = mountedPickers.at(-1)!.props;
+		expect(picker).toMatchObject({ label: 'End date', value: '2026-12-30', clearable: true, initialOpen: true });
+		(picker.onPick as (d: string) => void)('');
+		expect(choose).toHaveBeenCalledWith('every 2 weeks');
+	});
+	it('shows exactly two localized occurrence choices and allows dismissal without writing', async () => {
+		vi.stubGlobal('activeDocument', { querySelector: () => null, documentElement: { clientWidth: 800, clientHeight: 600 } });
+		vi.stubGlobal('window', { setTimeout });
+		try {
+			const first = chooseScheduleScope();
+			expect(Menu.latest.items.map((i) => i.title)).toEqual(['This occurrence', 'This and future occurrences']);
+			Menu.latest.items[1]!.click!(); expect(await first).toBe('following');
+			const cancelled = chooseScheduleScope(); Menu.latest.hide(); expect(await cancelled).toBeNull();
+		} finally { vi.unstubAllGlobals(); }
+	});
+	it('renders recurring instances in the read-only PNG and PDF export stage with no vault writes', async () => {
+		const f = await fixture();
+		await f.index.onCreated(f.add('Daily/Recurring Events.md', '- 11:00 - 12:00 Rehearsal [[Launch]] 🔁 every day until 2026-12-05 📅 2026-12-04') as never);
+		const snapshot = [...f.contents];
+		for (const page of [
+			{ kind: 'week', weekStyle: 'grid' }, { kind: 'week', weekStyle: 'timeline' },
+			{ kind: 'month' }, { kind: 'project', projectPath: 'Projects/Launch.md' },
+		] as const) {
+			const output = render(ExportStage, { props: { plugin: f.plugin, page: { ...page, date: TODAY } as never } }).body;
+			expect(output).toContain('Rehearsal'); expect(output).toContain('aria-label="Repeat"');
+			expect(output).not.toContain('lp-repeat-button'); expect(output).not.toContain('every day until');
+			noChinese(output.replace(/<!--[\s\S]*?-->/g, ''));
+		}
+		expect([...f.contents]).toEqual(snapshot);
+	});
 	it('Calendar dates different from the note date still open the exact original source line', async () => {
 		const f = await fixture();
 		const file = f.add('Daily/2026-12-01.md', '## Legacy\n- Planning [startTime:: 09:00] [date:: 2026-12-05]');
@@ -290,6 +377,13 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		const tab = new LexDaysSettingTab(f.app, f.plugin);
 		const definitions = tab.getSettingDefinitions();
 		noChinese(definitions);
+		const storageCopy = JSON.stringify(definitions);
+		for (const label of ['Weekly note template', 'Monthly note template', 'Leave blank to use the default template.', '{{title}}', '{{date:YYYY-MM}}', '{{week}}']) {
+			expect(storageCopy).toContain(label);
+		}
+		for (const kind of ['daily', 'weekly', 'monthly', 'project', 'habit']) {
+			expect(storageCopy).toContain('Default ' + kind + ' note tags');
+		}
 		const labels: string[] = [];
 		const element = (): any => new Proxy({}, { get: (_target, key) => {
 			if (key === 'ownerDocument') return { createDocumentFragment: element };
@@ -465,8 +559,15 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		const newStrings = collectDomStrings(newHabit.modalEl);
 		expect(newStrings.join('\n')).toContain('New habit');
 		expect(newStrings.join('\n')).toContain('Select date');
+		expect(newStrings).toContain('Tags');
+		expect(newStrings).toContain('Separate tags with commas');
 		noChinese(newStrings);
-		newHabit.close();
+		const habitForm = newHabit.contentEl as unknown as MockElement;
+		const habitInputs = habitForm.querySelectorAll('input');
+		habitInputs[0]!.change!('Evening walk');
+		habitInputs.find((field) => field.attrs['aria-label'] === 'Tags')!.value = 'Walk, #Outside';
+		await habitForm.querySelector('.mod-cta')!.click!();
+		expect(f.contents.get('Habits/Evening walk.md')).toContain('tags: ["Walk","Outside"]');
 		expect(unmountSpy).toHaveBeenCalledTimes(2);
 
 		// 3. DateModal (task reschedule / 24h HH:mm time modal — zero native date or time inputs)
@@ -488,9 +589,17 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 
 		// 4. NewProjectModal, QuickNoteModal, ProjectPicker, ProjectSwitchModal
 		const projModal = new NewProjectModal(f.plugin);
+		f.settings.projectNoteTags = 'Plan';
 		projModal.open();
 		noChinese(collectDomStrings(projModal.modalEl));
-		projModal.close();
+		const projectForm = projModal.contentEl as unknown as MockElement;
+		const [nameInput, tagInput] = projectForm.querySelectorAll('input');
+		expect(tagInput!.attrs['aria-label']).toBe('Tags');
+		expect(tagInput!.value).toBe('Plan');
+		nameInput!.change!('Tagged project');
+		tagInput!.value += ', #Outside';
+		await projectForm.querySelector('.mod-cta')!.click!();
+		expect(f.contents.get('Projects/Tagged project.md')).toContain('tags: ["Plan","Outside"]');
 
 		const quickModal = new QuickNoteModal(f.app, f.plugin);
 		quickModal.open();

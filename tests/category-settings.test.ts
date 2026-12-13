@@ -37,6 +37,6 @@ describe('SSOT 设置迁移', () => {
 		a.categories[0]!.name = '改名'; a.categories.push({ id: '新类', name: '新类', color: 'blue' });
 		expect(b.categories).toEqual(defaultCategories('zh')); expect(DEFAULT_SETTINGS.categories).toEqual(defaultCategories('zh'));
 		const first = migrateSettings({}), second = migrateSettings({});
-		expect(first.categories).not.toBe(second.categories); expect(SETTINGS_VERSION).toBe(12);
+		expect(first.categories).not.toBe(second.categories); expect(SETTINGS_VERSION).toBe(13);
 	});
 });

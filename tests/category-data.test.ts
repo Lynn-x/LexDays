@@ -26,6 +26,20 @@ async function undo() {
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
 describe('单行分类写回', () => {
+	it.each(['task', 'schedule'] as const)('%s 改分类和清除均保留嵌套标签、原行以外的内容，支持撤销', async (kind) => {
+		const path = '2026-12-04.md';
+		const raw = kind === 'task' ? '- [ ] 提交 #工作/周报 #读书' : '- 09:00 提交 #工作/周报 #读书';
+		const before = '## 日程\n' + raw + '\n其它行\n';
+		const f = fixture({ [path]: before }); await f.index.build();
+		const target = () => kind === 'task' ? { kind, task: f.index.tasksOn('2026-12-04')[0]! }
+			: { kind, schedule: f.index.schedulesOn('2026-12-04')[0]!, path };
+		expect(await f.actions.setCategory(target(), '生活')).toBe(true);
+		expect(f.contents.get(path)).toBe(before.replace('#工作/周报', '#生活 #工作/周报'));
+		await undo(); expect(f.contents.get(path)).toBe(before);
+		expect(await f.actions.setCategory(target(), '生活')).toBe(true);
+		expect(await f.actions.setCategory(target(), null)).toBe(true);
+		expect(f.contents.get(path)).toBe(before);
+	});
 	it.each([['工作', '#工作'], ['生活', '#生活'], [null, '']] as const)('待办/时间块改为 %s 仅改一行，逐字撤销', async (id, tag) => {
 		const path = '2026-12-04.md';
 		const before = '标题\n- [ ] 09:00 - 10:30 内容 #个人\n  子行 #保留\n- [ ] 其它\n';
@@ -75,8 +89,9 @@ describe('项目与习惯 frontmatter 分类', () => {
 		expect(listHabits(f.app, '习惯')[0]?.tags).toEqual(['工作', '书籍']);
 		await undo(); expect(f.contents.get(path)).toBe(before);
 	});
-	it.each(['habit', 'project'] as const)('%s 改 tags 保留其它属性和正文，旧颜色不再参与读取，带撤销', async (kind) => {
-		const path = kind === 'habit' ? '习惯/阅读.md' : '项目/阅读.md';
+	it('习惯改 tags 保留其它属性和正文，旧颜色不再参与读取，带撤销', async () => {
+		const kind = 'habit';
+		const path = '习惯/阅读.md';
 		const before = '---\ntype: 项目\ntags: ["其它","个人/书籍","工作"]\n颜色: 紫\ncolor: purple\nowner: keep\n---\n正文\n- [ ] 原待办\n';
 		const f = fixture({ [path]: before });
 		expect(await f.actions.setCategory({ kind, path }, '生活')).toBe(true);
@@ -85,7 +100,8 @@ describe('项目与习惯 frontmatter 分类', () => {
 		expect(f.contents.get(path)).toContain('正文\n- [ ] 原待办\n');
 		await undo(); expect(f.contents.get(path)).toBe(before);
 	});
-	it.each(['habit', 'project'] as const)('%s 无属性可加标签、空分类删除成员，保留无关标签', async (kind) => {
+	it('习惯无属性可加标签、空分类删除成员，保留无关标签', async () => {
+		const kind = 'habit';
 		const path = '习惯/阅读.md'; const f = fixture({ [path]: '正文\n' });
 		await f.actions.setCategory({ kind, path }, '工作');
 		expect(listHabits(f.app, '习惯')[0]?.tags).toEqual(['工作']);

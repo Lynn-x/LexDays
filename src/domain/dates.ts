@@ -23,6 +23,11 @@ export function addDays(s: Ymd, n: number): Ymd {
 	return ymd(d);
 }
 
+/** 纸本清单行尾的短日期；行内只有月份和日期。 */
+export function numericMonthDay(date: Ymd): string {
+	return Number(date.slice(5, 7)) + '/' + Number(date.slice(8));
+}
+
 /** 0＝周日 … 6＝周六 */
 export function weekday(s: Ymd): number {
 	return toDate(s).getDay();

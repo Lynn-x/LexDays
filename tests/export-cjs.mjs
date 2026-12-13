@@ -21,7 +21,7 @@ for (const isDesktopApp of [false, true]) {
       assert.equal(name, 'obsidian', `Unexpected top-level module load: ${name}`);
       return obsidian;
     },
-    setTimeout, clearTimeout, setInterval, clearInterval, TextEncoder, TextDecoder, URL,
+    setTimeout, clearTimeout, setInterval, clearInterval, TextEncoder, TextDecoder, URL, URLSearchParams,
     navigator: { userAgent: 'LexDays mobile sandbox' },
     Node: DomNode, Element: DomElement, Text: DomText,
     document: { addEventListener() {}, removeEventListener() {} },

@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { App } from 'obsidian';
 import moment from 'moment';
 export { moment };
+export { getFrontMatterInfo, parseYaml } from './support/obsidian';
 
 export class TFile {
 	stat = { mtime: Date.now(), ctime: Date.now(), size: 0 };
@@ -24,6 +25,7 @@ export class Events {
 	trigger = vi.fn((name: string) => { for (const fn of this.listeners.get(name) ?? []) fn(); });
 }
 export class FuzzySuggestModal {}
+export class AbstractInputSuggest {}
 export class SuggestModal {}
 export class Modal {}
 export class Menu {}

@@ -3,6 +3,7 @@
 import { cleanCategories, defaultCategories, type Category } from '../domain/category';
 import { folderDefaults, storageDefaults, type Lang } from '../i18n';
 import { TOUR_VERSION } from '../tour/steps';
+import { sharedFolderSettings, sharedHabitFolder } from './sharedFolders';
 
 export type ColorPaletteId = 'theme' | 'watercolor' | 'chinese' | 'mist';
 
@@ -12,7 +13,7 @@ export function cleanColorPalette(value: unknown): ColorPaletteId {
 
 export type ScriptFont = 'mrs' | 'herr' | 'corinthia' | 'greatvibes' | 'local';
 export type BlockKey = 'todo' | 'habit' | 'notes' | 'inbox';
-export type FolderLayout = 'nested' | 'flat';
+export type FolderLayout = 'nested' | 'flat' | 'shared';
 /** 项目页可关的模块：总览从上到下七个，详情三个。一张清单同时管类型、默认值和清洗，加开关只加一个词。 */
 export const PROJECT_WIDGET_KEYS = [
 	'overviewFigures', 'overviewTrend', 'overviewShare', 'overviewMilestones', 'overviewSchedules', 'cardNextTask', 'cardSparkline',
@@ -27,7 +28,7 @@ export function cleanProjectWidgets(value: unknown): ProjectWidgets {
 	return Object.fromEntries(PROJECT_WIDGET_KEYS.map((k) => [k, typeof saved[k] === 'boolean' ? saved[k] : true])) as ProjectWidgets;
 }
 
-export interface LexDaysSettings {
+export interface LexDaysSettings extends ReturnType<typeof sharedFolderSettings> {
 	/** 设置的版本号，升级时迁移旧值用 */
 	version: number;
 	tourSeen: number;
@@ -38,6 +39,7 @@ export interface LexDaysSettings {
 	weekStart: 0 | 1;
 	blocks: Record<BlockKey, boolean>;
 	inboxExclude: string[];
+	inboxExcludeCustomized: boolean;
 	inboxHidden: string[];
 	dailyMode: 'core' | 'independent';
 	folderLayout: FolderLayout;
@@ -46,6 +48,12 @@ export interface LexDaysSettings {
 	dailyFolder: string;
 	dailyFormat: string;
 	dailyTemplate: string;
+	dailyNoteTags: string;
+	weeklyNoteTags: string;
+	monthlyNoteTags: string;
+	projectNoteTags: string;
+	habitNoteTags: string;
+	recurringFile: string;
 	tasksHeading: string;
 	notesHeading: string;
 	summaryHeading: string;
@@ -55,9 +63,11 @@ export interface LexDaysSettings {
 	skipHeadings: string[];
 	weeklyFolder: string;
 	weeklyFormat: string;
+	weeklyTemplate: string;
 	focusHeading: string;
 	monthlyFolder: string;
 	monthlyFormat: string;
+	monthlyTemplate: string;
 	goalsHeading: string;
 	monthlySummaryHeading: string;
 	/** 期间：日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条（期间与日程.md） */
@@ -96,10 +106,11 @@ export interface LexDaysSettings {
 	overdueSince: string;
 }
 
-export const SETTINGS_VERSION = 12;
+export const SETTINGS_VERSION = 13;
 
 export const DEFAULT_SETTINGS: LexDaysSettings = {
 	...storageDefaults('zh'),
+	...sharedFolderSettings({}, 'zh'),
 	version: SETTINGS_VERSION,
 	tourSeen: TOUR_VERSION,
 	language: 'auto',
@@ -107,19 +118,28 @@ export const DEFAULT_SETTINGS: LexDaysSettings = {
 	weekStart: 1,
 	blocks: { todo: true, habit: true, notes: true, inbox: true },
 	inboxExclude: [storageDefaults('zh').habitFolder],
+	inboxExcludeCustomized: false,
 	inboxHidden: [],
 	dailyMode: 'core',
 	folderLayout: 'flat',
 	monthFolderFormat: folderDefaults('zh').monthFolderFormat,
 	dailyFormat: 'YYYY-MM-DD',
 	dailyTemplate: '',
+	dailyNoteTags: '',
+	weeklyNoteTags: '',
+	monthlyNoteTags: '',
+	projectNoteTags: '',
+	habitNoteTags: '',
+	recurringFile: '',
 	summaryAliases: '',
 	fullCalendarFolder: '',
 	skipHeadings: ['## 今日会议概要'],
 	weeklyFolder: '',
 	weeklyFormat: 'GGGG-[W]WW',
+	weeklyTemplate: '',
 	monthlyFolder: '',
 	monthlyFormat: 'YYYY-MM',
+	monthlyTemplate: '',
 	colorPalette: 'theme',
 	categories: defaultCategories('zh'),
 	showCategoryDotLabel: false,
@@ -145,7 +165,7 @@ export const DEFAULT_SETTINGS: LexDaysSettings = {
 export function initialSettings(lang: Lang, coreEnabled: boolean): LexDaysSettings {
 	const folders = folderDefaults(lang);
 	return {
-		...DEFAULT_SETTINGS, ...storageDefaults(lang),
+		...DEFAULT_SETTINGS, ...storageDefaults(lang), ...sharedFolderSettings({}, lang),
 		folderLayout: 'nested', monthFolderFormat: folders.monthFolderFormat,
 		weeklyFolder: folders.reviewFolder, monthlyFolder: folders.reviewFolder,
 		tourSeen: 0,
@@ -157,9 +177,10 @@ export function initialSettings(lang: Lang, coreEnabled: boolean): LexDaysSettin
 	};
 }
 
-export function defaultInboxExclude(habitFolder: string, dailyTemplate: string): string[] {
+export function defaultInboxExclude(habitFolder: string, dailyTemplate: string, layout?: ReturnType<typeof sharedFolderSettings> & { folderLayout: FolderLayout }): string[] {
 	const parent = dailyTemplate.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
-	return [...new Set([habitFolder, parent].map((f) => f.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean))];
+	const sharedHabits = layout?.folderLayout === 'shared' && layout.habitsInSharedFolder ? sharedHabitFolder(layout) : '';
+	return [...new Set([habitFolder, parent, sharedHabits].map((f) => f.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean))];
 }
 
 export const SCRIPT_FONTS: [ScriptFont, string][] = [
@@ -173,6 +194,9 @@ export const SCRIPT_FONTS: [ScriptFont, string][] = [
 export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh'): Record<string, unknown> {
 	const out = { ...saved };
 	const v = typeof out.version === 'number' ? out.version : 1;
+	for (const key of ['dailyNoteTags', 'weeklyNoteTags', 'monthlyNoteTags', 'projectNoteTags', 'habitNoteTags']) {
+		if (typeof out[key] !== 'string') delete out[key];
+	}
 	if (v < 2) {
 		// 第 1 版外观四项默认关，存进 data.json 的都是默认值、不是用户选的；去掉后用新的默认（全开）
 		for (const k of ['paper', 'weekendColor', 'accentRed', 'scriptWords']) delete out[k];
@@ -189,11 +213,6 @@ export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh
 	if (blocks && 'mood' in blocks) delete blocks.mood;
 	// 第 7 版：收集箱开关与排除项，明确保存的空数组保留。
 	out.blocks = { ...blocks, inbox: typeof blocks?.inbox === 'boolean' ? blocks.inbox : true };
-	for (const key of ['inboxExclude', 'inboxHidden'] as const) {
-		out[key] = Array.isArray(out[key]) ? (out[key] as unknown[]).filter((v): v is string => typeof v === 'string')
-			: key === 'inboxExclude' ? defaultInboxExclude(typeof out.habitFolder === 'string' ? out.habitFolder : DEFAULT_SETTINGS.habitFolder,
-				typeof out.dailyTemplate === 'string' ? out.dailyTemplate : '') : [];
-	}
 	// 第 10 版：只留分类配置，清掉废弃的颜色表；显式清空的分类不恢复默认。
 	for (const parts of [['color', 'Names'], ['tag', 'Colors'], ['span', 'Colors'], ['schedule', 'Colors']]) delete out[parts.join('')];
 	out.categories = out.categories === undefined ? defaultCategories(out.language === 'zh' || out.language === 'en' ? out.language : lang) : cleanCategories(out.categories);
@@ -203,12 +222,19 @@ export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh
 	// 第 9 版：旧安装补缺视为看过；显式的 0（首装尚未回应）须跨设备保留。
 	out.tourSeen = typeof out.tourSeen === 'number' && Number.isSafeInteger(out.tourSeen) && out.tourSeen >= 0 ? out.tourSeen : TOUR_VERSION;
 	// 第 11 版：老用户零迁移，空缺或非法值保持平铺；显式选择嵌套的同步值保留。
-	out.folderLayout = out.folderLayout === 'nested' ? 'nested' : 'flat';
+	const folderLayout: FolderLayout = out.folderLayout === 'nested' || out.folderLayout === 'shared' ? out.folderLayout : 'flat';
 	if (typeof out.monthFolderFormat !== 'string' || !out.monthFolderFormat.trim()) {
 		out.monthFolderFormat = folderDefaults(out.language === 'zh' || out.language === 'en' ? out.language : lang).monthFolderFormat;
 	}
 	// 第 12 版：项目展示模块默认全开，显式关闭保留，非法值/缺项补齐，丢弃未知键。
 	out.projectWidgets = cleanProjectWidgets(out.projectWidgets);
+	const layout = { ...sharedFolderSettings(out, out.language === 'zh' || out.language === 'en' ? out.language : lang), folderLayout };
+	Object.assign(out, layout);
+	for (const key of ['inboxExclude', 'inboxHidden'] as const) {
+		out[key] = Array.isArray(out[key]) ? (out[key] as unknown[]).filter((v): v is string => typeof v === 'string')
+			: key === 'inboxExclude' ? defaultInboxExclude(typeof out.habitFolder === 'string' ? out.habitFolder : DEFAULT_SETTINGS.habitFolder,
+				typeof out.dailyTemplate === 'string' ? out.dailyTemplate : '', layout) : [];
+	}
 	out.version = SETTINGS_VERSION;
 	return out;
 }

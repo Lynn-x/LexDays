@@ -315,7 +315,7 @@ describe('设置、文案、视图入口', () => {
 		expect(DEFAULT_SETTINGS.projectFolder).toBe('项目');
 		expect(initialSettings('zh', false).projectFolder).toBe('项目');
 		expect(initialSettings('en', false).projectFolder).toBe('Projects');
-		expect(SETTINGS_VERSION).toBe(12);
+		expect(SETTINGS_VERSION).toBe(13);
 		const saved = { version: 10, tourSeen: 0, categories: [{ id: '工作', name: '办公', color: 'red' }], projectFolder: '10-项目' };
 		expect(migrateSettings(saved)).toMatchObject({ ...saved, version: SETTINGS_VERSION, folderLayout: 'flat' });
 		expect(saved.version).toBe(10);

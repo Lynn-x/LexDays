@@ -7,6 +7,8 @@ import { calendarClock, calendarFields } from './calendarFields';
 export interface Schedule {
 	/** 解析来源；事件日期可与所在日记日期不同，写回和跳转必须用此路径。 */
 	path?: string;
+	/** A projected occurrence points back to its Markdown rule. */
+	series?: { path: string; line: number; date: string; anchor: string; rule: string };
 	/** 写在哪天（第一天） */
 	date: string;
 	start: string;
@@ -28,7 +30,7 @@ const pad = (t: string) => t.padStart(5, '0');
 export function schedulePath(s: Schedule, daily: { dailyPath(date: string): string | undefined }): string | undefined {
 	return s.path ?? daily.dailyPath(s.date);
 }
-export function scheduleKey(s: Schedule): string { return `${s.path ?? s.date}:${s.line}`; }
+export function scheduleKey(s: Schedule): string { return `${s.path ?? s.date}:${s.line}${s.series ? `:${s.date}` : ''}`; }
 
 export function parseScheduleLine(line: string): Omit<Schedule, 'date' | 'line' | 'raw'> | null {
 	const fields = calendarFields(line);

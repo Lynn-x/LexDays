@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryOf, cleanCategories, defaultCategories, extractTags, parseSpanName, parseSpanTag, spanDisplayName, splitTags, tagsOf, withCategoryTag, withCategoryTags, withSpanCategory, withSpanName } from '../src/domain/category';
+import { categoryOf, cleanCategories, defaultCategories, extractTags, parseSpanName, parseSpanTag, projectCategory, spanDisplayName, splitTags, tagsOf, withCategoryTag, withCategoryTags, withSpanCategory, withSpanName } from '../src/domain/category';
 import { COLORS, colorKey, colorLabel } from '../src/domain/colors';
 
 const categories = defaultCategories('zh');
@@ -48,6 +48,12 @@ describe('只有三条分类规则', () => {
 	it.each([['工作', '生活', '工作'], ['未知', '生活', '生活'], ['未知', '未知', null]])('自身 %s、项目 %s → %s', (own, project, id) => {
 		expect(categoryOf([own!], categories, [project!])?.id ?? null).toBe(id);
 	});
+	it('专用属性只认完整 ID，已删除的分类不被旧标签覆盖', () => {
+		const project = { tags: ['生活'], categoryId: '工作' };
+		expect(projectCategory(project, categories)?.id).toBe('工作');
+		expect(projectCategory(project, categories.slice(1))).toBeNull();
+		expect(projectCategory({ ...project, categoryId: '工作/会议' }, categories)).toBeNull();
+	});
 	it('删除配置不改标签，重建后恢复；不因颜色相同合并分类', () => {
 		const tags = ['#工作/会议'];
 		expect(categoryOf(tags, [])).toBeNull();
@@ -73,7 +79,10 @@ describe('正文标签识别与单行增换去', () => {
 	it.each([
 		['- [ ] 写报告', '工作', '- [ ] 写报告 #工作'],
 		['- [ ] 写报告 #生活', '工作', '- [ ] 写报告 #工作'],
-		['- [ ] 写报告 #生活/运动 #个人 #保留', '工作', '- [ ] 写报告 #工作 #保留'],
+		['- [ ] 写报告 #生活/运动 #个人 #保留', '工作', '- [ ] 写报告 #工作 #生活/运动 #保留'],
+		['- [ ] 提交 #工作/周报 #读书', '生活', '- [ ] 提交 #生活 #工作/周报 #读书'],
+		['- [ ] 提交 #生活 #工作/周报 #个人/书籍', null, '- [ ] 提交 #工作/周报 #个人/书籍'],
+		['- 09:00 评审 #工作/周报 #工作/客户', null, '- 09:00 评审 #工作/周报 #工作/客户'],
 		['- [ ] 写报告 #工作 #保留', null, '- [ ] 写报告 #保留'],
 		['- [ ] 写报告 #工作', null, '- [ ] 写报告'],
 		['- [ ] 写报告 #无关', null, '- [ ] 写报告 #无关'],
@@ -90,7 +99,7 @@ describe('正文标签识别与单行增换去', () => {
 	});
 	it('未知分类拒绝写，大小写规范化为既有不可变 id', () => {
 		expect(() => withCategoryTag('内容', '未知', categories)).toThrow();
-		expect(withCategoryTag('text #work/a', 'WORK', defaultCategories('en'))).toBe('text #Work');
+		expect(withCategoryTag('text #work/a', 'WORK', defaultCategories('en'))).toBe('text #Work #work/a');
 	});
 	it.each([undefined, null, {}, 42])('坏 tags %j 不污染分类', (raw) => expect(tagsOf(raw)).toEqual([]));
 	it('tags 属性的列表与字符串规范化；去分类时其余标签不变', () => {

@@ -1,10 +1,11 @@
 // 项目选择与新建弹窗：右键「归到项目…」、命令「查看项目」「新建项目」共用。
 import { Modal, Setting, SuggestModal } from 'obsidian';
-import { categoryOf } from '../../domain/category';
+import { projectCategory } from '../../domain/category';
 import { cleanProjectName, statusLabel } from '../../domain/project';
 import type { Project } from '../../data/projects';
 import { t } from '../../i18n';
 import type LexDaysPlugin from '../../main';
+import { addNoteTagField } from '../noteTagField';
 
 /** 选择框里的一项：已有的项目、「不归任何项目」，或者按输入的名字新建 */
 export interface ProjectChoice { name: string | null; create: boolean }
@@ -18,7 +19,7 @@ export function projectChoices(names: string[], query: string): ProjectChoice[] 
 }
 
 function renderChoiceDot(el: HTMLElement, plugin: LexDaysPlugin, project?: Project): void {
-	const cat = project ? categoryOf(project.tags, plugin.settings.categories) : null;
+	const cat = projectCategory(project, plugin.settings.categories);
 	el.createSpan({ cls: `lp-pj-dot lp-pc-${cat?.color ?? 'gray'}` });
 }
 
@@ -114,12 +115,18 @@ export class NewProjectModal extends Modal {
 	onOpen(): void {
 		this.setTitle(t('新建项目'));
 		let input: HTMLInputElement | null = null;
+		let busy = false;
 		const submit = async () => {
 			const name = cleanProjectName(this.value);
-			if (!name) return;
-			this.close();
-			const made = await this.plugin.actions.createProject(name);
-			if (made) await this.plugin.openProject(made);
+			if (!name || busy) return;
+			busy = true;
+			try {
+				const made = await this.plugin.actions.createProject(name, tags.value);
+				if (made) {
+					this.close();
+					await this.plugin.openProject(made);
+				}
+			} finally { busy = false; }
 		};
 		new Setting(this.contentEl).setName(t('项目名')).addText((tx) => {
 			input = tx.inputEl;
@@ -129,8 +136,9 @@ export class NewProjectModal extends Modal {
 				if (e.key === 'Enter') { e.preventDefault(); void submit(); }
 			});
 		});
+		const tags = addNoteTagField(this.contentEl, this.plugin, this.plugin.settings.projectNoteTags);
 		new Setting(this.contentEl)
-			.addButton((b) => b.setButtonText(t('新建项目')).setCta().onClick(() => void submit()))
+			.addButton((b) => b.setButtonText(t('新建项目')).setCta().onClick(submit))
 			.addButton((b) => b.setButtonText(t('取消')).onClick(() => this.close()));
 		window.setTimeout(() => input?.focus(), 0);
 	}

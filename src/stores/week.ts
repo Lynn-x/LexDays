@@ -5,7 +5,6 @@ import type { FileMemo } from '../domain/note';
 import type { Schedule } from '../domain/schedule';
 import { rangeCells, spanCells, type SpanCell } from '../domain/spans';
 import { isMultiDay, scheduleKey } from '../domain/schedule';
-import { categoryOf, extractTags } from '../domain/category';
 import { weekShare, type TimedCategoryItem } from '../domain/share';
 import { toMinutes } from '../domain/timeline';
 import { listHabits } from '../data/habits';
@@ -74,13 +73,13 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 			const startMin = day.date === sc.date ? toMinutes(sc.start) : 0;
 			const endMin = day.date === (sc.endDate ?? sc.date)
 				? (sc.end ? toMinutes(sc.end) : day.date === sc.date ? Math.min(startMin + 60, 1440) : 1440) : 1440;
-			timed.push({ startMin, endMin, category: categoryOf(extractTags(sc.title), s.categories, plugin.projects.tagsOfText(sc.title)) });
+			timed.push({ startMin, endMin, category: plugin.projects.categoryFor(sc.title, s.categories, sc.path) });
 		}
 		for (const task of day.tasks) {
 			if (!task.time) continue;
 			const startMin = toMinutes(task.time);
 			timed.push({ startMin, endMin: task.end ? toMinutes(task.end) : undefined,
-				category: categoryOf(extractTags(task.body), s.categories, plugin.projects.ofTask(task)?.tags) });
+				category: plugin.projects.categoryFor(task.body, s.categories, task.path) });
 		}
 	}
 	const share = weekShare(timed, s.categories).map((seg) => ({
@@ -90,7 +89,7 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 	// 一周跨两个月时按中间那天算月份
 	const mid = days[3]!.date;
 	// 本周的习惯打卡格（用户 11-27 参考的纸质周计划右下角那张 m t w t f s s 小格子）：这周有效的习惯，每天一个点
-	const habits = (plugin.index.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
+	const habits = (plugin.index.sandboxed ? [] : listHabits(plugin.app, s))
 		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first))
 		.map((h) => ({
 			...h,

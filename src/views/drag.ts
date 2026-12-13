@@ -34,6 +34,10 @@ export function isDragging(): boolean {
 	return dragged !== null || draggedSched !== null;
 }
 
+export function isDraggingInboxTask(): boolean {
+	return !!dragged && !dragged.date && !dragged.isDaily;
+}
+
 /** 当前拖动项自身时长（分钟）；无有效结束钟点时默认 60 分钟。 */
 export function dragDuration(): number {
 	if (dragged?.time && dragged.end) {

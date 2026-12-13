@@ -17,6 +17,9 @@ export interface DailyNoteSettings {
 export interface DailyStorageSettings extends DailyNoteSettings {
 	folderLayout: FolderLayout;
 	monthFolderFormat: string;
+	/** The original folder still determines where to look for old flat notes and reviews. */
+	originalFolder: string;
+	readFolders: string[];
 }
 
 interface InternalPlugins {
@@ -49,9 +52,12 @@ function normalizeSettings(value: unknown): DailyNoteSettings {
 
 export function dailyNoteSettings(app: App, settings: LexDaysSettings): DailyStorageSettings {
 	const core = settings.dailyMode === 'core' ? coreDailyNoteSettings(app) : null;
+	const daily = core ?? normalizeSettings({ folder: settings.dailyFolder, format: settings.dailyFormat, template: settings.dailyTemplate });
+	const folder = settings.folderLayout === 'shared' ? settings.sharedFolder : daily.folder;
 	return {
-		...(core ?? normalizeSettings({ folder: settings.dailyFolder, format: settings.dailyFormat, template: settings.dailyTemplate })),
+		...daily, folder, originalFolder: daily.folder,
 		folderLayout: settings.folderLayout, monthFolderFormat: settings.monthFolderFormat,
+		readFolders: [...new Set([folder, daily.folder, ...settings.previousSharedFolders])],
 	};
 }
 
@@ -60,7 +66,7 @@ export type PeriodicNoteKind = 'weekly' | 'monthly';
 /** 嵌套共用日记根目录；平铺保留手填目录 → 生效日记目录 → 语言默认目录的旧回退。 */
 export function periodicNoteSettings(kind: PeriodicNoteKind, settings: LexDaysSettings, daily: DailyNoteSettings): Pick<DailyNoteSettings, 'folder' | 'format'> {
 	return {
-		folder: settings.folderLayout === 'nested' ? normalizeFolder(daily.folder)
+		folder: settings.folderLayout !== 'flat' ? normalizeFolder(daily.folder)
 			: normalizeFolder(settings[`${kind}Folder`]) || normalizeFolder(daily.folder) || storageDefaults(getLang())[`${kind}Folder`],
 		format: settings[`${kind}Format`],
 	};
@@ -87,44 +93,53 @@ export function notePath(folder: string, format: string, date: string): string {
 }
 
 /** ISO 周归属于周四所在月份，与用户选择的视图周起始日无关。只计算路径，不创建目录。 */
-function nestedFolder(daily: DailyNoteSettings, monthFormat: string, date: string, monthly = false): string {
+function nestedFolder(folder: string, monthFormat: string, date: string, monthly = false): string {
 	const thursday = addDays(weekStart(date, 1), 3);
 	const month = moment(monthly ? date : thursday, 'YYYY-MM-DD').format(monthFormat);
 	const { year, week } = isoWeek(date);
-	return normalizePath([daily.folder, month, monthly ? '' : `${year}-W${String(week).padStart(2, '0')}`].filter(Boolean).join('/'));
+	return normalizePath([folder, month, monthly ? '' : `${year}-W${String(week).padStart(2, '0')}`].filter(Boolean).join('/'));
 }
 
-/** 首项是新建规范路径，后续只用于兼容已有笔记；不递归扫描或读取正文。 */
+/** New files use the first path. Lookups also try known layouts in previously used folders. */
+function storagePaths(date: string, daily: DailyStorageSettings, flat: string, format: string, monthly = false): string[] {
+	const nested = (folder: string, month: string) => notePath(nestedFolder(folder, month, date, monthly), format, date);
+	const paths = new Set([daily.folderLayout === 'flat' ? flat : nested(daily.folder, daily.monthFolderFormat), flat]);
+	for (const folder of daily.readFolders) {
+		for (const month of new Set([daily.monthFolderFormat, 'YYYY年MM月', 'YYYY-MM'])) paths.add(nested(folder, month));
+	}
+	return [...paths];
+}
+
 export function dailyNotePaths(date: string, s: DailyStorageSettings): string[] {
-	const flat = notePath(s.folder, s.format, date);
-	const nested = (format: string) => notePath(nestedFolder(s, format, date), s.format, date);
-	const current = nested(s.monthFolderFormat);
-	return [...new Set([s.folderLayout === 'nested' ? current : flat, flat, current, nested('YYYY年MM月'), nested('YYYY-MM')])];
+	return storagePaths(date, s, notePath(s.originalFolder, s.format, date), s.format);
 }
 
 export function periodicNotePaths(kind: PeriodicNoteKind, date: string, settings: LexDaysSettings, daily: DailyStorageSettings): string[] {
-	const flat = periodicNoteSettings(kind, { ...settings, folderLayout: 'flat' }, daily);
-	const flatPath = notePath(flat.folder, flat.format, date);
-	const nested = (format: string) => notePath(nestedFolder(daily, format, date, kind === 'monthly'), flat.format, date);
-	const current = nested(settings.monthFolderFormat);
-	return [...new Set([settings.folderLayout === 'nested' ? current : flatPath, flatPath, current, nested('YYYY年MM月'), nested('YYYY-MM')])];
+	const flat = periodicNoteSettings(kind, { ...settings, folderLayout: 'flat' }, { ...daily, folder: daily.originalFolder });
+	return storagePaths(date, daily, notePath(flat.folder, flat.format, date), flat.format, kind === 'monthly');
 }
 
 /** 历史日记只接受与日期一致的年/月目录；项目、会议、备份目录不认。新建规则仍由 dailyNotePaths 决定。 */
-export function dailyDateOf(path: string, s: DailyNoteSettings): string | null {
+export function dailyDateOf(path: string, s: DailyNoteSettings & Partial<DailyStorageSettings>): string | null {
 	if (!path.endsWith('.md')) return null;
-	let rel = path.slice(0, -3);
-	if (s.folder) {
-		if (!rel.startsWith(s.folder + '/')) return null;
-		rel = rel.slice(s.folder.length + 1);
+	for (const folder of s.readFolders ?? [s.folder]) {
+		if (folder && !path.startsWith(folder + '/')) continue;
+		const date = dateInFolder(path, folder, s);
+		if (date) return date;
 	}
+	return null;
+}
+
+function dateInFolder(path: string, folder: string, s: DailyNoteSettings & Partial<DailyStorageSettings>): string | null {
+	let rel = path.slice(0, -3);
+	if (folder) rel = rel.slice(folder.length + 1);
 	const m = moment(rel, s.format, true);
 	if (m.isValid()) return m.format('YYYY-MM-DD');
-	const nested = moment(rel.split('/').slice(2).join('/'), s.format, true);
+	const nested = moment(rel.split('/').slice(-s.format.split('/').length).join('/'), s.format, true);
 	if (nested.isValid()) {
 		const date = nested.format('YYYY-MM-DD');
-		if (['YYYY年MM月', 'YYYY-MM', (s as Partial<DailyStorageSettings>).monthFolderFormat].some((format) =>
-			format && notePath(nestedFolder(s, format, date), s.format, date) === path)) return date;
+		if (['YYYY年MM月', 'YYYY-MM', s.monthFolderFormat].some((format) =>
+			format && notePath(nestedFolder(folder, format, date), s.format, date) === path)) return date;
 	}
 	const parts = rel.split('/');
 	const basename = parts.pop()!;
@@ -137,23 +152,25 @@ export function dailyDateOf(path: string, s: DailyNoteSettings): string | null {
 	return null;
 }
 
-/** 新建笔记时套模板：替换 {{date}} {{time}} {{title}} 和 {{date:格式}}（同 Obsidian 核心「模板」插件的变量） */
-export function applyTemplate(text: string, date: string, title: string): string {
+/** 日记与周月记共用日期、时间和标题。周月记另支持 ISO 周数、月份和年份。 */
+export function applyTemplate(text: string, date: string, title: string, periodic = false): string {
 	const m = moment(date, 'YYYY-MM-DD');
 	const now = moment();
-	return text
-		.replace(/{{\s*date\s*:\s*([^}]+?)\s*}}/gi, (_s, f: string) => m.format(f))
-		.replace(/{{\s*time\s*:\s*([^}]+?)\s*}}/gi, (_s, f: string) => now.format(f))
-		.replace(/{{\s*date\s*}}/gi, m.format('YYYY-MM-DD'))
-		.replace(/{{\s*time\s*}}/gi, now.format('HH:mm'))
-		.replace(/{{\s*title\s*}}/gi, title);
+	const values: Record<string, string> = { title };
+	if (periodic) Object.assign(values, { week: m.format('WW'), month: m.format('MM'), year: m.format('YYYY') });
+	return text.replace(/{{\s*(?:(date|time)(?:\s*:\s*([^{}]+?))?|(title|week|month|year))\s*}}/gi,
+		(token, clock: string | undefined, format: string | undefined, name: string | undefined) => {
+			if (name) return values[name.toLowerCase()] ?? token;
+			return clock?.toLowerCase() === 'time' ? now.format(format ?? 'HH:mm') : m.format(format ?? 'YYYY-MM-DD');
+		});
 }
 
-export async function readTemplate(app: App, templatePath: string): Promise<string> {
-	if (!templatePath) return '';
-	const p = normalizePath(templatePath.endsWith('.md') ? templatePath : templatePath + '.md');
+export async function readTemplate(app: App, templatePath: string): Promise<string | null> {
+	const path = templatePath.trim();
+	if (!path) return null;
+	const p = normalizePath(/\.md$/i.test(path) ? path : path + '.md');
 	const f = app.vault.getAbstractFileByPath(p);
-	return f instanceof TFile ? app.vault.cachedRead(f) : '';
+	return f instanceof TFile ? app.vault.cachedRead(f) : null;
 }
 
 export async function ensureFolder(app: App, path: string): Promise<void> {

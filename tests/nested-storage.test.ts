@@ -7,7 +7,7 @@ import { Actions } from '../src/data/actions';
 import { dailyDateOf, dailyNotePaths, dailyNoteSettings, periodicNotePaths } from '../src/data/dailyNotes';
 import { TaskIndex } from '../src/data/index';
 import { showToast } from '../src/data/toast';
-import { DEFAULT_SETTINGS, initialSettings, migrateSettings, type FolderLayout } from '../src/settings/defaults';
+import { DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type FolderLayout } from '../src/settings/defaults';
 import { addDays } from '../src/domain/dates';
 import { setLang, type Lang } from '../src/i18n';
 import { fiveModel } from '../src/stores/five';
@@ -122,7 +122,7 @@ describe('平铺与升级默认值', () => {
 		expect(initialSettings(lang, false).folderLayout).toBe('nested');
 		const saved = { version: 10, dailyFolder: '旧日记', weeklyFolder: '', monthlyFolder: '复盘/每月', notesHeading: '## 我记的' };
 		const copy = structuredClone(saved);
-		expect({ ...DEFAULT_SETTINGS, ...migrateSettings(saved, lang) }).toMatchObject({ ...saved, version: 12, folderLayout: 'flat' });
+		expect({ ...DEFAULT_SETTINGS, ...migrateSettings(saved, lang) }).toMatchObject({ ...saved, version: SETTINGS_VERSION, folderLayout: 'flat' });
 		expect(saved).toEqual(copy);
 		expect(migrateSettings({ version: 11, folderLayout: 'nested' }, lang).folderLayout).toBe('nested');
 		expect(migrateSettings({ folderLayout: 'invalid' }, lang).folderLayout).toBe('flat');
@@ -187,7 +187,7 @@ describe('按需创建与旧路径兼容', () => {
 		expect(monthModel(h.plugin, '2026-09-07').monthlyPath).toBe(month);
 		await h.actions.openWeekly('2026-09-07'); await h.actions.openMonthly('2026-09-07');
 		expect(h.openFile.mock.calls.map(([file]) => (file as { path: string }).path)).toEqual([week, month]);
-		expect([...h.contents.values()]).toEqual([`已有周记\r\n\r\n${h.settings.focusHeading}\r\n\r\n`, '已有月记\r\n']);
+		expect([...h.contents.values()]).toEqual(['已有周记\r\n', '已有月记\r\n']);
 		expect(h.create).not.toHaveBeenCalled(); expect(h.createFolder).not.toHaveBeenCalled();
 	});
 	it('切换模式重建索引，重复日期按当前规范确定选择，异步读取顺序不影响总结', async () => {

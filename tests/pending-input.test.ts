@@ -11,7 +11,7 @@ import type { PluginManifest } from 'obsidian';
 import type { Component } from 'svelte';
 import { render } from 'svelte/server';
 import LexDaysPlugin from '../src/main';
-import { DEFAULT_SETTINGS, initialSettings, migrateSettings, type LexDaysSettings } from '../src/settings/defaults';
+import { DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type LexDaysSettings } from '../src/settings/defaults';
 import { colorsGroup } from '../src/settings/groups';
 import { LexDaysSettingTab } from '../src/settings/tab';
 import { vaultHarness } from './support/obsidian';
@@ -24,7 +24,7 @@ const PendingInput = (await import('../src/views/planner/PendingInput.svelte')).
 function fixture(patch: Partial<LexDaysSettings> = {}) {
 	const settings = { ...structuredClone(DEFAULT_SETTINGS), ...patch };
 	const actions = { addSpan: vi.fn(() => Promise.resolve(true)) };
-	const plugin = { settings, actions, projects: { tagsOfText: () => [] } } as unknown as LexDaysPlugin;
+	const plugin = { settings, actions, projects: { spanCategory: () => null } } as unknown as LexDaysPlugin;
 	return { plugin, settings, actions, html: () => render(PendingInput, { props: { plugin } }).body };
 }
 const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
@@ -43,7 +43,7 @@ describe('设置：色块点选显示分类名称', () => {
 		for (const value of [true, false]) {
 			const saved = { version: 12, showCategoryDotLabel: value, inkScale: 125 }, before = structuredClone(saved);
 			const next = migrateSettings(saved);
-			expect(next).toMatchObject(saved); expect(saved).toEqual(before); expect(migrateSettings(next)).toEqual(next);
+			expect(next).toMatchObject({ ...saved, version: SETTINGS_VERSION }); expect(saved).toEqual(before); expect(migrateSettings(next)).toEqual(next);
 		}
 	});
 	it('开关放在「颜色与分类」组的最后，中英文都有标题和说明', () => {

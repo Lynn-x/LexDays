@@ -25,6 +25,7 @@ import { setLang, showLunarDates } from '../src/i18n';
 import { initialSettings } from '../src/settings/defaults';
 import { loadYearNotes, type YearMonthNote } from '../src/stores/year';
 import { PlannerView } from '../src/views/PlannerView';
+import YearFigures from '../src/views/planner/YearFigures.svelte';
 import Year from '../src/views/planner/Year.svelte';
 import * as obsidianMock from './support/obsidian';
 import { getLanguage, Menu, vaultHarness } from './support/obsidian';
@@ -292,6 +293,7 @@ function createMiniDom() {
 			parseHtmlInto(html, root, this.ownerDocument);
 		}
 		focus() { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
+		select() { /* Selection ranges are outside this DOM harness. */ }
 		blur() { if (this.ownerDocument?.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
 		click(extra: Record<string, unknown> = {}) { return this.dispatchDomEvent('click', { bubbles: true, button: 0, ...extra }); }
 
@@ -494,7 +496,8 @@ async function loadClientBundle(): Promise<ClientBundle> {
 			contents: `
 				import { mount, unmount, flushSync } from 'svelte';
 				import { setLang } from './src/i18n';
-				import Year from './src/views/planner/Year.svelte';
+				import YearFigures from '../src/views/planner/YearFigures.svelte';
+import Year from './src/views/planner/Year.svelte';
 				import Planner from './src/views/planner/Planner.svelte';
 				export { flushSync, setLang };
 				export function mountYear(target, props) {
@@ -569,20 +572,21 @@ afterEach(() => {
 	getLanguage.mockReturnValue('zh');
 });
 
-describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只读导出差异', () => {
+describe('Year.svelte 十二个月的年度手账：空态、丰富数据态与只读导出差异', () => {
 	it.each([false, true])('期间分类色与干净显示名（readonly=%s）', async (readonly) => {
 		const f = await setupVault({
-			'日记/2026-01-01.md': '---\ntags: ["#期间/工作/东京调研", "期间/生活/假期", "期间/个人/阅读", "期间/无分类"]\n---\n',
+			'日记/2026-01-01.md': '---\ntags: ["#期间/工作/东京调研", "期间/生活/假期"]\n---\n',
+			'日记/2026-02-01.md': '---\ntags: ["期间/个人/阅读", "期间/无分类"]\n---\n',
 		});
 		const html = clean(render(Year, {
 			props: { plugin: f.plugin, anchor: TODAY, tick: 0, readonly, initialNotes: [] },
 		}).body);
-		const colors = [...html.matchAll(/class="lp-yr-sdot ([^\s"]+)/g)].map((match) => match[1]).sort();
+		const colors = [...html.matchAll(/class="lp-yr-marker ([^\s"]+)/g)].map((match) => match[1]).sort();
 		expect(colors).toEqual(['lp-pc-blue', 'lp-pc-gray', 'lp-pc-green', 'lp-pc-orange']);
 		for (const label of ['东京调研', '假期', '阅读', '无分类']) expect(html).toContain(`<span class="lp-ink">${label}</span>`);
 		for (const prefix of ['工作/', '生活/', '个人/']) expect(html.includes(prefix)).toBe(false);
 	});
-	it('空库稀疏态：四项 0 数字不拼点号，无占比条与期间块；平年 365 / 闰年 366 真实天数点阵；习惯与月结屏幕态 vs readonly 严格区分', async () => {
+	it('空库稀疏态：四项 0 数字不拼点号，无占比条与期间块；平年 365 / 闰年 366 天心情带；习惯与月结屏幕态 vs readonly 严格区分', async () => {
 		const f = await setupVault();
 		const emptyNotes = await loadYearNotes(f.plugin, 2026);
 
@@ -590,28 +594,19 @@ describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只�
 			props: { plugin: f.plugin, anchor: TODAY, tick: 0, initialNotes: emptyNotes },
 		}).body);
 
-		// ① 四项数字行无「·」拼接，数字包在 .lp-yr-num，无占比条
-		expect(screenHtml).toContain('日记 <b class="lp-yr-num">0</b> 天');
-		expect(screenHtml).toContain('完成待办 <b class="lp-yr-num">0</b> 条');
-		expect(screenHtml).toContain('日程 <b class="lp-yr-num">0</b> 小时');
-		expect(screenHtml).toContain('期间 <b class="lp-yr-num">0</b> 段');
-		expect(screenHtml).not.toContain('·');
+		const stats = clean(render(YearFigures, { props: { plugin: f.plugin, anchor: TODAY, tick: 0 } }).body);
+		expect([...stats.matchAll(/class="lp-yr-num">0</g)]).toHaveLength(4);
 		expect(screenHtml).not.toContain('lp-wshare');
-
-		// ② 平年 2026 精确 365 个 gridcell，不存在的 2 月 29/30/31 与小月 31 日零 DOM；今天带 is-today，未来带 is-future
-		const cells2026 = [...screenHtml.matchAll(/role="gridcell"/g)];
-		expect(cells2026).toHaveLength(365);
+		expect([...screenHtml.matchAll(/class="lp-yr-day"/g)]).toHaveLength(365);
 		expect(screenHtml).toContain('data-date="2026-02-28"');
 		expect(screenHtml).not.toContain('data-date="2026-02-29"');
 		expect(screenHtml).not.toContain('data-date="2026-04-31"');
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-none is-today is-hit"[^>]*data-date="2026-12-09"/);
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-future"[^>]*data-date="2026-12-10"/);
+		expect(screenHtml).toContain('<span class="lp-yr-day" data-date="2026-12-10"');
 
-		// 闰年 2028 精确 366 个 gridcell，包含 2 月 29 日且无 2 月 30 日
 		const leapHtml = clean(render(Year, {
 			props: { plugin: f.plugin, anchor: '2028-06-01', tick: 0, initialNotes: emptyNotes },
 		}).body);
-		expect([...leapHtml.matchAll(/role="gridcell"/g)]).toHaveLength(366);
+		expect([...leapHtml.matchAll(/class="lp-yr-day"/g)]).toHaveLength(366);
 		expect(leapHtml).toContain('data-date="2028-02-29"');
 		expect(leapHtml).not.toContain('data-date="2028-02-30"');
 
@@ -619,7 +614,7 @@ describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只�
 		expect(screenHtml).toContain('lp-yr-habits');
 		expect(screenHtml).toContain('还没有习惯');
 		expect(screenHtml).not.toContain('lp-yr-spans');
-		expect(screenHtml).toContain('lp-yr-notes');
+		expect([...screenHtml.matchAll(/class="lp-yr-month is-quiet"/g)]).toHaveLength(12);
 		expect(screenHtml).not.toContain('暂无');
 		expect(screenHtml).not.toContain('lp-yr-mname is-link');
 
@@ -629,12 +624,12 @@ describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只�
 		}).body);
 		expect(exportHtml).not.toContain('lp-yr-habits');
 		expect(exportHtml).not.toContain('还没有习惯');
-		expect(exportHtml).not.toContain('lp-yr-notes');
+		expect([...exportHtml.matchAll(/class="lp-yr-month is-quiet"/g)]).toHaveLength(12);
 		expect(exportHtml).not.toContain('月度总结');
 		expect(exportHtml).not.toContain('<button');
 	});
 
-	it('丰富数据态：蓝橙五档与手写心情词提示、分类与项目占比回退、习惯宽窄双轨与 10 项上限、跨年期间与 24 段上限', async () => {
+	it('丰富数据态：心情词、分类占比、12 月习惯完成率、跨年期间与每月两条重点', async () => {
 		const files: Record<string, string> = {
 			'日记/2026-01-01.md': '---\ntags: ["期间/2025-2026跨年休假"]\n心情: 5\n习惯: ["早起", "阅读"]\n---\n## 今日总结\n新年第一天看海。第二句不进悬停。\n',
 			'日记/2025-12-30.md': '---\ntags: ["期间/2025-2026跨年休假"]\n---\n## 快速笔记\n- 10:00 出发\n',
@@ -675,45 +670,43 @@ describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只�
 
 		// ② 心情档位与悬停三段内容（手写归档词保留原词，非总结章节绝不混入，空模板日记为 is-none）
 		expect(screenHtml).toContain('aria-label="1 月 1 日 周四\n很好\n新年第一天看海。"');
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-m2 is-hit"[^>]*data-date="2026-03-14"[^>]*aria-label="3 月 14 日 周六\n有点累\n走了两万步完成访谈。"/);
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-note is-hit"[^>]*data-date="2026-03-15"[^>]*aria-label="3 月 15 日 周日\n微醺"/);
+		expect(screenHtml).toMatch(/class="lp-yr-day"[^>]*data-date="2026-03-14"[^>]*aria-label="3 月 14 日 周六\n有点累\n走了两万步完成访谈。"/);
+		expect(screenHtml).toMatch(/class="lp-yr-day"[^>]*data-date="2026-03-15"[^>]*aria-label="3 月 15 日 周日\n微醺"/);
 		expect(screenHtml).not.toContain('is-word');
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-note is-hit"[^>]*data-date="2026-05-02"[^>]*aria-label="5 月 2 日 周六"/);
+		expect(screenHtml).toMatch(/class="lp-yr-day"[^>]*data-date="2026-05-02"[^>]*aria-label="5 月 2 日 周六"/);
 		expect(screenHtml).not.toContain('这段正文不是今日总结');
-		expect(screenHtml).toMatch(/class="lp-yr-dot is-none is-hit"[^>]*data-date="2026-05-03"/);
+		expect(screenHtml).toMatch(/class="lp-yr-day"[^>]*data-date="2026-05-03"/);
 
-		// ③ 屏幕态同时渲染宽屏每日竖笔 .is-wide 与窄屏 12 月浓淡格 .is-narrow，且不截断 14 个习惯
-		expect(screenHtml).toContain('lp-yr-strip is-wide');
-		expect(screenHtml).toContain('lp-yr-strip is-narrow');
-		expect([...screenHtml.matchAll(/class="lp-yr-hab /g)]).toHaveLength(14);
+		expect([...screenHtml.matchAll(/class="lp-yr-hab"/g)]).toHaveLength(14);
+		expect([...screenHtml.matchAll(/class="lp-yr-mcell"/g)]).toHaveLength(14 * 12);
 		expect(screenHtml).not.toContain('还有 4 个');
-
-		// ④ 期间去掉分类前缀（东京调研）、跨年段带年份起止；月结仅存在的月记（3月、4月）渲染为可点击 button
+		expect(screenHtml).not.toMatch(/class="lp-yr-tick[ "]/);
 		expect(screenHtml).toContain('东京调研');
+		expect(screenHtml).toContain('12/30–1/1');
 		expect(screenHtml).not.toContain('工作/东京调研');
-		expect(screenHtml).toContain('2025 年 12 月 30 日 – 2026 年 1 月 1 日');
-		expect([...screenHtml.matchAll(/class="lp-yr-mname is-link"/g)]).toHaveLength(2);
 		expect(screenHtml).toContain('三月顺利跑通东京调研并定稿方案。');
+		expect(screenHtml).not.toContain('没有月度总结标题时绝不退回取目标段落');
 
-		// readonly 导出态：习惯截断至 10 个 +「还有 4 个」，期间截断至最长 24 段 +「还有 6 段」，无按钮与悬停提示
 		const readonlyHtml = clean(render(Year, {
 			props: { plugin: f.plugin, anchor: TODAY, tick: 0, readonly: true, initialNotes: notes },
 		}).body);
-		expect([...readonlyHtml.matchAll(/class="lp-yr-hab /g)]).toHaveLength(10);
+		expect([...readonlyHtml.matchAll(/class="lp-yr-hab"/g)]).toHaveLength(10);
 		expect(readonlyHtml).toContain('还有 4 个');
-		expect([...readonlyHtml.matchAll(/class="lp-yr-span"/g)]).toHaveLength(24);
-		expect(readonlyHtml).toContain('还有 6 段');
-		expect(readonlyHtml).not.toContain('lp-yr-strip is-narrow');
+		const monthBlocks = [...readonlyHtml.matchAll(/<section class="lp-yr-month[^"]*">([\s\S]*?)<\/section>/g)];
+		expect(monthBlocks).toHaveLength(12);
+		const highlights = monthBlocks.map((m) => [...m[1]!.matchAll(/class="lp-yr-span"/g)].length);
+		expect(Math.max(...highlights)).toBe(2);
+		expect([...readonlyHtml.matchAll(/class="lp-yr-mcell"/g)]).toHaveLength(120);
 		expect(readonlyHtml).not.toContain('<button');
 		expect(readonlyHtml).not.toContain('data-tooltip-position');
 		for (const html of [screenHtml, readonlyHtml]) {
-			const spanTones = [...html.matchAll(/class="lp-yr-sdot ([^"]*)"/g)].map((match) => match[1]);
+			const spanTones = [...html.matchAll(/class="lp-yr-marker ([^"]*)"/g)].map((match) => match[1]);
 			expect(spanTones).toContainEqual(expect.stringMatching(/^lp-pc-blue\b/));
 			expect(html).toContain('<span class="lp-ink">东京调研</span>');
 			expect(html).not.toContain('工作/东京调研');
 		}
 
-		// 无分类命中但有项目钟点时，占比条平滑退到「跨项目投入占比」
+		// 只有项目钟点时不显示分类条
 		const projVault = await setupVault({
 			'项目/星辰.md': '---\ntype: 项目\n状态: 进行中\n---\n',
 			'日记/2026-06-01.md': '## 日程\n- 09:00 - 21:00 封闭开发 [[星辰]]\n',
@@ -722,8 +715,8 @@ describe('Year.svelte 四段纸本年度海报：空态、丰富数据态与只�
 		const projShareHtml = clean(render(Year, {
 			props: { plugin: projVault.plugin, anchor: TODAY, tick: 0, initialNotes: await loadYearNotes(projVault.plugin, 2026) },
 		}).body);
-		expect(projShareHtml).toContain('aria-label="跨项目投入占比"');
-		expect(projShareHtml).toContain('星辰 12 小时（100%）');
+		expect(projShareHtml).not.toContain('lp-yr-share');
+		expect(projShareHtml).not.toContain('星辰 12 小时（100%）');
 	});
 });
 
@@ -791,13 +784,15 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 
 		// 4. 点击行头「3 月」→ 跳月视图 onMonth('2026-03-01')
 		const marRowBtn = host.querySelectorAll('button.lp-yr-mlabel')[2]!;
-		expect(marRowBtn.textContent).toBe('3 月');
+		expect(marRowBtn.getAttribute('aria-label')).toBe('3 月');
 		marRowBtn.click();
 		expect(onMonth).toHaveBeenCalledWith('2026-03-01');
 
 		// 5. 点击习惯名 → 打开习惯原笔记
 		const habBtn = host.querySelector('button.lp-yr-hab-name')!;
 		expect(habBtn.textContent).toBe('冥想');
+		habBtn.dispatchDomEvent('contextmenu', { button: 2, clientX: 18, clientY: 20 });
+		expect(Menu.latest.items.map((item) => item.title)).toEqual(expect.arrayContaining(['编辑', '打开原笔记', '归档']));
 		habBtn.click({ metaKey: true });
 		await flushAsync();
 		expect(f.getLeaf).toHaveBeenLastCalledWith(true);
@@ -809,16 +804,10 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		expect(onWeek).toHaveBeenLastCalledWith('2026-07-10');
 
 		// 7. 点击月度总结：已存在月记（3 月）为 button 可点打开；不存在月记（1 月）为静态 span 不可点
-		const monthLinkBtns = host.querySelectorAll('button.lp-yr-mname');
+		const monthLinkBtns = host.querySelectorAll('button.lp-yr-sent');
 		expect(monthLinkBtns).toHaveLength(1);
-		expect(monthLinkBtns[0]!.textContent).toBe('3 月');
+		expect(monthLinkBtns[0]!.textContent).toBe('三月小结。');
 		monthLinkBtns[0]!.click();
-		await flushAsync();
-		expect(f.openFile).toHaveBeenCalledTimes(4);
-
-		const staticMonthSpans = host.querySelectorAll('span.lp-yr-mname');
-		expect(staticMonthSpans).toHaveLength(11);
-		staticMonthSpans[0]!.click();
 		await flushAsync();
 		expect(f.openFile).toHaveBeenCalledTimes(4);
 
@@ -857,6 +846,206 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		expect(modalOpenSpy).toHaveBeenCalledOnce();
 		expect(openedTitle).toBe('新建习惯');
 		await mounted.destroy();
+	});
+
+	it.each([
+		['week', 'Tomorrow', '2026-12-10'], ['month', 'This month', '2026-12-31'],
+	] as const)('submits the %s composer into the chosen diary and the second composer into the inbox', async (mode, shortcut, date) => {
+		const f = await setupVault({}, 'en');
+		const dom = installMiniDom();
+		const bundle = await loadClientBundle();
+		bundle.setLang('en');
+		const host = dom.doc.createElement('div');
+		dom.doc.body.appendChild(host);
+		const mounted = bundle.mountPlanner(host, {
+			plugin: f.plugin, view: { contentEl: host }, initial: TODAY, initialMode: mode, initialTodo: true, onDate: vi.fn(),
+		});
+		try {
+			const [diary, inbox] = host.querySelectorAll('form.lp-tdo-composer');
+			const choose = diary!.querySelectorAll('button').find((el) => el.textContent === shortcut)!;
+			choose.click();
+			for (const [form, value] of [[diary!, 'Write review'], [inbox!, 'Call later']] as const) {
+				const input = form.querySelector('input')!;
+				input.value = value;
+				input.dispatchDomEvent('input');
+				form.dispatchDomEvent('submit');
+				await flushAsync();
+				bundle.flushSync();
+				expect(input.value).toBe('');
+			}
+			expect(f.index.tasksOn(date).map((r) => r.display)).toEqual(['Write review']);
+			expect(f.index.inbox({ since: '', exclude: [], hidden: [] }).items.map((r) => r.display)).toEqual(['Call later']);
+		} finally { await mounted.destroy(); }
+	});
+
+	it.each(['week', 'month'] as const)('checks and reopens a task in the same %s group and row', async (mode) => {
+		const path = 'Notes.md';
+		const original = ['Before', 'Fix export margins', 'After'].map((name) => '- [ ] ' + name + ' 📅 ' + TODAY).join('\n');
+		const f = await setupVault({ [path]: original }, 'en');
+		f.plugin.onRefresh = (fn) => {
+			const ref = f.index.on('updated', fn);
+			return () => f.index.offref(ref);
+		};
+		const dom = installMiniDom();
+		const bundle = await loadClientBundle();
+		bundle.setLang('en');
+		const host = dom.doc.createElement('div');
+		dom.doc.body.appendChild(host);
+		const mounted = bundle.mountPlanner(host, {
+			plugin: f.plugin, view: { contentEl: host }, initial: TODAY, initialMode: mode, initialTodo: true, onDate: vi.fn(),
+		});
+		try {
+			bundle.flushSync();
+			const group = host.querySelector('.lp-tdo-group')!;
+			const rows = () => group.querySelectorAll('.lp-task');
+			const row = rows()[1]!;
+			const box = row.querySelector('input')!;
+			const toggle = async () => {
+				box.click();
+				await flushAsync();
+				f.index.trigger('updated');
+				bundle.flushSync();
+			};
+			await toggle();
+			expect(host.querySelector('.lp-tdo-group') === group && rows()[1] === row).toBe(true);
+			expect(group.querySelectorAll('.lp-tx').map((el) => el.textContent.trim())).toEqual(['Before', 'Fix export margins', 'After']);
+			expect(box.checked).toBe(true);
+			expect(row.className).toContain('is-done');
+			expect(host.querySelector('.lp-tdo-head')!.textContent).toContain('1 / 3');
+			expect(host.querySelector('.lp-tdo-fold')).toBeNull();
+			expect(f.contents.get(path)).toContain('- [x] Fix export margins');
+			await toggle();
+			expect(rows()[1] === row).toBe(true);
+			expect(box.checked).toBe(false);
+			expect(row.className).toContain('is-open');
+			expect(f.contents.get(path)).toBe(original);
+			if (mode === 'month') {
+				const [all, open] = host.querySelector('.lp-tdo-filter')!.querySelectorAll('button');
+				open!.click();
+				bundle.flushSync();
+				await toggle();
+				expect(rows().map((el) => el.querySelector('.lp-tx')!.textContent.trim())).toEqual(['Before', 'After']);
+				all!.click();
+				bundle.flushSync();
+				expect(rows()[1]!.className).toContain('is-done');
+			} else {
+				await toggle();
+			}
+			const tabs = host.querySelector('.lp-seg')!.querySelectorAll('span');
+			tabs[mode === 'week' ? 1 : 0]!.click();
+			bundle.flushSync();
+			tabs[mode === 'week' ? 0 : 1]!.click();
+			bundle.flushSync();
+			expect(host.querySelector('.lp-tdo-group')!.textContent).not.toContain('Fix export margins');
+			host.querySelector('.lp-tdo-fold')!.click();
+			bundle.flushSync();
+			expect(host.querySelector('.lp-task.is-done')!.textContent).toContain('Fix export margins');
+		} finally { await mounted.destroy(); }
+	});
+
+	it('filters the month by clicking a project progress row, including unassigned, and restores all groups on a second click', async () => {
+		const f = await setupVault({
+			'Alpha.md': '---\ntype: project\n---',
+			'清单.md': '- [ ] Review [[Alpha]] 📅 2026-12-16\n- [x] Draft [[Alpha]] 📅 2026-12-09\n- [ ] Walk 📅 2026-12-24',
+		});
+		const dom = installMiniDom();
+		const bundle = await loadClientBundle();
+		bundle.setLang('en');
+		const host = dom.doc.createElement('div');
+		dom.doc.body.appendChild(host);
+		const mounted = bundle.mountPlanner(host, {
+			plugin: f.plugin, view: { contentEl: host }, initial: TODAY, initialMode: 'month', initialTodo: true, onDate: vi.fn(),
+		});
+		try {
+			const main = host.querySelector('.lp-tdo-main')!;
+			const [alpha, unassigned] = host.querySelectorAll('button.lp-tdo-project');
+			expect(alpha!.textContent).toContain('1/2');
+			expect(unassigned!.textContent).toContain('No project');
+			expect(main.querySelectorAll('.lp-tdo-group')).toHaveLength(2);
+			expect(main.querySelectorAll('.lp-task')).toHaveLength(2);
+			alpha!.click();
+			bundle.flushSync();
+			expect(main.querySelectorAll('.lp-tdo-group')).toHaveLength(1);
+			expect(main.querySelectorAll('.lp-tx').map((el) => el.textContent.trim())).toEqual(['Review']);
+			main.querySelector('.lp-tdo-fold')!.click();
+			bundle.flushSync();
+			expect(main.textContent).toContain('Draft');
+			unassigned!.click();
+			bundle.flushSync();
+			expect(main.querySelectorAll('.lp-tx').map((el) => el.textContent.trim())).toEqual(['Walk']);
+			unassigned!.click();
+			bundle.flushSync();
+			expect(main.querySelectorAll('.lp-tdo-group')).toHaveLength(2);
+			expect(host.querySelector('.lp-tdo-board')!.textContent).not.toMatch(CJK);
+		} finally { await mounted.destroy(); }
+	});
+
+	it('saves wish drafts on blur and row changes, including a click while the blur write is pending', async () => {
+		const path = '月记/2026-My100.md';
+		const f = await setupVault({ [path]: '- [ ] Original\n' });
+		const dom = installMiniDom();
+		const bundle = await loadClientBundle();
+		bundle.setLang('zh');
+		const host = dom.doc.createElement('div');
+		dom.doc.body.appendChild(host);
+		const mounted = bundle.mountPlanner(host, {
+			plugin: f.plugin, view: { contentEl: host }, initial: TODAY, initialMode: 'year', initialTodo: true, onDate: vi.fn(),
+		});
+		const row = (n: number) => host.querySelector(`[aria-label="愿望 ${n}"]`)!;
+		const enterText = (n: number, text: string) => {
+			expect(row(n).tagName).toBe('INPUT');
+			row(n).value = text;
+			row(n).dispatchDomEvent('input');
+		};
+		try {
+			await flushAsync();
+			expect(host.querySelector('.lp-tdo-head')!.textContent).not.toContain('2026');
+			row(1).click();
+			bundle.flushSync();
+			enterText(1, 'First edit');
+			row(1).dispatchDomEvent('blur');
+			await flushAsync();
+			expect(f.contents.get(path)).toBe('- [ ] First edit\n');
+			expect(host.querySelector('.lp-w100-input')).toBeNull();
+
+			row(26).click();
+			bundle.flushSync();
+			enterText(26, 'Second edit');
+			let release!: () => void;
+			const wait = new Promise<void>((resolve) => { release = resolve; });
+			const process = f.rawApp.vault.process;
+			const writes = vi.spyOn(f.rawApp.vault, 'process').mockImplementation(async (file, change) => {
+				await wait;
+				return process(file, change);
+			});
+			row(26).dispatchDomEvent('blur');
+			row(67).click();
+			release();
+			await flushAsync();
+			expect(writes).toHaveBeenCalledTimes(1);
+			expect(f.contents.get(path)).toContain('- [ ] 26. Second edit');
+			enterText(67, 'Third edit');
+			row(26).click();
+			await flushAsync();
+			expect(f.contents.get(path)).toContain('- [ ] 67. Third edit');
+			expect(row(26).value).toBe('Second edit');
+			enterText(26, 'Cancelled');
+			row(26).dispatchDomEvent('keydown', { key: 'Escape' });
+			bundle.flushSync();
+			expect(host.querySelector('.lp-w100-input')).toBeNull();
+			expect(writes).toHaveBeenCalledTimes(2);
+
+			row(1).click();
+			bundle.flushSync();
+			enterText(1, 'Unsaved after conflict');
+			f.contents.set(path, f.contents.get(path)!.replace('First edit', 'External edit'));
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			row(67).click();
+			await flushAsync();
+			expect(row(1).value).toBe('Unsaved after conflict');
+			expect(row(67).tagName).toBe('BUTTON');
+			expect(f.contents.get(path)).toContain('- [ ] External edit');
+		} finally { await mounted.destroy(); }
 	});
 
 	it('Planner 顶栏年模式、窄屏 .lp-seg-menu 五项勾选菜单、跨闰年翻页、更多菜单去周记、浮动月份签零高亮及英文零中文泄漏', async () => {
@@ -899,13 +1088,13 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		bundle.flushSync();
 		expect(segMenuBtn.textContent.trim()).toBe('年');
 		expect(host.querySelector('.lp-yr-year')?.textContent).toBe('2028');
-		expect(onDate).toHaveBeenLastCalledWith('2028-02-29', 'year', null);
+		expect(onDate).toHaveBeenLastCalledWith('2028-02-29', 'year', null, false);
 
 		// 3. 年视图翻页一次翻 12 个月（闰日 2028-02-29 → 2027-02-28），点「今天」回到今年 2026
 		host.querySelector('[aria-label="上一页"]')!.click();
 		bundle.flushSync();
 		expect(host.querySelector('.lp-yr-year')?.textContent).toBe('2027');
-		expect(onDate).toHaveBeenLastCalledWith('2027-02-28', 'year', null);
+		expect(onDate).toHaveBeenLastCalledWith('2027-02-28', 'year', null, false);
 
 		const todayBtn = host.querySelector('.lp-actions')!.querySelectorAll('button').find((b) => b.textContent === '今天')!;
 		todayBtn.click();
@@ -914,7 +1103,18 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 
 		// 4. 年视图「更多」菜单不显示「打开周记」，保留导出、新手引导、手账设置
 		host.querySelector('[aria-label="更多"]')!.click();
-		expect(Menu.latest.items.map((i) => i.title)).toEqual(['导出…', '新手引导', '手账设置']);
+		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', '导出…', '新手引导', '手账设置']);
+		Menu.latest.items[0]!.click!();
+		bundle.flushSync();
+		expect(host.querySelectorAll('.lp-w100-row')).toHaveLength(100);
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'year', null, true);
+		host.querySelector('.lp-seg')!.querySelectorAll('span')[4]!.click();
+		bundle.flushSync();
+		expect(host.querySelector('.lp-tdo-main')).toBeTruthy();
+		host.querySelector('.lp-seg')!.querySelectorAll('span')[3]!.click();
+		bundle.flushSync();
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'five', null, false);
+		expect(host.querySelector('.lp-tdo')).toBeNull();
 
 		// 5. PlannerView 右侧浮动月份签在年视图下不高亮任何单月，点击跳对应月视图
 		const realView = new PlannerView({ getRoot: () => null } as never, f.plugin);
@@ -927,14 +1127,26 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		realView.date = '2026-08-19';
 		realView.mode = 'year';
 		const setDateSpy = vi.fn();
-		(realView as unknown as { component: { setDate: typeof setDateSpy } }).component = { setDate: setDateSpy };
+		Object.assign(realView, { component: { setDate: setDateSpy, show: vi.fn() } });
 		(realView as unknown as { buildTabs: () => void }).buildTabs();
 		const tabsEl = (realView as unknown as { tabs: obsidianMock.MockElement }).tabs;
 		const tabSpans = tabsEl.querySelectorAll('span');
-		expect(tabSpans).toHaveLength(12);
+		expect(tabSpans).toHaveLength(13);
+		expect(tabSpans[0]!.textContent).toBe('Todo');
 		expect(tabSpans.filter((s) => s.className.includes('is-active'))).toHaveLength(0);
-		tabSpans[4]!.dispatch('click');
+		tabSpans[5]!.dispatch('click');
 		expect(setDateSpy).toHaveBeenCalledWith('2026-05-01', 'month');
+		tabSpans[0]!.dispatch('click');
+		expect(realView.getState()).toMatchObject({ mode: 'year', todo: true });
+		expect(realView.getExportContext().scope).toEqual({ kind: 'my100', date: '2026-08-19' });
+		const selected = tabsEl.querySelectorAll('span').filter((el) => el.className.includes('is-active'));
+		expect(selected.map((el) => el.textContent)).toEqual(['Todo']);
+		selected[0]!.dispatch('click');
+		expect(realView.getState().todo).toBeUndefined();
+		await realView.setState({ mode: 'projects', todo: true }, {} as never);
+		expect(realView.getState()).toMatchObject({ mode: 'projects', todo: true });
+		await realView.setState({ mode: 'five' }, {} as never);
+		expect(realView.getState().todo).toBeUndefined();
 
 		// 6. 英文模式：窄屏菜单、更多菜单及整页渲染 0 中文字符泄漏
 		setLang('en');
@@ -957,36 +1169,17 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		enHost.querySelector('button.lp-seg-menu')!.click();
 		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Week', 'Month', 'Year', '5 Years', 'Projects']);
 		enHost.querySelector('[aria-label="More"]')!.click();
-		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Export…', 'Tour', 'Planner settings']);
+		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', 'Export…', 'Tour', 'Planner settings']);
 
 		await enMounted.destroy();
 		await mounted.destroy();
 	});
 
-	it('锁住 #101 独立审查 A/B/D/E/F 样式契约：顶栏分段收拢阈值、宿主按钮左对齐、暗色心情对比度、心情行高上限与导出习惯名换行', () => {
+	it('年页使用容器宽度排月，导出固定三列，顶栏继续使用原窄屏菜单', () => {
 		const css = readFileSync('src/styles.src.css', 'utf8');
-		// A: 顶栏分段收拢阈值 >= 60em（覆盖 760px 英文周/月/年/五年标题），年份大字不缩扁
-		const segContainers = [...css.matchAll(/@container\s*\(max-width:\s*([\d.]+)em\)\s*\{[^}]*\.lp-seg\s*\{\s*display:\s*none;/g)];
-		expect(segContainers.length).toBeGreaterThan(0);
-		expect(Number(segContainers[0]![1])).toBeGreaterThanOrEqual(60);
-		expect(css).toContain('.lp-top-title.is-big:has(> .lp-yr-year) { flex: 1 0 auto; }');
-
-		// B: 年视图按钮显式覆盖 Obsidian app.css 的 inline-flex + justify-content: center
-		expect(css).toMatch(/button\.lp-yr-empty-act:not\(\.clickable-icon\)\s*\{[^}]*display:\s*block;[^}]*justify-content:\s*flex-start;[^}]*text-align:\s*start;/s);
-		expect(css).toMatch(/button\.lp-yr-span:not\(\.clickable-icon\)\s*\{[^}]*justify-content:\s*flex-start;[^}]*text-align:\s*start;/s);
-
-		// D: 暗色主题独立拉开 m1..m5 明度对比且不污染浅色 PDF 导出舞台，废弃无图例的 is-word 实心点规则
-		expect(css).toContain(':is(body, :where(.lp-export)).theme-dark .lp-yr:not(:where(.lp-export.theme-light, .lp-export.theme-light *))');
-		expect(css).not.toContain('.lp-yr-dot.is-word');
-
-		// E & F: 屏幕态心情网格行高保持紧凑定高，导出态恢复纵向弹性与饱满列宽圆点以消除页底大片空白；导出态长习惯名列内换行不压细条
-		const moodRule = css.match(/(?<!\.lp-export-stage\s)\.lp-yr-mood\s*\{([^}]+)\}/)?.[1] ?? '';
-		expect(moodRule).not.toMatch(/grid-template-rows:[^;]*1fr/);
-		const exportYrRule = css.match(/\.lp-export-stage\s+\.lp-yr\s*\{\s*--lp-yr-cell:\s*([\d.]+)em;([^}]+)\}/);
-		expect(exportYrRule).not.toBeNull();
-		expect(Number(exportYrRule![1])).toBeGreaterThanOrEqual(2.4);
-		expect(exportYrRule![2]).toContain('justify-content: space-between;');
-		expect(css).toMatch(/\.lp-export-stage\s+\.lp-yr-mood\s*\{[^}]*grid-template-rows:[^;]*1fr[^;]*;/s);
-		expect(css).toMatch(/\.lp-export-stage\s+\.lp-yr-hab-name\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
+		expect(css).toMatch(/@container\s*\(max-width:\s*61em\)[^{]*\{[^}]*\.lp-seg\s*\{\s*display:\s*none;/);
+		expect(css).toMatch(/@container lp-year [^{]+\{\s*\.lp-yr-months \{ grid-template-columns: repeat\(2,/);
+		expect(css).toMatch(/@container lp-year [^{]+\{\s*\.lp-yr-months \{ grid-template-columns: minmax\(0, 1fr\)/);
+		expect(css).toContain('.lp-export-stage .lp-yr-months { grid-template-columns: repeat(3, minmax(0, 1fr));');
 	});
 });

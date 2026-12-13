@@ -42,10 +42,11 @@ describe('习惯', () => {
 
 describe('设置升级', () => {
 	const colors = { categories: defaultCategories('zh'), colorPalette: 'theme', showCategoryDotLabel: false, inboxExclude: ['习惯'], inboxHidden: [], tourSeen: DEFAULT_SETTINGS.tourSeen,
-		folderLayout: 'flat', monthFolderFormat: 'YYYY年MM月', projectWidgets: DEFAULT_SETTINGS.projectWidgets };
+		folderLayout: 'flat', monthFolderFormat: 'YYYY年MM月', projectWidgets: DEFAULT_SETTINGS.projectWidgets,
+		sharedFolder: 'LexDays', habitsInSharedFolder: false, sharedHabitFolderName: '习惯', previousSharedFolders: [], previousHabitFolders: [] };
 	it('第 1 版存下的外观四项（都是旧默认值）去掉，用新的默认全开', () => {
 		const out = migrateSettings({ language: 'en', paper: false, weekendColor: false, accentRed: false, scriptWords: false, scriptFont: 'herr' });
-		expect(out).toEqual({ language: 'en', scriptFont: 'herr', version: SETTINGS_VERSION, blocks: { inbox: true }, ...colors, categories: defaultCategories('en'), monthFolderFormat: 'YYYY-MM' });
+		expect(out).toEqual({ language: 'en', scriptFont: 'herr', version: SETTINGS_VERSION, blocks: { inbox: true }, ...colors, categories: defaultCategories('en'), monthFolderFormat: 'YYYY-MM', sharedHabitFolderName: 'Habits' });
 		const merged = { ...DEFAULT_SETTINGS, ...out };
 		expect([merged.weekendColor, merged.accentRed, merged.scriptWords, merged.fold]).toEqual([true, true, true, false]);
 	});

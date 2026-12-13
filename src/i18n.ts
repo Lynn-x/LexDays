@@ -33,8 +33,18 @@ export function showLunarDates(preference: boolean | null): boolean {
 export const MONTHLY_SUMMARY_FALLBACKS = ['月度总结', '月度复盘', '本月总结', '本月复盘', 'Monthly review', 'Monthly summary'] as const;
 
 const EN: Record<string, string> = {
+	'添加本周待办…': 'Add a task this week…', '添加本月待办…': 'Add a task this month…',
+	'随手放进收集箱…': 'Add to inbox…', '待排期': 'Unscheduled', '接下来': 'Up next', '本周内': 'This week',
+	'本月项目': 'Projects this month', '未完成': 'Open', '按项目': 'By project',
+	'收集箱笔记已隐藏': 'The inbox note is hidden',
+	'Todo': 'Todo', '切换 Todo': 'Toggle Todo', '没有项目': 'No project', '全部项目': 'All projects',
+	'My wishes 100': 'My wishes 100', 'of {year}': 'of {year}', '添加愿望': 'Add wish',
+	'愿望 {n}': 'Wish {n}', '已完成 {n} 个，展开': '{n} completed, expand',
+	'读取愿望失败': 'Could not load wishes',
 	'本年': 'This year',
 	'{y} 年': '{y}',
+	'日记天数': 'Days journaled', '日程小时': 'Event hours', '期间段数': 'Spans',
+	'完成 {n} 条': '{n} done',
 	'日记 {n} 天': 'Days journaled: {n}',
 	'完成待办 {n} 条': 'Tasks done: {n}',
 	'日程 {n} 小时': 'Event hours: {n}',
@@ -214,8 +224,10 @@ const EN: Record<string, string> = {
 	'已取消打卡': 'Check-in removed', '已改好': 'Updated', '已建好习惯': 'Habit created',
 	'这一行在笔记里已经变了，没有改动': 'That line changed in the note — nothing was written',
 	'笔记在这之后又改过，没有撤销': 'The note changed since — undo skipped',
-	'写回失败：{e}': 'Could not write: {e}',
+	'无法保存笔记：{e}': 'Could not save the note: {e}',
 	// 习惯弹窗
+	'每两周': 'Every two weeks', '仅这一次': 'This occurrence', '以后全部': 'This and future occurrences',
+	'重复日程文件': 'Recurring events file', '结束日期…': 'End date…',
 	'名称': 'Name', '频率': 'Frequency', '开始日期': 'Start date', '结束日期': 'End date', '不填就是一直坚持': 'Leave blank for no end date',
 	'显示在侧栏': 'Show in sidebar', '「今天」侧栏的习惯里出现这一项': 'Show it under Habits in Today', '建好': 'Create', '取消': 'Cancel',
 	'每天': 'Every day', '工作日': 'Weekdays', '已有同名习惯': 'A habit with this name exists',
@@ -229,6 +241,14 @@ const EN: Record<string, string> = {
 	'周记放在': 'Weekly notes folder', '周记命名': 'Weekly note format', '本周重点写在': 'Focus goes under',
 	'留空则与日记同目录': 'Leave blank to use the daily notes folder',
 	'目录组织方式': 'Folder layout',
+	'按月→周→日，放进一个总文件夹': 'Month → week → day, in one parent folder',
+	'总文件夹': 'Parent folder',
+	'新建的日记、周记和月记都放在总文件夹里。已有笔记留在原处，仍可查看和编辑。': 'New daily, weekly, and monthly notes go in the parent folder. You can still open and edit existing notes where they are.',
+	'新日记示例：{path}': 'Example daily note: {path}',
+	'请填写库内的文件夹名称': 'Enter a folder name within this vault',
+	'新习惯也放进总文件夹': 'Keep new habits in the parent folder',
+	'开启后，新习惯存到 {folder}。已有习惯留在原处，可以照常打卡和编辑。': 'New habit notes will go in {folder}. You can still track and edit existing habits where they are.',
+	'日记命名和模板': 'Daily note format and template',
 	'按月→周→日嵌套（推荐）': 'Month → week → day (recommended)',
 	'平铺（日记与复盘分开）': 'Flat (separate daily notes and reviews)',
 	'嵌套时月记放月目录、周记放周目录，整周按周四所在月份归档；写入或打开时才创建，已有笔记不移动。': "Monthly notes go in month folders; weekly notes go in week folders under the month containing that week's Thursday. Folders and notes are created only when opened or written to. Existing notes stay in place.",
@@ -262,6 +282,15 @@ const EN: Record<string, string> = {
 	'视图': 'Views', '期间和日程': 'Spans and events', '今日总结写在': 'Summary goes under', '收起': 'Show less', '还有 {n} 条': '{n} more',
 	'日记存储': 'Daily note storage', '跟随 Obsidian 核心「日记」插件': 'Follow Obsidian Daily notes', '由 LexDays 独立管理': 'Manage with LexDays',
 	'日记放在': 'Daily notes folder', '日记命名': 'Daily note format', '日记模板': 'Daily note template',
+	'周记模板': 'Weekly note template', '月记模板': 'Monthly note template',
+	'选择库里的 Markdown 文件，新建时使用。留空用默认模板。可用 {{title}}、{{date}}、{{date:YYYY-MM}}、{{week}}、{{month}} 和 {{year}}。': 'Choose a Markdown file in your vault for new notes. Leave blank to use the default template. You can use {{title}}, {{date}}, {{date:YYYY-MM}}, {{week}}, {{month}} and {{year}}.',
+	'日记默认标签': 'Default daily note tags', '周记默认标签': 'Default weekly note tags',
+	'月记默认标签': 'Default monthly note tags', '项目笔记默认标签': 'Default project note tags',
+	'习惯笔记默认标签': 'Default habit note tags',
+	'多个标签用逗号分隔，写入新笔记开头的属性里。': 'Separate tags with commas to add them to the properties at the top of new notes.',
+	'标签': 'Tags', '多个标签用逗号分隔': 'Separate tags with commas',
+	'请检查模板开头的标签后重试': 'Check the tags at the top of the template and try again',
+	'标签「{tag}」无效，可用 #手账 或 #手账/周记': '“{tag}” is not a valid tag. Try #journal or #journal/weekly.',
 	'未启用核心日记时使用以下配置': 'Use these settings when Daily notes is disabled',
 	'月度总结写在': 'Monthly review goes under', '高级': 'Advanced', '跳过的标题': 'Skip headings', '每行一个标题；留空表示不跳过': 'One heading per line; leave empty to skip none',
 	// 项目页
@@ -304,6 +333,7 @@ export function folderDefaults(l: Lang) {
 }
 
 /** 新存储的语言默认名称；不翻译已有笔记或用户填写的路径和标题。 */
+export const recurringFileNames = { zh: '重复日程.md', en: 'Recurring Events.md' };
 export function storageDefaults(l: Lang) {
 	return l === 'zh' ? {
 		dailyFolder: '日记', weeklyFolder: '周记', monthlyFolder: '月记', habitFolder: '习惯', projectFolder: '项目',
@@ -323,6 +353,16 @@ export function t(zh: string, vars?: Record<string, string | number>, context?: 
 	let s = lang === 'zh' ? zh : (context === 'command' && zh === '新手引导' ? 'Take the tour' : EN[zh] ?? zh);
 	if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
 	return s;
+}
+
+export function shortDateRange(start: string, end: string): string {
+	const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+	return start === end ? short(start) : `${short(start)}–${short(end)}`;
+}
+
+export function yearHours(minutes: number): string {
+	const hours = minutes / 60;
+	return new Intl.NumberFormat(getLang(), { maximumFractionDigits: hours < 9.95 ? 1 : 0 }).format(hours);
 }
 
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

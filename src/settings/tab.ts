@@ -1,10 +1,11 @@
 // 设置页：声明式设置（Obsidian 1.13+，getSettingDefinitions）。每组的清单在 groups.ts，这里只管读写值。
-import { type App, PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
+import { type App, PluginSettingTab, type SettingDefinitionItem, TFolder } from 'obsidian';
 import { t } from '../i18n';
 import type LexDaysPlugin from '../main';
 import { advancedStorageGroup, appearanceGroup, closeSlotPicker, colorsGroup, dailyGroup, fontsGroup, fullCalendarGroup, generalItems, habitsGroup, projectsGroup, sidebarGroup, spansGroup, tourItem, viewsGroup } from './groups';
 import { cleanProjectWidgets, type BlockKey, type ProjectWidgetKey } from './defaults';
 import { cleanCategories } from '../domain/category';
+import { cleanSharedFolder, sharedHabitFolder } from './sharedFolders';
 
 export { DEFAULT_SETTINGS, SCRIPT_FONTS, type BlockKey, type LexDaysSettings, type ScriptFont } from './defaults';
 
@@ -19,6 +20,8 @@ export class LexDaysSettingTab extends PluginSettingTab {
 
 	/** 通用、外观、项目、存储：项目文件夹与五项图表开关集中在项目页签。 */
 	private tab: SettingsTab = 'planner';
+	private folderInput: Element | null = null;
+	private readonly updatePreview = () => { this.folderInput = null; this.update(); };
 
 	selectTab(tab: SettingsTab): void {
 		closeSlotPicker();
@@ -63,7 +66,7 @@ export class LexDaysSettingTab extends PluginSettingTab {
 			on('storage', dailyGroup(this.app, s)),
 			on('storage', fullCalendarGroup(this.plugin)),
 			on('storage', spansGroup()),
-			on('storage', habitsGroup()),
+			...(s().folderLayout === 'shared' && s().habitsInSharedFolder ? [] : [on('storage', habitsGroup())]),
 			on('projects', projectsGroup()),
 			on('storage', advancedStorageGroup()),
 		];
@@ -86,6 +89,25 @@ export class LexDaysSettingTab extends PluginSettingTab {
 
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const s = this.plugin.settings;
+		const active = this.containerEl?.ownerDocument.activeElement;
+		const input = active?.tagName === 'INPUT' && this.containerEl.contains(active) ? active : null;
+		const continuedTyping = key === 'sharedFolder' && input !== null && input === this.folderInput;
+		if (key === 'sharedFolder') {
+			value = cleanSharedFolder(value);
+			if (!value) return;
+			this.folderInput = input;
+		}
+		const sharedChange = key === 'sharedFolder' || key === 'folderLayout' || key === 'habitsInSharedFolder';
+		if (sharedChange && s.folderLayout === 'shared' && this.getControlValue(key) !== value) {
+			// A committed location can receive files from sync later. Skip unused intermediate names while typing.
+			if (!continuedTyping || this.app.vault.getAbstractFileByPath(s.sharedFolder) instanceof TFolder) {
+				s.previousSharedFolders = [...new Set([s.sharedFolder, ...s.previousSharedFolders])];
+			}
+			const habits = sharedHabitFolder(s);
+			if (s.habitsInSharedFolder && (!continuedTyping || this.app.vault.getAbstractFileByPath(habits) instanceof TFolder)) {
+				s.previousHabitFolders = [...new Set([habits, ...s.previousHabitFolders])];
+			}
+		}
 		if (key.startsWith('blocks.')) {
 			s.blocks[key.slice(7) as BlockKey] = value === true;
 		} else if (key.startsWith('projectWidgets.')) {
@@ -97,13 +119,18 @@ export class LexDaysSettingTab extends PluginSettingTab {
 			s.weekStart = value === '0' ? 0 : 1;
 		} else if (key === 'skipHeadings' || key === 'inboxExclude') {
 			s[key] = typeof value === 'string' ? value.split(/\r?\n/).map((h) => h.trim()).filter(Boolean) : [];
+			if (key === 'inboxExclude') s.inboxExcludeCustomized = true;
 		} else {
 			const required = key.endsWith('Heading') || key.endsWith('Format') || key === 'spanPrefix';
 			if (!required || typeof value !== 'string' || value.trim()) (s as unknown as Record<string, unknown>)[key] = value;
 		}
 		await this.plugin.saveSettings();
 		// 分类在提交输入后重画；显示名变化不会改动笔记里的 id。
-		if (key === 'language' || key === 'scriptFont' || key === 'dailyMode' || key === 'folderLayout' || key === 'categories') {
+		if (key === 'sharedFolder' || (key === 'dailyFormat' && s.folderLayout === 'shared')) {
+			// Rebuilding a focused native text field would interrupt typing its next character.
+			if (input && input === this.containerEl?.ownerDocument.activeElement) input.addEventListener('blur', this.updatePreview, { once: true });
+			else this.updatePreview();
+		} else if (key === 'language' || key === 'scriptFont' || key === 'dailyMode' || sharedChange || key === 'categories') {
 			this.update();
 		}
 	}

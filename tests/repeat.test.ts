@@ -11,8 +11,8 @@ describe('重复规则和下一期', () => {
 	] as const)('解析 %s', (rule, unit, every, whenDone) => {
 		expect(parseRepeat(rule)).toEqual({ unit, every, whenDone });
 	});
-	it('菜单四种规则都可计算', () => {
-		expect(Object.values(REPEATS)).toHaveLength(4);
+	it('菜单五种规则都可计算', () => {
+		expect(Object.values(REPEATS)).toHaveLength(5);
 		for (const rule of Object.values(REPEATS)) expect(nextDate(rule, '2026-11-30', '2026-11-30')).not.toBeNull();
 	});
 	it.each(['', '每天', 'every 0 days', 'every -1 days', 'every 2 weeks on Tuesday', 'every weekday when unknown'])('不猜规则 %s', (rule) => {

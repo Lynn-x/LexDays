@@ -29,7 +29,7 @@ export function todayModel(plugin: LexDaysPlugin) {
 	const todays = idx.tasksOn(today).sort((a, b) => order(a) - order(b));
 	const checked = checkedHabits(plugin.app, idx.dailyPath(today));
 	// 新手引导的示例里不混进用户自己的习惯
-	const habits = habitsForDay(idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder), today).map((h) => ({ ...h, on: checked.includes(h.name) }));
+	const habits = habitsForDay(idx.sandboxed ? [] : listHabits(plugin.app, s), today).map((h) => ({ ...h, on: checked.includes(h.name) }));
 	return {
 		today, m: m ?? 1, d: d ?? 1, wd: weekday(today), strip, todays, habits,
 		overdue: idx.overdue(today, s.overdueSince),

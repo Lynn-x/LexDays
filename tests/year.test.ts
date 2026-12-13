@@ -7,7 +7,7 @@ import { addDays } from '../src/domain/dates';
 import { moodSticker } from '../src/domain/mood';
 import { parseTaskLine } from '../src/domain/task';
 import type { StatsTask } from '../src/domain/project-stats';
-import { capSpans, countDoneTasks, firstSentence, isLeapYear, monthFillLevel, monthSummarySentence, splitTimed, stickerLevel,
+import { capSpans, doneTasksByMonth, firstSentence, isLeapYear, monthSummarySentence, moodTrendStops, splitTimed, stickerLevel,
 	yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans, type YearDayInput, type YearTimedItem } from '../src/domain/year';
 import { initialSettings } from '../src/settings/defaults';
 import { loadYearNotes, yearModel } from '../src/stores/year';
@@ -16,7 +16,9 @@ import { setLang, t } from '../src/i18n';
 import { TFile, vaultHarness } from './support/obsidian';
 
 vi.mock('obsidian', async () => import('./support/obsidian'));
-vi.mock('../src/data/habits', () => ({ listHabits: vi.fn(() => []) }));
+vi.mock(import('../src/data/habits'), async (original) => ({
+	...await original(), listHabits: vi.fn(() => []),
+}));
 const today = '2026-06-15';
 const stickerOf = (word: string) => moodSticker(word)?.kind;
 const input = (extra: Partial<YearDayInput> = {}): YearDayInput => ({ hasNote: true, hasEntry: true, summary: '', ...extra });
@@ -45,6 +47,12 @@ describe('year boundaries and sparse mood grid', () => {
 		expect(yearMoodGrid(2027, today, dayOf, stickerOf).flatMap((m) => m.cells).every((c) => c.mark === 'future')).toBe(true);
 		expect(dayOf.mock.calls.length).toBe(cells.filter((c) => c.date <= today).length);
 	});
+	it('smooths seven-day mood windows across months, leaving future dates and empty stretches neutral', () => {
+		const values = new Map([['2026-01-31', 1], ['2026-02-01', 5]]);
+		const days = yearMoodGrid(2026, '2026-02-02', (d) => input({ mood: values.get(d) }), stickerOf).flatMap((m) => m.cells);
+		const timeline = moodTrendStops(days).map((stop) => [Math.round(stop.position / 100 * days.length + 0.5), stop.strength]);
+		expect(timeline).toEqual([[1, null], [27, null], [28, -100], [29, 0], [33, 0], [34, null], [365, null]]);
+	});
 	it('distinguishes blank templates, notes, moods and handwritten words', () => {
 		const values = new Map<string, YearDayInput>([
 			...Array.from({ length: 5 }, (_, i): [string, YearDayInput] => [`2026-01-0${i + 1}`, input({ mood: i + 1 })]),
@@ -66,9 +74,9 @@ describe('annual completions and timed shares', () => {
 		const tasks = [stats({ done: '2026-12-31', date: '2025-12-31' }), stats({ done: '2027-01-01', date: '2026-12-31' }),
 			stats({ date: '2026-01-01' }), stats({ noteDate: '2026-02-01' }), stats({ status: '-', done: '2026-01-01' }),
 			stats({ status: ' ', date: '2026-01-01' }), stats({ done: '2026-02-30' }), stats({ done: '2026-12-30' })];
-		expect(countDoneTasks(tasks, '2026-01-01', '2026-12-31')).toBe(4);
-		expect(countDoneTasks(tasks, '2026-01-01', today)).toBe(2);
-		expect(countDoneTasks(tasks, '2027-01-01', '2026-12-31')).toBe(0);
+		expect(doneTasksByMonth(tasks, '2026-01-01', '2026-12-31')).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+		expect(doneTasksByMonth(tasks, '2026-01-01', today).reduce((a, b) => a + b, 0)).toBe(2);
+		expect(doneTasksByMonth(tasks, '2027-01-01', '2026-12-31').reduce((a, b) => a + b, 0)).toBe(0);
 	});
 	it('splits midnight and clips year edges, including a missing end crossing midnight', () => {
 		const pieces = splitTimed([timed({ date: '2025-12-31', start: '22:00', end: '02:00', endDate: '2026-01-01' }),
@@ -116,12 +124,12 @@ describe('annual spans and habits', () => {
 	it('counts only effective elapsed days and never queries future or out-of-range habit days', () => {
 		const checked = vi.fn(() => true);
 		const row = yearHabitRow(2026, '2026-01-15', { start: '2026-01-10', end: '2026-01-20' }, checked);
-		expect(row.months[0]).toMatchObject({ on: 6, active: 6 }); expect(row.count).toBe(6);
+		expect(row.months[0]).toMatchObject({ on: 6, active: 6, percent: 100 });
+		expect(row.months[1]!.percent).toBe(0); expect(row.count).toBe(6);
 		expect(row.months[0]!.days[8]).toBe('out'); expect(row.months[0]!.days[15]).toBe('future'); expect(row.months[0]!.days[20]).toBe('out');
 		expect(checked).toHaveBeenCalledTimes(6);
 		expect(yearHabitRow(2028, '2028-12-31', {}, () => true).count).toBe(366);
 	});
-	it.each([[0, 100, 0], [1, 100, 1], [25, 100, 1], [26, 100, 2], [50, 100, 2], [51, 100, 3], [75, 100, 3], [76, 100, 4], [100, 100, 4], [1, 0, 0]])('maps %i of %i to fill %i', (on, active, expected) => expect(monthFillLevel(on, active)).toBe(expected));
 });
 
 describe('summary sentences from the configured section only', () => {
@@ -160,7 +168,7 @@ describe('summary sentences from the configured section only', () => {
 	it('skips code, comments, HTML, separators and subheadings within the section', () => {
 		const content = ['## 月度总结', '~~~md', '代码。', '~~~', '<!-- comment -->', '%% hidden %%', '<div>HTML。</div>', '- - -', '### 小节', '> - [x] **搬完** [[房屋|家]]。后面。', '## 其他', '不能读。'].join('\n');
 		expect(monthSummarySentence(content, ['月度总结'])).toBe('搬完 家。');
-		expect(monthSummarySentence('## 月度总结\n' + '字'.repeat(61), ['月度总结'])).toBe('字'.repeat(60) + '…');
+		expect(monthSummarySentence('## 月度总结\n' + '字'.repeat(61), ['月度总结'])).toBe('字'.repeat(61));
 	});
 	it('ignores block HTML and indented code including fake headings inside them', () => {
 		const content = '## 月度总结\n<div>\n## 假标题\n隐藏。\n</div>\n    代码。\n有效。后句。';
@@ -177,7 +185,7 @@ function host(tasks: Task[] = [], schedules: Schedule[] = []) {
 		spanRuns: vi.fn(() => []), tasksOn: vi.fn(() => { throw new Error('daily scan forbidden'); }), schedulesOn: vi.fn(() => { throw new Error('daily scan forbidden'); }),
 		periodicPath: vi.fn((_kind: string, date: string) => `months/${date.slice(0, 7)}.md`), refreshStorageSettings: vi.fn(async () => {}) };
 	const vault = { getAbstractFileByPath: vi.fn((p: string) => files.get(p)), cachedRead: vi.fn(async (f: TFile) => contents.get(f) ?? ''), create: vi.fn(), modify: vi.fn() };
-	const projects = { version: 1, ofTask: vi.fn(() => undefined), tagsOfText: vi.fn(() => []) };
+	const projects = { version: 1, ofTask: vi.fn(() => undefined), categoryFor: Projects.prototype.categoryFor, ofText: () => undefined, byPath: () => undefined };
 	const plugin = { index, projects, settings: initialSettings('zh', false), app: { vault } } as unknown as LexDaysPlugin;
 	return { plugin, index, vault, infos, paths, files, contents, projects };
 }
@@ -216,6 +224,8 @@ describe('year store traversal, cache and read boundaries', () => {
 		const taskScan = vi.spyOn(index, 'tasksOn'), scheduleScan = vi.spyOn(index, 'schedulesOn');
 		const model = yearModel(plugin, '2026-12-01');
 		expect(model.figures).toEqual({ noteDays: 2, doneTasks: 1, minutes: 300, spans: 1 });
+		expect(model.months[0]).toMatchObject({ noteDays: 2, doneTasks: 1, highlights: model.spans });
+		expect(model.months[1]).toMatchObject({ noteDays: 0, doneTasks: 0, highlights: [] });
 		expect(model.spans[0]).toEqual({ name: '跨年', start: '2025-12-31', end: '2026-01-01', days: 2 });
 		expect(model.share).toMatchObject({ mode: 'category', totalMinutes: 300 });
 		expect(model.months[0]!.cells[0]).toMatchObject({ mark: 'mood', level: 2, summaryFirst: '搬家。' });

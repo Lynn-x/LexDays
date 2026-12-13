@@ -28,6 +28,29 @@ function setup(raw: Record<string, unknown> | null = null) {
 }
 
 describe('首次安装与旧配置迁移', () => {
+	it('升级后周记月记模板默认留空，原生文件选择只推荐 Markdown，保存和清空后都可重载', async () => {
+		const h = setup({ version: SETTINGS_VERSION, dailyMode: 'independent', dailyTemplate: 'Templates/Daily' });
+		await h.plugin.loadSettings();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		const group = dailyGroup(h.app, () => h.plugin.settings) as { items: { control?: { key: string; type: string; filter?: (file: { extension: string }) => boolean } }[] };
+		for (const kind of ['weekly', 'monthly'] as const) {
+			const key = `${kind}Template`;
+			const index = group.items.findIndex((item) => item.control?.key === key);
+			expect(group.items[index - 1]?.control?.key).toBe(`${kind}Format`);
+			const control = group.items[index]?.control;
+			expect(control?.type).toBe('file');
+			expect(control?.filter?.({ extension: 'md' })).toBe(true);
+			expect(control?.filter?.({ extension: 'png' })).toBe(false);
+			expect(tab.getControlValue(key)).toBe('');
+			await tab.setControlValue(key, `Templates/${kind}.md`);
+			await h.plugin.loadSettings();
+			expect(tab.getControlValue(key)).toBe(`Templates/${kind}.md`);
+			await tab.setControlValue(key, '');
+			await h.plugin.loadSettings();
+			expect(tab.getControlValue(key)).toBe('');
+		}
+		expect(h.plugin.settings.dailyTemplate).toBe('Templates/Daily');
+	});
 	it('空对象同样视为首装；老安装显式清空分类后重载不恢复预填', async () => {
 		const h = setup({});
 		await h.plugin.loadSettings();

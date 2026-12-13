@@ -87,15 +87,13 @@ describe('周记统一打开与章节定位动作', () => {
 		expect(h.openFile).toHaveBeenLastCalledWith(expect.objectContaining({ path: '周记/2026-W50.md' }), { active: true, eState: { line: 1, ch: 0, focus: true } });
 		await undo(); expect(h.contents.size).toBe(0);
 	});
-	it.each(['zh', 'en'] as const)('%s 已有文件缺章节只在末尾追加，保留 CRLF 前缀，不误报新建且补标题可撤销', async (language) => {
+	it.each(['zh', 'en'] as const)('%s 打开已有文件缺章节时定位文末，保留 CRLF 和正文', async (language) => {
 		const h = fixture(), before = '---\r\ntype: 周记\r\n---\r\n手写周记内容\r\n## 回顾\r\n保留正文\r\n';
 		setLang(language);
 		h.add('周记/2026-W50.md', before); await h.index.build(); await h.actions.openWeekly('2026-12-09');
-		expect(showToast).toHaveBeenCalledExactlyOnceWith(language === 'zh' ? '已记下' : 'Saved', expect.any(Function));
-		expect(showToast).not.toHaveBeenCalledWith(language === 'zh' ? '已新建周记' : 'Created weekly note', expect.anything());
-		expect(h.contents.get('周记/2026-W50.md')).toBe(`${before}\r\n## 本周重点\r\n\r\n`);
-		expect(h.openFile).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ eState: { line: 8, ch: 0, focus: true } }));
-		await undo(); expect(h.contents.get('周记/2026-W50.md')).toBe(before);
+		expect(showToast).not.toHaveBeenCalled();
+		expect(h.contents.get('周记/2026-W50.md')).toBe(before);
+		expect(h.openFile).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ eState: { line: 6, ch: 0, focus: true } }));
 	});
 	it('已有真实标题精准定位，不认注释或代码内伪标题，不改正文', async () => {
 		const h = fixture(), before = '<!--\n## 本周重点\n-->\n```\n## 本周重点\n```\n## 本周重点\n手写\n';
@@ -115,14 +113,15 @@ describe('周记统一打开与章节定位动作', () => {
 		await h.actions.openWeekly('2026-12-09'); expect(h.contents.get('旧/2026-W50.md')).toBe('旧手写');
 		expect(h.contents.get('新周记/2026-W50.md')).toBe('## 本周重点\n\n');
 	});
-	it.each(['## 本周重点', '## 本周重点\n## 回顾\n保留正文\n'])('标题后没有可写行时只补一行并将光标放在章节下：%s', async (before) => {
+	it.each(['## 本周重点', '## 本周重点\n## 回顾\n保留正文\n'])('标题后没有可写行时定位标题，保留笔记：%s', async (before) => {
 		const h = fixture(); h.add('周记/2026-W50.md', before); await h.index.build(); await h.actions.openWeekly('2026-12-09');
-		expect(h.contents.get('周记/2026-W50.md')).toBe(before === '## 本周重点' ? before + '\n' : before.replace('重点\n', '重点\n\n'));
-		expect(h.openFile).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ eState: { line: 1, ch: 0, focus: true } }));
+		expect(h.contents.get('周记/2026-W50.md')).toBe(before);
+		expect(h.openFile).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ eState: { line: 0, ch: 0, focus: true } }));
 	});
-	it('未闭合结构无法安全补标题时不改原文、不打开错误位置', async () => {
+	it('未闭合结构可以只读打开并定位文末', async () => {
 		const h = fixture(), before = '<!--\n未闭合注释'; h.add('周记/2026-W50.md', before); await h.index.build();
-		await h.actions.openWeekly('2026-12-09'); expect(h.contents.get('周记/2026-W50.md')).toBe(before); expect(h.openFile).not.toHaveBeenCalled();
+		await h.actions.openWeekly('2026-12-09'); expect(h.contents.get('周记/2026-W50.md')).toBe(before);
+		expect(h.openFile).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ eState: { line: 1, ch: 0, focus: true } }));
 	});
 	it('沙盒内不新建也不打开真实笔记', async () => {
 		const h = fixture(); await h.index.build(); h.index.enterSandbox([]); await h.actions.openWeekly('2026-12-09');

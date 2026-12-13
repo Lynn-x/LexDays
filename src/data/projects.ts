@@ -1,7 +1,7 @@
 // 项目和它的标签：属性 type 是「项目 / project」的笔记；名字认 project 字段、文件名、别名。
 // 列表只读元数据缓存；待办、里程碑、终点都在 TaskIndex 里，这里不读正文（硬规则 5）。
 import { type App, TFile } from 'obsidian';
-import { tagsOf } from '../domain/category';
+import { categoryOf, extractTags, projectCategory, PROJECT_CATEGORY, tagsOf, type Category } from '../domain/category';
 import { ymd } from '../domain/dates';
 import type { Task } from './index';
 import { isProjectType, isTemplatePath, milestonesOf, projectProperties, type ProjectStatus } from '../domain/project';
@@ -13,6 +13,7 @@ export interface Project {
 	shortName: string;
 	path: string;
 	tags: string[];
+	categoryId?: string;
 	start?: string;
 	deadline?: string;
 	status: ProjectStatus;
@@ -55,6 +56,7 @@ export class Projects {
 			const aliases = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' && raw ? [raw] : [];
 			const p: Project = {
 				name, shortName: short(name) || name, path: f.path, tags: tagsOf(fm.tags), ...projectProperties(fm),
+				categoryId: typeof fm[PROJECT_CATEGORY] === 'string' ? fm[PROJECT_CATEGORY] : undefined,
 				created: ymd(new Date(f.stat.ctime)), modified: ymd(new Date(f.stat.mtime)), aliases,
 			};
 			list.push(p);
@@ -113,6 +115,17 @@ export class Projects {
 
 	ofTask(task: Pick<Task, 'body' | 'path'>): Project | undefined {
 		return this.ofText(task.body) ?? this.current().byPath.get(task.path);
+	}
+
+	/** 行内优先，再查第一个项目双链、所在的项目笔记；普通日记的属性不参与。 */
+	categoryFor(text: string, categories: readonly Category[], path?: string): Category | null {
+		return categoryOf(extractTags(text), categories)
+			?? projectCategory(this.ofText(text), categories)
+			?? (path ? projectCategory(this.byPath(path), categories) : null);
+	}
+
+	spanCategory(span: { categoryId: string | null; name: string }, categories: readonly Category[]): Category | null {
+		return categoryOf(span.categoryId ? [span.categoryId] : [], categories) ?? projectCategory(this.ofText(span.name), categories);
 	}
 
 	/** 关联规则只有一条：文字里链到的项目，加上它所在的项目笔记自己 */

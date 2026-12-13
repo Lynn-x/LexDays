@@ -8,6 +8,7 @@ import type { Habit } from '../../domain/habit';
 import { habitFrequencyKey } from '../../domain/properties';
 import { listHabits } from '../../data/habits';
 import { DateFieldGroup } from '../dateField';
+import { addNoteTagField } from '../noteTagField';
 
 export class HabitModal extends Modal {
 	private v: { name: string; frequency: string; start: string; end: string; sidebar: boolean };
@@ -62,6 +63,8 @@ export class HabitModal extends Modal {
 		});
 		new Setting(c).setName(t('显示在侧栏')).setDesc(t('「今天」侧栏的习惯里出现这一项'))
 			.addToggle((tg) => tg.setValue(this.v.sidebar).onChange((x) => { this.v.sidebar = x; }));
+		const tags = isEdit ? undefined : addNoteTagField(c, this.plugin, this.plugin.settings.habitNoteTags);
+		let creating = false;
 		err = c.createDiv({ cls: 'lp-empty is-error' });
 		err.hide();
 		new Setting(c)
@@ -78,14 +81,16 @@ export class HabitModal extends Modal {
 					return;
 				}
 				const name = this.v.name.replace(/[\\/:*?"<>|#^[\]]/g, '').trim();
-				if (!name) return;
-				if (listHabits(this.app, this.plugin.settings.habitFolder).some((h) => h.name === name)) {
+				if (!name || creating) return;
+				if (listHabits(this.app, this.plugin.settings).some((h) => h.name === name)) {
 					err?.setText(t('已有同名习惯'));
 					err?.show();
 					return;
 				}
-				this.close();
-				await this.plugin.actions.createHabit({ ...this.v, name });
+				creating = true;
+				try {
+					if (await this.plugin.actions.createHabit({ ...this.v, name }, tags?.value)) this.close();
+				} finally { creating = false; }
 			}))
 			.addButton((b) => b.setButtonText(t('取消')).onClick(() => this.close()));
 		window.setTimeout(() => focusTarget?.focus(), 0);

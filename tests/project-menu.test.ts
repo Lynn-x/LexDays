@@ -13,7 +13,7 @@ beforeEach(() => setLang('zh'));
 it.each([0, 1])('项目数为 %i 时待办、日程菜单都有「归到项目…」（空库也能新建并挂上）', (count) => {
 	const plugin = {
 		settings: structuredClone(DEFAULT_SETTINGS),
-		projects: { list: () => Array.from({ length: count }, () => ({ name: 'A' })), tagsOfText: () => [], ofTask: () => undefined, ofText: () => undefined },
+		projects: { list: () => Array.from({ length: count }, () => ({ name: 'A' })), categoryFor: () => null, ofTask: () => undefined, ofText: () => undefined },
 		index: { dailyPath: () => '日记/2026-11-30.md' },
 	} as unknown as LexDaysPlugin;
 	const event = { preventDefault: vi.fn(), view: { document: {} } } as unknown as MouseEvent;

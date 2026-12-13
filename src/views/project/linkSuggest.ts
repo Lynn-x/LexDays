@@ -1,7 +1,7 @@
 // 输入框 `[[` / `【【` 项目联想：支持 <input> 和 <textarea>（侧栏 Composer、周八格、月历、时间轴）。
 // 仅选已有项目或记录待新建项目名（提交保存时才同事务建笔记，取消不落盘）。
 import { TFile } from 'obsidian';
-import { categoryOf, type Category } from '../../domain/category';
+import { projectCategory, type Category } from '../../domain/category';
 import { cleanProjectName } from '../../domain/project';
 import { linkTargets } from '../../domain/task';
 import type { Project } from '../../data/projects';
@@ -45,7 +45,7 @@ export function projectLinkSuggestions(
 	const hits: LinkSuggestion[] = visible
 		.filter((p) => !q || p.name.toLowerCase().includes(q) || p.shortName.toLowerCase().includes(q) || p.aliases.some((a) => a.toLowerCase().includes(q)))
 		.slice(0, 12)
-		.map((project) => ({ kind: 'project', project, color: categoryOf(project.tags, categories)?.color ?? 'gray' }));
+		.map((project) => ({ kind: 'project', project, color: projectCategory(project, categories)?.color ?? 'gray' }));
 	const clean = cleanProjectName(query);
 	if (clean) {
 		const exact = projects.some((p) => p.name.toLowerCase() === clean.toLowerCase() || p.shortName.toLowerCase() === clean.toLowerCase());

@@ -53,8 +53,7 @@ export const pending: PendingSpan = $state<PendingSpan>({
 			if (picked) return picked.color;
 		}
 		const span = parseSpanName(pending.value.trim());
-		return categoryOf(span.categoryId ? [span.categoryId] : [], categories,
-			pendingPlugin.projects.tagsOfText(span.name))?.color ?? 'gray';
+		return pendingPlugin.projects.spanCategory(span, categories)?.color ?? 'gray';
 	},
 });
 

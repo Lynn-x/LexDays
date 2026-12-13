@@ -1,7 +1,7 @@
 import type { App, TFile } from 'obsidian';
-import { exportFileName, pagesFor, ExportError, type ExportFormat, type ExportPage, type ExportScope } from '../../domain/exportPages';
+import { exportFileName, pagesFor, portraitPageHeight, ExportError, type ExportFormat, type ExportPage, type ExportScope } from '../../domain/exportPages';
 import { toPdf } from './pdf';
-import { toPng } from './raster';
+import { PNG_SCALE, toPng } from './raster';
 import { saveExport } from './save';
 import { createExportContainer, type ExportTheme } from './stage';
 import { t } from '../../i18n';
@@ -44,7 +44,10 @@ export class ExportService {
 		const rendered = await render(pages, format === 'pdf' ? 'light' : 'current');
 		try {
 			if (rendered.pages.length !== pages.length) throw new ExportError('EMPTY_EXPORT');
-			const bytes = format === 'png' ? await toPng(rendered.pages[0]!) : await toPdf(rendered.pages, { pageKinds: pages.map((page) => page.kind) });
+			const first = rendered.pages[0]!;
+			const bytes = format === 'png'
+				? await toPng(first, PNG_SCALE, scope.kind === 'year' ? portraitPageHeight(first.scrollWidth) : undefined)
+				: await toPdf(rendered.pages, { pageKinds: pages.map((page) => page.kind) });
 			return await saveExport(this.app, exportFileName(scope, format), bytes);
 		} finally { await rendered.dispose(); }
 	}

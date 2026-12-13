@@ -128,6 +128,8 @@ mood: 4
 
 The same `span/…` tag on consecutive daily notes forms a highlighter span. Its optional category segment connects it to a configured category. Chinese storage defaults use `期间/` and Chinese headings. Existing multi-day timed events remain readable with an end date before the end time.
 
+Choose **Repeat** while creating an event or from its menu to set a frequency and an optional end date. The first saved series creates `Recurring Events.md` in the daily notes folder. Each series has one line, with skipped dates underneath. LexDays shows occurrences directly from that file. Plugins that read daily notes, such as Day Planner, can see the individual events saved there. When changing a recurring event, choose **This occurrence** or **This and future occurrences**. Undo restores the full change.
+
 Habit definitions are individual notes in the configured habit folder. Chinese and English property names, such as `习惯/habits`, `心情/mood` and `频率/frequency`, are supported. Writes preserve existing property keys. Tasks and events can link to project notes with ordinary wiki links.
 
 ## Install

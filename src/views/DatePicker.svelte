@@ -1,7 +1,7 @@
 <script lang="ts">
 	// 日历选择器（代替浏览器自带的日期弹窗）：点按钮展开一页月历，点哪天选哪天。
 	// 普通视图内画在按钮下面；弹窗（.modal）内挂到 body 按视口定位，不被弹窗 overflow 裁切。
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { addDays, addMonths, monthGrid } from '../domain/dates';
 	import { t, words, yearMonth } from '../i18n';
 	import { icon } from './shared';
@@ -110,6 +110,8 @@
 		shift = next;
 		up = anchor.bottom + box.height + gap > bound.bottom && anchor.top - box.height - gap > bound.top;
 	}
+
+	onMount(() => { if (initialOpen) void show(); });
 
 	async function focusCursor() {
 		await tick();

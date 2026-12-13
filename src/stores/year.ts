@@ -1,23 +1,24 @@
 import { TFile } from 'obsidian';
 import type LexDaysPlugin from '../main';
 import type { DayInfo } from '../data/index';
-import { listHabits } from '../data/habits';
-import { categoryOf, extractTags, parseSpanTag, withSpanCategory } from '../domain/category';
+import { habitFolders, listHabits } from '../data/habits';
+import { projectCategory, parseSpanTag, withSpanCategory } from '../domain/category';
 import { addDays, todayYmd, type Ymd } from '../domain/dates';
 import { moodSticker } from '../domain/mood';
 import type { StatsTask } from '../domain/project-stats';
 import { isCancelled } from '../domain/task';
-import { countDoneTasks, monthSummarySentence, splitTimed, yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans,
+import { capSpans, doneTasksByMonth, monthSummarySentence, moodTrendStops, splitTimed, yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans,
 	type YearDayInput, type YearFigures, type YearMonthRow, type YearShare, type YearSpan, type YearHabitRow, type YearTimedItem } from '../domain/year';
 import { displayCategoryName, getLang, MONTHLY_SUMMARY_FALLBACKS, t } from '../i18n';
 
-export const YEAR_EXPORT_MAX_SPANS = 24;
+const MONTH_HIGHLIGHT_LIMIT = 2;
 export const YEAR_EXPORT_MAX_HABITS = 10;
 export { MONTHLY_SUMMARY_FALLBACKS };
 export interface YearHabit extends YearHabitRow { name: string; path: string; tags: string[] }
 export interface YearModel {
 	year: number; from: Ymd; to: Ymd; cutoff: Ymd; today: Ymd; isCurrent: boolean;
-	figures: YearFigures; share: YearShare; months: YearMonthRow[]; habits: YearHabit[]; spans: YearSpan[];
+	figures: YearFigures; share: YearShare; months: (YearMonthRow & { anchor: Ymd; current: boolean; noteDays: number; doneTasks: number; highlights: YearSpan[] })[]; habits: YearHabit[]; spans: YearSpan[];
+	days: YearMonthRow['cells']; moodStops: ReturnType<typeof moodTrendStops>;
 	dailyPath: (date: Ymd) => string | undefined;
 }
 const caches = new WeakMap<LexDaysPlugin, Map<string, YearModel>>();
@@ -25,7 +26,7 @@ const caches = new WeakMap<LexDaysPlugin, Map<string, YearModel>>();
 /** Index traversals are once per model; interval differences avoid a task scan per day. */
 export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 	const idx = plugin.index, s = plugin.settings, today = todayYmd(), year = Number(anchor.slice(0, 4));
-	const key = `${idx.version}|${year}|${today}|${s.weekStart}|${plugin.projects.version}|${idx.sandboxed}|${getLang()}|${s.habitFolder}|${s.spanPrefix}|${JSON.stringify(s.categories)}`;
+	const key = `${idx.version}|${year}|${today}|${s.weekStart}|${plugin.projects.version}|${idx.sandboxed}|${getLang()}|${JSON.stringify(habitFolders(s))}|${s.spanPrefix}|${JSON.stringify(s.categories)}`;
 	const cache = caches.get(plugin) ?? new Map<string, YearModel>();
 	caches.set(plugin, cache);
 	const previous = cache.get(key);
@@ -43,7 +44,7 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 		const after = nextDays.get(b)!;
 		deltas.set(after, (deltas.get(after) ?? 0) - 1);
 	};
-	const projectInfo = (p: ReturnType<typeof plugin.projects.ofTask>): YearTimedItem['project'] => p ? { path: p.path, name: p.name, color: categoryOf(p.tags, s.categories)?.color ?? 'gray' } : undefined;
+	const projectInfo = (p: ReturnType<typeof plugin.projects.ofTask>): YearTimedItem['project'] => p ? { path: p.path, name: p.name, color: projectCategory(p, s.categories)?.color ?? 'gray' } : undefined;
 	idx.eachTask((task) => {
 		tasks.push(task);
 		const date = task.date ?? task.noteDate;
@@ -51,16 +52,17 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 		if (!date || !task.time || isCancelled(task.status)) return;
 		const project = plugin.projects.ofTask(task);
 		timed.push({ date, start: task.time, end: task.end, endDate: task.eventEndDate,
-			category: categoryOf(extractTags(task.body), s.categories, project?.tags), project: projectInfo(project) });
+			category: plugin.projects.categoryFor(task.body, s.categories, task.path), project: projectInfo(project) });
 	});
 	idx.eachSchedule((sc, path) => {
 		presence(sc.date, sc.endDate);
 		timed.push({ date: sc.date, start: sc.start, end: sc.end, endDate: sc.endDate,
-			category: categoryOf(extractTags(sc.title), s.categories, plugin.projects.tagsOfText(sc.title)),
+			category: plugin.projects.categoryFor(sc.title, s.categories, path),
 			project: projectInfo(plugin.projects.ofTask({ body: sc.title, path })) });
-	});
+	}, { from, to: cutoff });
 	const inputs = new Map<Ymd, YearDayInput>(), infos = new Map<Ymd, DayInfo | undefined>(), names = new Set<string>();
-	let occupied = 0, noteDays = 0;
+	let occupied = 0;
+	const noteDays = Array<number>(12).fill(0);
 	for (let date = from; date <= to; date = addDays(date, 1)) {
 		occupied += deltas.get(date) ?? 0;
 		const info = idx.dayInfo(date);
@@ -68,7 +70,7 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 		const hasNote = !!idx.dailyPath(date);
 		const hasEntry = !!(info?.mood || info?.moodWord?.trim() || info?.habits.length || info?.ownSummary.trim() || idx.memosOn(date).length || occupied > 0);
 		inputs.set(date, { hasNote, hasEntry, mood: info?.mood, moodWord: info?.moodWord, summary: info?.ownSummary ?? '' });
-		if (date <= cutoff && hasNote && hasEntry) noteDays++;
+		if (date <= cutoff && hasNote && hasEntry) noteDays[Number(date.slice(5, 7)) - 1]!++;
 		if (date <= cutoff) for (const tag of info?.tags ?? []) {
 			const parsed = parseSpanTag(tag, s.spanPrefix);
 			if (parsed) names.add(withSpanCategory(parsed.name, parsed.categoryId));
@@ -77,13 +79,20 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 	const share = yearShare(splitTimed(timed, from, cutoff), s.categories);
 	share.segments = share.segments.map((seg) => ({ ...seg, name: !seg.id ? t('其他') : share.mode === 'category' ? displayCategoryName(seg.name) : seg.name }));
 	const spans = yearSpans(idx.spanRuns([...names], { preserveCategory: true }), from, cutoff);
-	const habits = (idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
+	const habits = (idx.sandboxed ? [] : listHabits(plugin.app, s))
 		.filter((h) => (!h.start || h.start <= to) && (!h.end || h.end >= from))
 		.map((h): YearHabit => ({ name: h.name, path: h.path, tags: h.tags,
 			...yearHabitRow(year, today, h, (date) => infos.get(date)?.habits.includes(h.name) ?? false) }));
+	const doneTasks = doneTasksByMonth(tasks, from, cutoff);
+	const months = yearMoodGrid(year, today, (date) => inputs.get(date), (word) => moodSticker(word)?.kind).map((row, i) => {
+		const first = row.cells[0]!.date, last = row.cells[row.cells.length - 1]!.date;
+		const overlapping = spans.filter((span) => span.start <= last && span.end >= first);
+		return { ...row, anchor: first, current: first <= today && today <= last, noteDays: noteDays[i]!, doneTasks: doneTasks[i]!, highlights: capSpans(overlapping, MONTH_HIGHLIGHT_LIMIT).shown };
+	});
+	const days = months.flatMap((row) => row.cells);
 	const model: YearModel = { year, from, to, cutoff, today, isCurrent: year === Number(today.slice(0, 4)),
-		figures: { noteDays, doneTasks: countDoneTasks(tasks, from, cutoff), minutes: share.totalMinutes, spans: spans.length },
-		share, spans, habits, months: yearMoodGrid(year, today, (date) => inputs.get(date), (word) => moodSticker(word)?.kind),
+		figures: { noteDays: noteDays.reduce((a, b) => a + b, 0), doneTasks: doneTasks.reduce((a, b) => a + b, 0), minutes: share.totalMinutes, spans: spans.length },
+		share, spans, habits, months, days, moodStops: moodTrendStops(days),
 		dailyPath: (date) => idx.dailyPath(date) };
 	cache.set(key, model);
 	if (cache.size > 3) cache.delete(cache.keys().next().value!);

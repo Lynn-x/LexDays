@@ -1,23 +1,26 @@
 // 前端的每一种改动在 md 里怎么变（docs/DESIGN.md「交互模式」表）。界面只调这里。
 import { withMood } from '../domain/mood';
 import { type App, TFile } from 'obsidian';
-import { addDays, hhmm, todayYmd } from '../domain/dates';
+import { addDays, diffDays, hhmm, todayYmd } from '../domain/dates';
 import { getLang, monthDay, t } from '../i18n';
 import type { LexDaysSettings } from '../settings/tab';
-import type { Task, TaskIndex } from './index';
+import { INBOX_NOTE_PATH, type Task, type TaskIndex } from './index';
 import { addSectionEntry, changeSectionEntry, ensureEntryHeading, sectionEntryLine, editLine, insertAfterBlock, insertUnderHeading, insertUnderHeadingBefore, removeLine, replaceBlock, setFirstParagraph, splitLines, takeBlock, withProjectLink, type FileMemo, type SectionEntry, type SectionEntryChange } from '../domain/note';
 import { movedSchedule, parseScheduleLine, scheduleLine, setScheduleTimes, type Schedule } from '../domain/schedule';
 import { renameSpanTag, spanTag } from '../domain/spans';
 import { isOpen, isDone, isCancelled, locateLine, markCancelled, markDone, markOpen, memoLines, newTaskLine, nextInstanceLine, parseTaskLine, removeDue, setDescription, setDue, setRepeat, setText, setTime } from '../domain/task';
+import { appendRule, changeOccurrence, recurringLine, withSeriesTitle, withUntil, type ScheduleFields, type ScheduleScope } from '../domain/recurringSchedule';
 import { nextDate, parseRepeat } from '../domain/repeat';
-import { LineChangedError, Tx, Writer } from './writer';
+import { LineChangedError, type Tx, Writer } from './writer';
 import { habitNote, toggleInList } from '../domain/habit';
 import { tagsOf, withCategoryTag, withCategoryTags, withSpanCategory } from '../domain/category';
 import { frequencyForLanguage, propertyKey, scalarProperty, setScalarProperty } from '../domain/properties';
 import { cleanProjectName, DEADLINE_KEYS, noteLang, projectTemplate, STATUS_KEYS, statusOf, statusValue, withGoal, withMilestone, type ProjectStatus } from '../domain/project';
 import { showToast } from './toast';
 import { Projects } from './projects';
+import { writeProjectCategory } from './projectCategory';
 import { normalizeFolder, type PeriodicNoteKind } from './dailyNotes';
+import { habitFolders } from './habits';
 
 export type CategoryTarget =
 	| { kind: 'task'; task: Task }
@@ -33,7 +36,8 @@ export class Actions {
 	private clearRecent = false;
 
 	/** projects：和界面共用同一份项目名录；不传就自己建一份 */
-	constructor(private app: App, private index: TaskIndex, private settings: () => LexDaysSettings, private projects: Projects = new Projects(app)) {
+	constructor(private app: App, private index: TaskIndex, private settings: () => LexDaysSettings, private projects: Projects = new Projects(app),
+		private chooseScope?: () => Promise<ScheduleScope | null>) {
 		this.writer = new Writer(app, index);
 		index.on('updated', () => {
 			if (this.pending) this.clearRecent = true;
@@ -230,13 +234,34 @@ export class Actions {
 
 	/** 在某天日记「## 待办」最后加一条；没有日记就按模板新建 */
 	/** newProjects：文字里刚写的 [[新项目]]，同一次写入里把项目笔记建出来（一次撤销两步都退） */
-	addTask(date: string, text: string, opts: { newProjects?: string[] } = {}): Promise<boolean> {
+	addTask(date: string, text: string, opts: { newProjects?: string[]; project?: { name: string; create: boolean } } = {}): Promise<boolean> {
 		if (!text.trim()) return Promise.resolve(true);
 		let clash = false;
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : t('已添加待办')), async (tx) => {
 			if (await this.ensureNewProjects(tx, opts.newProjects)) clash = true;
 			const f = await tx.daily(date);
+			if (opts.project) {
+				const name = this.linkName(opts.project.name);
+				const link = await this.projectLink(tx, name, f.path, opts.project.create);
+				clash ||= link.clash;
+				text = withProjectLink(text, name, (n) => !!this.projects.resolve(n), link.linktext);
+			}
 			await tx.modify(f, (c) => insertUnderHeading(c, this.settings().tasksHeading, [newTaskLine(text)]));
+		});
+	}
+
+	/** 无日期待办写进固定的普通笔记，切换界面语言后仍使用同一个文件。 */
+	addInboxTask(text: string): Promise<boolean> {
+		if (!text.trim()) return Promise.resolve(false);
+		const path = INBOX_NOTE_PATH;
+		const settings = this.settings();
+		if (settings.inboxHidden.includes(path) || settings.inboxExclude.some((folder) => normalizeFolder(folder) === path)) {
+			showToast(t('收集箱笔记已隐藏'));
+			return Promise.resolve(false);
+		}
+		return this.run(t('已添加待办'), async (tx) => {
+			const file = await tx.note(path, '');
+			await tx.modify(file, (c) => insertUnderHeading(c, settings.tasksHeading, [newTaskLine(text.trim())]));
 		});
 	}
 
@@ -292,40 +317,39 @@ export class Actions {
 		});
 	}
 
-	/** 打开某天的日记；没有就按模板新建（同 Obsidian「打开今天的日记」，不出提示） */
-	async openDaily(date: string, newLeaf = false): Promise<void> {
-		if (this.index.sandboxed) return;
-		const tx = new Tx(this.app, this.index);
-		const f = await tx.daily(date);
-		await this.app.workspace.getLeaf(newLeaf).openFile(f);
+	private async openNote(getFile: (tx: Tx) => Promise<TFile>, newLeaf: boolean): Promise<void> {
+		let file: TFile | undefined;
+		const ok = await this.run(null, async (tx) => { file = await getFile(tx); });
+		if (ok && file) await this.app.workspace.getLeaf(newLeaf).openFile(file);
 	}
 
-	/** 打开这一周的周记并定位重点；只补缺失标题，不改已有正文；创建/补标题均可撤销。 */
+	/** 打开某天的日记；没有就按模板新建（同 Obsidian「打开今天的日记」，不出提示） */
+	openDaily(date: string, newLeaf = false): Promise<void> {
+		return this.openNote((tx) => tx.daily(date), newLeaf);
+	}
+
+	/** 打开并定位重点。缺标题时定位文末，等实际新增重点时再补。 */
 	async openWeekly(date: string): Promise<void> {
 		if (this.index.sandboxed) return;
-		await this.index.refreshStorageSettings();
-		const path = this.index.periodicPath('weekly', date), heading = this.settings().focusHeading;
-		let created = false;
-		const ok = await this.run(() => created ? t('已新建周记') : t('已记下'), async (tx) => {
+		const heading = this.settings().focusHeading;
+		let file: TFile | undefined;
+		const ok = await this.run(t('已新建周记'), async (tx) => {
 			const initial = ensureEntryHeading('', heading);
 			if (initial === null) throw new LineChangedError();
-			const f = await tx.note(path, initial);
-			created = tx.changes.some((change) => 'file' in change && change.file === f && change.created);
-			await tx.modify(f, (content) => ensureEntryHeading(content, heading));
+			file = await tx.periodic('weekly', date, initial);
 		});
-		if (!ok) return;
-		const f = this.file(path), content = await this.app.vault.cachedRead(f);
-		await this.app.workspace.getLeaf(false).openFile(f, { active: true, eState: { line: sectionEntryLine(content, heading), ch: 0, focus: true } });
+		if (!ok || !file) return;
+		const content = await this.app.vault.cachedRead(file);
+		await this.app.workspace.getLeaf(false).openFile(file, { active: true, eState: { line: sectionEntryLine(content, heading), ch: 0, focus: true } });
 	}
 
 	/** 新增周重点/月目标：日期重新解析路径，统一经 Writer 排队、撤销。 */
 	addPeriodicEntry(kind: PeriodicNoteKind, date: string, text: string): Promise<boolean> {
 		return this.run(t('已记下'), async (tx) => {
-			await this.index.refreshStorageSettings();
 			const heading = this.settings()[kind === 'weekly' ? 'focusHeading' : 'goalsHeading'];
 			const initial = addSectionEntry('', heading, text, kind === 'monthly');
 			if (initial === null) throw new LineChangedError();
-			const f = await tx.note(this.index.periodicPath(kind, date), initial);
+			const f = await tx.periodic(kind, date, initial);
 			await tx.modify(f, (content) => addSectionEntry(content, heading, text, kind === 'monthly'));
 		});
 	}
@@ -387,10 +411,67 @@ export class Actions {
 	// ---------- 右键菜单（11-27 用户：「考虑一下右键可以干嘛，删除日程还是要做的」；照 Google 日历、苹果日历、Todoist 的右键：删除、归到别的日历 / 清单）----------
 	// 删除照轻操作的规矩：不弹确认，底部提示带「撤销」（Gmail、Google 日历删除后同样给撤销）
 
+	private async writeSchedule(tx: Tx, date: string, fields: ScheduleFields, rule?: string): Promise<void> {
+		if (rule) {
+			const parsed = parseRepeat(rule);
+			if (!parsed || (parsed.until && parsed.until < date)) throw new Error(t('结束日期早于开始日期'));
+			await this.index.refreshStorageSettings();
+			const line = recurringLine(fields, date, rule);
+			const path = this.index.recurringPath();
+			await tx.note(path, '', { update: (content) => appendRule(content, line, path) });
+		} else {
+			const file = await tx.daily(date);
+			const set = this.settings();
+			await tx.modify(file, (c) => insertUnderHeadingBefore(c, set.scheduleHeading, [scheduleLine(fields, date)], set.tasksHeading));
+		}
+	}
+
+	private async modifyInstance(s: Schedule, message: string, next?: { date: string; fields: ScheduleFields }, newProjects?: string[]): Promise<boolean> {
+		const series = s.series!;
+		const scope = await this.chooseScope?.();
+		if (!scope) return false;
+		let clash = false;
+		return this.run(() => clash ? t('已有同名笔记，没有新建项目') : message, async (tx) => {
+			const until = parseRepeat(series.rule)?.until;
+			const rule = next && until && next.date !== s.date
+				? withUntil(series.rule, addDays(until, diffDays(s.date, next.date))) : series.rule;
+			await this.editSeries(tx, s, (c) => changeOccurrence(c, s, scope, next && { ...next, rule }));
+			if (next && scope === 'once') await this.writeSchedule(tx, next.date, next.fields);
+			clash = await this.ensureNewProjects(tx, newProjects);
+		});
+	}
+
+	private async editSeries(tx: Tx, s: Schedule, edit: (content: string) => string | null): Promise<void> {
+		await this.index.refreshStorageSettings();
+		if (this.index.recurringPath() !== s.series?.path) throw new LineChangedError();
+		await tx.modify(this.file(s.series.path), edit);
+	}
+
+	setScheduleRepeat(s: Schedule, path: string, rule: string | null): Promise<boolean> {
+		return this.run(t('已改好'), async (tx) => {
+			const series = s.series;
+			if (!series) {
+				if (!rule) return;
+				await tx.modify(this.file(path), (c) => removeLine(c, s.line, s.raw));
+				await this.writeSchedule(tx, s.date, s, rule);
+				return;
+			}
+			const until = rule && parseRepeat(rule)?.until;
+			if (until && until < s.date) throw new Error(t('结束日期早于开始日期'));
+			if (!rule || withUntil(rule) === withUntil(series.rule)) {
+				const updated = rule ?? withUntil(series.rule, s.date);
+				await this.editSeries(tx, s, (c) => editLine(c, s.line, s.raw, (line) => line.replace('🔁 ' + series.rule + ' 📅', '🔁 ' + updated + ' 📅')));
+			} else {
+				await this.editSeries(tx, s, (c) => changeOccurrence(c, s, 'following', { date: s.date, fields: s, rule }));
+			}
+		});
+	}
+
 	/** 拖动日程（11-27 用户：「日程无法拖动」）：同一天只换钟点；换了天就从原来那篇删掉、写进那天日记「## 日程」下；时长不变 */
 	moveSchedule(s: Schedule, path: string, date: string, time?: string | null): Promise<boolean> {
 		const m = movedSchedule(s, date, time);
 		const d = time ? `${monthDay(date)} ${time}` : monthDay(date);
+		if (s.series) return this.modifyInstance(s, t('已改到 {d}', { d }), { date, fields: { ...m, title: s.title } });
 		const set = this.settings();
 		return this.run(t('已改到 {d}', { d }), async (tx) => {
 			if (date === s.date) {
@@ -410,6 +491,7 @@ export class Actions {
 
 	/** 删掉一条日程（那一行） */
 	deleteSchedule(s: Schedule, path: string): Promise<boolean> {
+		if (s.series) return this.modifyInstance(s, t('已删除'));
 		return this.run(t('已删除'), (tx) => tx.modify(this.file(path), (c) => removeLine(c, s.line, s.raw)));
 	}
 
@@ -461,7 +543,7 @@ export class Actions {
 	 * 没有这个项目就在「新项目放在」里建一篇；返回项目笔记（或同名的普通笔记）。
 	 * 路径上已有文件：不建、不覆盖，created 为 false。
 	 */
-	private async ensureProject(tx: Tx, rawName: string): Promise<{ file: TFile; name: string; created: boolean } | null> {
+	private async ensureProject(tx: Tx, rawName: string, tags = this.settings().projectNoteTags): Promise<{ file: TFile; name: string; created: boolean } | null> {
 		const name = cleanProjectName(rawName);
 		if (!name) return null;
 		const known = this.projects.find(name);
@@ -469,7 +551,7 @@ export class Actions {
 		const path = this.projectPath(name);
 		const existing = this.app.vault.getAbstractFileByPath(path);
 		if (existing instanceof TFile) return { file: existing, name, created: false };
-		const file = await tx.note(path, projectTemplate(getLang()));
+		const file = await tx.note(path, projectTemplate(getLang()), { tags });
 		await this.touchProjects(tx);
 		return { file, name, created: true };
 	}
@@ -487,13 +569,13 @@ export class Actions {
 	}
 
 	/** 新建项目笔记，返回它的路径；已有同名笔记时不建、不覆盖，返回 null */
-	async createProject(rawName: string): Promise<string | null> {
+	async createProject(rawName: string, tags?: string): Promise<string | null> {
 		const name = cleanProjectName(rawName);
 		if (!name) return null;
 		let path: string | null = null;
 		let clash = false;
 		const ok = await this.run(() => (path ? t('已新建项目 {p}', { p: name }) : null), async (tx) => {
-			const made = await this.ensureProject(tx, name);
+			const made = await this.ensureProject(tx, name, tags);
 			if (made?.created) path = made.file.path;
 			else clash = true;
 		});
@@ -588,6 +670,10 @@ export class Actions {
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : shown ? t('已归到 {p}', { p: shown }) : t('已改好')), async (tx) => {
 			const link = await this.projectLink(tx, shown, path, create);
 			clash = link.clash;
+			if (s.series) {
+				await this.editSeries(tx, s, (c) => editLine(c, s.line, s.raw, (raw) => withSeriesTitle(raw, withProjectLink(s.title, shown, isProject, link.linktext))));
+				return;
+			}
 			await tx.modify(this.file(path), (c) => editLine(c, s.line, s.raw, (l) => {
 				const p = parseScheduleLine(l);
 				return p ? scheduleLine({ ...p, title: withProjectLink(p.title, shown, isProject, link.linktext) }, s.date) : null;
@@ -595,7 +681,7 @@ export class Actions {
 		});
 	}
 
-	/** 六类对象统一写标签；不保存对象到颜色的额外映射。 */
+	/** 分类写回它所归属的原行或项目属性。 */
 	setCategory(target: CategoryTarget, nextCategoryId: string | null): Promise<boolean> {
 		const categories = this.settings().categories;
 		const category = nextCategoryId === null ? null : categories.find((c) => c.id.toLowerCase() === nextCategoryId.toLowerCase());
@@ -607,7 +693,15 @@ export class Actions {
 				await this.editTask(tx, target.task, (raw) => withCategoryTag(raw, id, categories));
 			} else if (target.kind === 'schedule') {
 				const sc = target.schedule;
+				if (sc.series) {
+					await this.editSeries(tx, sc, (c) => editLine(c, sc.line, sc.raw, (raw) => withSeriesTitle(raw, withCategoryTag(sc.title, id, categories))));
+					return;
+				}
 				await tx.modify(this.file(target.path), (c) => editLine(c, sc.line, sc.raw, (raw) => withCategoryTag(raw, id, categories)));
+			} else if (target.kind === 'project') {
+				const file = this.file(target.path);
+				const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+				if (await writeProjectCategory(tx, file, fm, id, categories)) await this.touchProjects(tx);
 			} else {
 				const file = this.file(target.path);
 				const expected: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.tags;
@@ -629,11 +723,15 @@ export class Actions {
 
 	/** 时间轴上拖日程的上下边：改那一行的起止（只改同一天的日程） */
 	setScheduleRange(s: Schedule, path: string, start: string, end: string): Promise<boolean> {
+		if (s.series) return this.modifyInstance(s, t('已改好'), { date: s.date, fields: { ...s, start, end } });
 		return this.run(t('已改到 {d}', { d: `${start} – ${end}` }), (tx) => tx.modify(this.file(path),
 			(c) => editLine(c, s.line, s.raw, (l) => setScheduleTimes(l, s.date, start, end))));
 	}
 
 	editSchedule(s: Schedule, path: string, patch: { title?: string; start?: string; end?: string }, opts: { newProjects?: string[] } = {}): Promise<boolean> {
+		if (s.series) return this.modifyInstance(s, t('已改好'), {
+			date: s.date, fields: { ...s, ...patch, end: patch.end === '' ? undefined : patch.end ?? s.end },
+		}, opts.newProjects);
 		let clash = false;
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : t('已改好')), async (tx) => {
 			if (await this.ensureNewProjects(tx, opts.newProjects)) clash = true;
@@ -645,29 +743,27 @@ export class Actions {
 	}
 
 	/** 新建日程：写进第一天日记「## 日程」下一行（没有这个标题就补在「## 待办」前面）；跨天的结束时间带日期 */
-	addSchedule(date: string, s: { start: string; end?: string; endDate?: string; title: string }, opts: { newProjects?: string[] } = {}): Promise<boolean> {
-		const line = scheduleLine(s, date);
-		const set = this.settings();
+	addSchedule(date: string, s: ScheduleFields, opts: { newProjects?: string[]; rule?: string } = {}): Promise<boolean> {
 		let clash = false;
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : t('已添加日程')), async (tx) => {
 			if (await this.ensureNewProjects(tx, opts.newProjects)) clash = true;
-			const f = await tx.daily(date);
-			await tx.modify(f, (c) => insertUnderHeadingBefore(c, set.scheduleHeading, [line], set.tasksHeading));
+			await this.writeSchedule(tx, date, s, opts.rule);
 		});
 	}
 
-	/** 打开这个月的月记；没有就新建，带上「## 本月目标」和「## 月度总结」 */
+	/** 打开这个月的月记；没有就用模板或默认的月目标与总结新建。 */
 	async openMonthly(date: string): Promise<void> {
 		if (this.index.sandboxed) return;
-		await this.index.refreshStorageSettings();
-		const tx = new Tx(this.app, this.index);
-		const f = await tx.note(this.index.periodicPath('monthly', date), `${this.settings().goalsHeading}\n\n1. \n\n${this.settings().monthlySummaryHeading}\n\n`);
-		await this.app.workspace.getLeaf(false).openFile(f);
+		const s = this.settings();
+		await this.openNote((tx) => tx.periodic('monthly', date, `${s.goalsHeading}\n\n1. \n\n${s.monthlySummaryHeading}\n\n`), false);
 	}
 
-	createHabit(h: { name: string; frequency: string; start: string; end: string; sidebar: boolean }): Promise<boolean> {
-		const folder = normalizeFolder(this.settings().habitFolder);
-		return this.run(t('已建好习惯'), async (tx) => { await tx.note(`${folder ? folder + '/' : ''}${h.name}.md`, habitNote(h, getLang())); });
+	createHabit(h: { name: string; frequency: string; start: string; end: string; sidebar: boolean }, tags = this.settings().habitNoteTags): Promise<boolean> {
+		return this.run(t('已建好习惯'), async (tx) => {
+			const paths = habitFolders(this.settings()).map(folder => `${folder ? folder + '/' : ''}${h.name}.md`);
+			if (paths.some(path => this.app.vault.getAbstractFileByPath(path))) return;
+			await tx.note(paths[0]!, habitNote(h, getLang()), { tags });
+		});
 	}
 
 	updateHabit(path: string, patch: { frequency?: string; start?: string; end?: string; sidebar?: boolean }): Promise<boolean> {

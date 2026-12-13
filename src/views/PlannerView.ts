@@ -14,7 +14,7 @@ export type PlannerMode = 'week' | 'month' | 'year' | 'five' | 'projects';
 export type ViewMode = PlannerMode;
 export type WeekStyle = 'grid' | 'timeline';
 /** project：项目页里看的是哪个项目（项目笔记的路径）；null＝回到总览 */
-export interface PlannerShowOptions { date?: string; mode?: ViewMode; weekStyle?: WeekStyle | null; project?: string | null }
+export interface PlannerShowOptions { date?: string; mode?: ViewMode; todo?: boolean; weekStyle?: WeekStyle | null; project?: string | null }
 const MODES: readonly PlannerMode[] = ['week', 'month', 'year', 'five', 'projects'];
 
 interface PlannerExports {
@@ -26,6 +26,7 @@ interface PlannerExports {
 export class PlannerView extends ItemView implements HoverParent {
 	hoverPopover: HoverPopover | null = null;
 	date = todayYmd();
+	todo = false;
 	mode: PlannerMode | null = null;
 	/** 项目详情页看的是哪个项目；空＝总览 */
 	project: string | null = null;
@@ -47,8 +48,8 @@ export class PlannerView extends ItemView implements HoverParent {
 		this.contentEl.addClass('lp-planner-host');
 		this.component = mount(Planner, {
 			target: this.contentEl,
-			props: { plugin: this.plugin, view: this, initial: this.date, initialMode: this.mode ?? this.plugin.settings.defaultView, initialWeekStyle: this.temporaryWeekStyle, initialProject: this.project,
-				onDate: (d: string, m: PlannerMode, project?: string | null) => this.onDate(d, m, project) },
+			props: { plugin: this.plugin, view: this, initial: this.date, initialTodo: this.todo, initialMode: this.mode ?? this.plugin.settings.defaultView, initialWeekStyle: this.temporaryWeekStyle, initialProject: this.project,
+				onDate: (d: string, m: PlannerMode, project: string | null, todo: boolean) => this.onDate(d, m, project, todo) },
 		}) as Record<string, unknown> & PlannerExports;
 		this.buildTabs();
 		const place = () => this.placeTabs();
@@ -73,7 +74,7 @@ export class PlannerView extends ItemView implements HoverParent {
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
-		const st = state as { date?: string; mode?: PlannerMode; project?: string | null } | null;
+		const st = state as PlannerShowOptions | null;
 		if (st) this.show(st);
 		await super.setState(state, result);
 	}
@@ -81,17 +82,23 @@ export class PlannerView extends ItemView implements HoverParent {
 	/** Programmatic navigation does not persist the optional week style. */
 	show(options: PlannerShowOptions): void {
 		const { date, mode, weekStyle, project } = options;
+		const wasTodo = this.todo;
+		this.todo = options.todo === true || (options.todo === undefined && !mode && this.todo);
 		if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) this.date = date;
 		if (mode && MODES.includes(mode)) this.mode = mode;
+		if ((this.mode ?? this.plugin.settings.defaultView) === 'five' && this.todo) {
+			if (options.todo === true && !mode) this.mode = 'week';
+			else this.todo = false;
+		}
 		if (weekStyle !== undefined) this.temporaryWeekStyle = weekStyle;
 		if (project !== undefined) this.project = typeof project === 'string' && project ? project : null;
-		this.component?.show({ date: this.date, mode: this.mode ?? this.plugin.settings.defaultView, ...(weekStyle !== undefined ? { weekStyle } : {}),
+		this.component?.show({ ...(this.todo || wasTodo ? { todo: this.todo } : {}), date: this.date, mode: this.mode ?? this.plugin.settings.defaultView, ...(weekStyle !== undefined ? { weekStyle } : {}),
 			...(this.mode === 'projects' ? { project: this.project } : {}) });
 		this.renderTabs();
 	}
 
 	getState(): Record<string, unknown> {
-		return { date: this.date, mode: this.mode, ...(this.project ? { project: this.project } : {}) };
+		return { date: this.date, mode: this.mode, ...(this.todo ? { todo: true } : {}), ...(this.project ? { project: this.project } : {}) };
 	}
 
 	getExportContext(): ExportContext {
@@ -99,19 +106,23 @@ export class PlannerView extends ItemView implements HoverParent {
 		const activeMode = this.mode ?? this.plugin.settings.defaultView;
 		return {
 			mode: activeMode,
+			...(this.todo && activeMode === 'year' ? { scope: { kind: 'my100' as const, date: this.date }, format: 'pdf' as const } : {}),
 			date: this.date,
 			weekStyle: this.temporaryWeekStyle ?? this.plugin.settings.weekStyle,
 			project: activeMode === 'projects' ? this.project : null,
 		};
 	}
 
-	private onDate(d: string, m: PlannerMode, project?: string | null) {
+	private onDate(d: string, m: PlannerMode, project: string | null, todo: boolean) {
+		this.todo = todo;
 		this.date = d;
 		this.mode = m;
 		if (project !== undefined) this.project = project;
 		this.renderTabs();
 		this.app.workspace.requestSaveLayout();
 	}
+
+	toggleTodo(): void { this.show({ todo: !this.todo }); }
 
 	private buildTabs() {
 		this.tabs = this.app.workspace.containerEl.createDiv({ cls: 'lp-tabs is-float' });
@@ -122,12 +133,18 @@ export class PlannerView extends ItemView implements HoverParent {
 		if (!this.tabs) return;
 		const activeMode = this.mode ?? this.plugin.settings.defaultView;
 		// 一周跨两个月时，按这周中间那天算（和左上角大字月份一致）；年视图不高亮单月
-		const mid = activeMode === 'month' || activeMode === 'year' || activeMode === 'five'
-			? this.date
-			: (weekDays(this.date, this.plugin.settings.weekStart)[3] ?? this.date);
-		const cur = activeMode === 'year' ? 0 : Number(mid.slice(5, 7));
+		const mid = activeMode === 'week' ? (weekDays(this.date, this.plugin.settings.weekStart)[3] ?? this.date) : this.date;
+		const cur = this.todo || activeMode === 'year' ? 0 : Number(mid.slice(5, 7));
 		const year = mid.slice(0, 4);
 		this.tabs.empty();
+		const todoTab = this.tabs.createSpan({ text: t('Todo'), cls: 'lp-tabs-todo' + (this.todo ? ' is-active' : '') });
+		todoTab.setAttr('role', 'button');
+		todoTab.setAttr('tabindex', '0');
+		todoTab.setAttr('aria-pressed', String(this.todo));
+		todoTab.addEventListener('click', () => this.toggleTodo());
+		todoTab.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.toggleTodo(); }
+		});
 		for (let m = 1; m <= 12; m++) {
 			const s = this.tabs.createSpan({ text: String(m), cls: m === cur ? 'is-active' : '' });
 			s.setAttr('role', 'button');
@@ -143,7 +160,9 @@ export class PlannerView extends ItemView implements HoverParent {
 		const tabs = this.tabs;
 		if (!tabs) return;
 		// 项目页不按日期翻，月份签藏起来
-		const visible = this.mode !== 'projects' && this.leaf.getRoot() === this.app.workspace.rootSplit && this.contentEl.offsetParent !== null;
+		const visible = (this.todo || (this.mode ?? this.plugin.settings.defaultView) !== 'projects')
+			&& this.leaf.getRoot() === this.app.workspace.rootSplit && this.contentEl.offsetParent !== null
+			&& this.contentEl.clientWidth >= 34 * parseFloat(getComputedStyle(this.contentEl).fontSize);
 		if (!visible) { tabs.hide(); this.clearSidebarPad(); return; }
 		tabs.show();
 		const card = this.contentEl.getBoundingClientRect();

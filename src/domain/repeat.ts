@@ -2,7 +2,7 @@
 import { addDays, toDate, weekday, ymd } from './dates';
 
 export const REPEATS = {
-	daily: 'every day', weekday: 'every weekday', weekly: 'every week', monthly: 'every month',
+	daily: 'every day', weekday: 'every weekday', weekly: 'every week', biweekly: 'every 2 weeks', monthly: 'every month',
 } as const;
 
 export interface RepeatRule {
@@ -21,7 +21,7 @@ export function parseRepeat(rule: string): RepeatRule | null {
 	return { unit: m[2]!.toLowerCase() as RepeatRule['unit'], every, whenDone: !!m[4], ...(m[5] ? { until: m[5] } : {}) };
 }
 
-function validDate(s: string): boolean {
+export function validDate(s: string): boolean {
 	return /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(toDate(s)) === s;
 }
 

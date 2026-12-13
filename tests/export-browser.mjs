@@ -106,6 +106,25 @@ try {
   for (const result of snapshotLayout) for (const [key, value] of Object.entries(result)) {
     if (key !== 'font') assert.equal(value, true, result.font + ': ' + key);
   }
+  // A tall portrait must retain selectable text when Chromium scales it onto one sheet.
+  const portraitPages = await evaluate(`(async () => {
+    const stage = await engine.createExportContainer(document, 'light');
+    const wasDesktop = engine.Platform.isDesktopApp;
+    try {
+      engine.Platform.isDesktopApp = true;
+      stage.element.dataset.lpExportKind = 'year';
+      stage.element.innerHTML = '<div class="lp-view lp-export-stage" style="min-height:1800px">January<footer style="margin-top:auto">December</footer></div>';
+      const bytes = await engine.toPdf([stage.element], {
+        getPrinter: () => ({ printToPDF: options => new Promise((resolve, reject) => {
+          window.printResolve = resolve; window.printReject = reject; nativePrint(JSON.stringify(options));
+        }) }),
+        onVectorFailure: error => { throw error; },
+      });
+      const pdf = new TextDecoder().decode(bytes);
+      return { pages: (pdf.match(/\\/Type\\s*\\/Page\\b/g) || []).length, fonts: pdf.includes('/Font') };
+    } finally { engine.Platform.isDesktopApp = wasDesktop; stage.dispose(); }
+  })()`);
+  assert.deepEqual(portraitPages, { pages: 1, fonts: true });
   const themeRegression = await evaluate(`(async () => {
     const style = document.getElementById('plugin-css'), current = style.textContent;
     const baseline = ${JSON.stringify(baseline)};
@@ -232,6 +251,7 @@ try {
     await writeFile(path.join(dir, `${key}.${extension}`), Buffer.from(results[key], 'base64')); delete results[key];
   }
   execFileSync('python', ['tests/export-pdf-artifacts.py', dir], { stdio: 'inherit' });
+  results.portraitPages = portraitPages;
   results.themeRegressionChecks = themeRegression;
   results.snapshotLayout = snapshotLayout;
   results.periodicLayout = periodicLayout;

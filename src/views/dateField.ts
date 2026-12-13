@@ -9,6 +9,7 @@ export interface DateFieldOptions {
 	firstDay: 0 | 1;
 	label: string;
 	clearable?: boolean;
+	initialOpen?: boolean;
 	placeholder?: string;
 	today?: string;
 	onChange: (date: string) => void;
@@ -35,6 +36,7 @@ export class DateFieldGroup {
 				showIcon: true,
 				clearable: opts.clearable ?? false,
 				fixed: true,
+				initialOpen: opts.initialOpen,
 				onPick: (date: string) => {
 					inst.setValue?.(date);
 					opts.onChange(date);

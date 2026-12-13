@@ -100,8 +100,9 @@ describe('项目设置页签和持久化', () => {
 		buttons.find((b) => b.text === '项目')!.click!(); expect(group.visible()).toBe(true);
 		const rows = (projectsGroup() as unknown as { items: { name: string; control: { type: string; key: string } }[] }).items;
 		expect(rows[0]!.control).toMatchObject({ type: 'folder', key: 'projectFolder' });
-		expect(rows.slice(1).map((r) => r.control)).toEqual(KEYS.map((key) => ({ type: 'toggle', key: `projectWidgets.${key}` })));
-		expect(rows.slice(1).map((r) => r.name)).toEqual([
+		expect(rows[1]).toMatchObject({ name: '项目笔记默认标签', control: { type: 'text', key: 'projectNoteTags' } });
+		expect(rows.slice(2).map((r) => r.control)).toEqual(KEYS.map((key) => ({ type: 'toggle', key: `projectWidgets.${key}` })));
+		expect(rows.slice(2).map((r) => r.name)).toEqual([
 			'关键数字', '跨项目投入趋势', '跨项目投入占比', '近期里程碑', '近期日程',
 			'下一条待办', '项目热力条', '每日投入热力图', '投入趋势', '里程碑刻度线',
 		]);

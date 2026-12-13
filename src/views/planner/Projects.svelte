@@ -17,6 +17,7 @@
 	import { projectTip } from '../projectTip';
 	import { icon, longpress, openLine, openPath, scheduleMenu, taskMenu, taskParts, type MenuTrigger } from '../shared';
 	import TagPills from '../TagPills.svelte';
+	import { suggestNoteTags } from '../noteTagField';
 	import ProjectDetail from './ProjectDetail.svelte';
 
 	let { plugin, tick, path, creating = false, onOpen = () => {}, onCreating = () => {}, readonly = false }:
@@ -137,6 +138,7 @@
 	// 进行中默认展开；暂停、已完成默认折成一行
 	let open = $state<Record<ProjectStatus, boolean>>({ active: true, paused: false, done: false });
 	let newName = $state('');
+	let newTags = $state('');
 	let creatingBusy = false;
 
 	const detail = $derived.by(() => { void tick; return path ? projectDetail(plugin, path, today) : null; });
@@ -144,19 +146,28 @@
 	$effect(() => { if (!readonly && path && !detail && plugin.index.ready) onOpen(null); });
 
 	function focusNew(node: HTMLInputElement) {
+		newTags = plugin.settings.projectNoteTags;
 		window.setTimeout(() => node.focus(), 0);
+	}
+
+	function cancelCreate() {
+		newName = '';
+		onCreating(false);
+	}
+
+	function newProjectKey(e: KeyboardEvent) {
+		if (e.isComposing || e.defaultPrevented) return;
+		if (e.key === 'Escape') { e.preventDefault(); cancelCreate(); }
 	}
 
 	async function create() {
 		if (creatingBusy) return;
 		const name = newName.trim();
-		newName = '';
-		onCreating(false);
-		if (!name) return;
+		if (!name) { cancelCreate(); return; }
 		creatingBusy = true;
 		try {
-			const made = await plugin.actions.createProject(name);
-			if (made) onOpen(made);
+			const made = await plugin.actions.createProject(name, newTags);
+			if (made) { cancelCreate(); onOpen(made); }
 		} finally {
 			creatingBusy = false;
 		}
@@ -450,7 +461,7 @@
 											<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
 												onclick={readonly ? undefined : (e) => openSchedule(s, e.ctrlKey || e.metaKey)}
 												onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openSchedule(s)}
-											><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{sched.text}<TagPills {plugin} tags={sched.tags} /></span></span>
+											><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{sched.text}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={sched.tags} /></span></span>
 											{#each row.projects as p (p.project.path)}
 												{#if readonly}
 													<span class="lp-pdot {tone(p.category?.color)}"></span>
@@ -490,16 +501,20 @@
 				{#if isOpen}
 					<div class="lp-pj-list">
 						{#if !readonly && status === 'active' && creating}
-							<div class="lp-pj-row is-new">
+							<form class="lp-pj-row is-new" aria-label={t('新建项目')}
+								onsubmit={(e) => { e.preventDefault(); void create(); }}
+								onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void create(); }}>
 								<div class="lp-pj-row-main">
 									<div class="lp-pj-row-title">
 										<span class="lp-pj-dot"></span>
-										<input type="text" class="lp-pj-new-name lp-ink" use:focusNew placeholder={t('项目名')} bind:value={newName}
-											onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void create(); } if (e.key === 'Escape') { e.preventDefault(); newName = ''; onCreating(false); } }}
-											onblur={() => { if (!newName.trim()) onCreating(false); else void create(); }} />
+										<input type="text" class="lp-pj-new-name lp-ink" use:focusNew aria-label={t('项目名')} placeholder={t('项目名')} bind:value={newName} onkeydown={newProjectKey} />
 									</div>
+									<label class="lp-pj-tag-field">{t('标签')}
+										<input type="text" class="lp-pj-inline-input" use:suggestNoteTags={plugin} placeholder={t('多个标签用逗号分隔')} bind:value={newTags} onkeydown={newProjectKey} />
+									</label>
 								</div>
-							</div>
+								<button type="submit">{t('新建项目')}</button>
+							</form>
 						{/if}
 						{#each list as s (s.project.path)}{@render projectRow(s)}{/each}
 					</div>

@@ -34,12 +34,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('重复待办事务', () => {
-	it.each(['every day', 'every weekday', 'every week', 'every month'])('日记无日期 %s 写下一篇，子待办不复制，一次撤销两篇逐字还原', async (rule) => {
+	it.each(['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month'])('日记无日期 %s 写下一篇，子待办不复制，一次撤销两篇逐字还原', async (rule) => {
 		const path = '日记/2026-11-30.md';
 		const before = `## 待办\n- [ ] 09:00 练琴 🔁 ${rule} 🆔 taskid ^blockid\n  - [ ] 子待办\n\n## 快速笔记\n`;
 		const f = fixture({ [path]: before }); await f.index.build();
 		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
-		const date = rule === 'every week' ? '2026-12-07' : rule === 'every month' ? '2026-12-30' : '2026-12-01';
+		const date = rule === 'every 2 weeks' ? '2026-12-14' : rule === 'every week' ? '2026-12-07' : rule === 'every month' ? '2026-12-30' : '2026-12-01';
 		const target = `日记/${date}.md`;
 		expect(f.contents.get(path)).toContain('✅ 2026-11-30');
 		expect(f.contents.get(target)).toContain(`- [ ] 09:00 练琴 🔁 ${rule}`);

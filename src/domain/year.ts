@@ -40,17 +40,32 @@ export function yearMoodGrid(year: number, today: Ymd, dayOf: (date: Ymd) => Yea
 	}) }));
 }
 
+/** Seven-day mean centred on each date. Preserve the two edges of a constant run for interpolation. */
+export function moodTrendStops(days: readonly YearCell[]): { position: number; strength: number | null }[] {
+	const strengths = days.map((cell, i) => {
+		if (cell.mark === 'future') return null;
+		let sum = 0, count = 0;
+		for (let j = Math.max(0, i - 3); j <= Math.min(days.length - 1, i + 3); j++) {
+			const level = days[j]!.level;
+			if (level) { sum += level; count++; }
+		}
+		return count ? Math.round((sum / count - 3) * 50) : null;
+	});
+	return strengths.flatMap((strength, i) => strength === strengths[i - 1] && strength === strengths[i + 1]
+		? [] : [{ position: (i + 0.5) * 100 / days.length, strength }]);
+}
+
 const validDate = (date: string | undefined): date is string => !!date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(toDate(date)) === date;
-export function countDoneTasks(tasks: Iterable<StatsTask>, from: Ymd, to: Ymd): number {
-	let count = 0;
+export function doneTasksByMonth(tasks: Iterable<StatsTask>, from: Ymd, to: Ymd): number[] {
+	const counts = Array<number>(12).fill(0);
 	const dates = new Map<string, boolean>();
 	for (const task of tasks) {
 		const date = task.done ?? task.date ?? task.noteDate;
 		if (isCancelled(task.status) || !isDone(task.status) || !date || date < from || date > to) continue;
 		if (!dates.has(date)) dates.set(date, validDate(date));
-		if (dates.get(date)) count++;
+		if (dates.get(date)) counts[Number(date.slice(5, 7)) - 1]!++;
 	}
-	return count;
+	return counts;
 }
 
 export interface YearTimedItem { date: Ymd; start: string; end?: string; endDate?: Ymd; category: Category | null; project?: { path: string; name: string; color: ColorKey } }
@@ -128,19 +143,18 @@ export function capSpans(spans: readonly YearSpan[], max: number): { shown: Year
 	return { shown, more: spans.length - shown.length };
 }
 export type HabitDay = 'on' | 'off' | 'out' | 'future';
-export interface YearHabitRow { months: { days: HabitDay[]; on: number; active: number }[]; count: number }
+export interface YearHabitRow { months: { days: HabitDay[]; on: number; active: number; percent: number }[]; count: number }
 export function yearHabitRow(year: number, today: Ymd, habit: { start?: Ymd; end?: Ymd }, checked: (date: Ymd) => boolean): YearHabitRow {
 	const months = yearMoodGrid(year, today, () => undefined, () => undefined).map((m) => {
 		const days = m.cells.map(({ date }): HabitDay => {
 			if ((habit.start && date < habit.start) || (habit.end && date > habit.end)) return 'out';
 			return date > today ? 'future' : checked(date) ? 'on' : 'off';
 		});
-		return { days, on: days.filter((d) => d === 'on').length, active: days.filter((d) => d === 'on' || d === 'off').length };
+		const on = days.filter((d) => d === 'on').length;
+		const active = days.filter((d) => d === 'on' || d === 'off').length;
+		return { days, on, active, percent: active ? Math.round(on / active * 100) : 0 };
 	});
 	return { months, count: months.reduce((sum, m) => sum + m.on, 0) };
-}
-export function monthFillLevel(on: number, active: number): 0 | 1 | 2 | 3 | 4 {
-	return active > 0 && on > 0 ? Math.min(4, Math.ceil(on / active * 4)) as 1 | 2 | 3 | 4 : 0;
 }
 export function firstSentence(text: string, max = 60): string {
 	const plain = stripInlineMarkdown(text).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
@@ -205,7 +219,7 @@ export function monthSummarySentence(content: string, headings: readonly string[
 			if (/^#{1,6}\s/.test(text)) continue;
 			paragraph.push(text);
 		}
-		return firstSentence(paragraph.join(' '));
+		return firstSentence(paragraph.join(' '), Infinity);
 	}
 	return '';
 }

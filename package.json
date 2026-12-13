@@ -1,6 +1,6 @@
 {
 	"name": "lexdays",
-	"version": "1.2.1",
+	"version": "1.3.0",
 	"description": "A local Markdown planner for Obsidian: today, weekly, monthly, five-year and project views.",
 	"main": "main.js",
 	"type": "module",
@@ -9,8 +9,9 @@
 		"build": "tsc -noEmit -skipLibCheck && svelte-check --tsconfig ./tsconfig.json --threshold error && node esbuild.config.mjs production",
 		"test": "vitest run",
 		"check": "tsc -noEmit -skipLibCheck && svelte-check --tsconfig ./tsconfig.json --threshold error",
-		"lint": "eslint src manifest.json --max-warnings 0 && node scripts/check-styles.mjs",
-		"version": "node version-bump.mjs && git add manifest.json versions.json"
+		"lint": "eslint src manifest.json --max-warnings 0 && node scripts/check-styles.mjs && npm run check:copy",
+		"version": "node version-bump.mjs && git add manifest.json versions.json",
+		"check:copy": "node scripts/copy-audit.mjs"
 	},
 	"keywords": [
 		"obsidian",

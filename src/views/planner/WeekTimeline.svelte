@@ -23,6 +23,7 @@
 	import { dragDuration, dropAt, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { finishRange, inPending, inRange, pending, range, startPending } from '../range.svelte';
 	import type { WeeklyNoteState } from '../../data/periodicNotes';
+	import RepeatButton from '../RepeatButton.svelte';
 	import PendingInput from './PendingInput.svelte';
 	import WeekFocus from './WeekFocus.svelte';
 
@@ -180,7 +181,8 @@
 	const span = (b: Block) => (rz?.key === b.key ? { from: rz.from, to: rz.to } : { from: b.from, to: b.to });
 
 	// 在空白处按住往下拖：拖出一块，松手就在这块里直接写名字（触屏禁用拖建，走长按「新建日程」）
-	let sel = $state<{ date: string; a: string; b: string; editing?: boolean; value?: string } | null>(null);
+	let choosingRepeat = $state(false);
+	let sel = $state<{ rule?: string; date: string; a: string; b: string; editing?: boolean; value?: string } | null>(null);
 	let selNew = new Set<string>();
 	function down(e: PointerEvent, date: string) {
 		if (!(e.target as HTMLElement).closest('.lp-tl2-b')) picked = null;
@@ -216,7 +218,7 @@
 		const newProjects = s?.value ? extractPendingNewProjects(s.value, selNew) : [];
 		sel = null;
 		selNew = new Set();
-		if (s?.editing && s.value?.trim()) void plugin.actions.addSchedule(s.date, { start: s.a, end: s.b, title: s.value.trim() }, newProjects.length ? { newProjects } : undefined);
+		if (s?.editing && s.value?.trim()) void plugin.actions.addSchedule(s.date, { start: s.a, end: s.b, title: s.value.trim() }, { newProjects, rule: s.rule });
 	}
 	function selKey(e: KeyboardEvent) {
 		if (e.isComposing) return;
@@ -406,7 +408,7 @@
 			{#each item.blocks as b (b.key)}
 				{@const sp = span(b)}
 				{@const cancel = !!b.task && isCancelled(b.task.status)}
-				<div class="lp-tl2-b {b.schedule ? schedTone(plugin, b.title) : `lp-tl2-task ${b.task ? taskTone(plugin, b.task) : ''}`}" class:is-done={b.done && !cancel} class:is-cancel={cancel} class:is-sched={!!b.schedule}
+				<div class="lp-tl2-b {b.schedule ? schedTone(plugin, b.title, b.schedule.path) : `lp-tl2-task ${b.task ? taskTone(plugin, b.task) : ''}`}" class:is-done={b.done && !cancel} class:is-cancel={cancel} class:is-sched={!!b.schedule}
 					class:is-picked={!readonly && picked === b.key} class:is-resizing={!readonly && rz?.key === b.key} role="button" tabindex="-1"
 					style:top={pct(pos(sp.from))} style:height={pct(pos(sp.to) - pos(sp.from))}
 					style:left={`calc(${(100 * b.lane) / b.lanes}% + 1.6em)`} style:width={`calc(${100 / b.lanes}% - 1.8em)`}
@@ -439,7 +441,7 @@
 								<!-- 所属项目：块够高时底部一行写完整的项目名，矮了收成右上角的圆点（两个都渲染，由块的高度决定露哪个） -->
 								{@const pm = lbl.project ? projectMark(plugin, b.title) : null}
 								{#if pm}<ProjectDot {plugin} source={b.title} name={lbl.project} {readonly} />{/if}
-								<span class="t" title={readonly ? undefined : lbl.text}>{lbl.text}</span>
+								<span class="t" title={readonly ? undefined : lbl.text}>{lbl.text}{#if b.sched?.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
 								{#if pm || lbl.tags.length}
 									<div class="lp-sb-meta">
 										{#if pm}<span class="lp-sb-proj {pm.tone}" role="button" tabindex="-1"
@@ -488,10 +490,13 @@
 			{#if !readonly && sel?.date === d.date}
 				{@const a = sel.a <= sel.b ? sel.a : sel.b}
 				{@const z = sel.a <= sel.b ? sel.b : sel.a}
-				<div class="lp-tl2-ghost" class:is-editing={sel.editing} style:top={pct(pos(toMinutes(a)))} style:height={pct(pos(toMinutes(z)) - pos(toMinutes(a)))}><b>{a} – {z}</b>
+				<div class="lp-tl2-ghost" role="group" onfocusout={(e) => {
+					if (!settled && !choosingRepeat && document.hasFocus() && !e.currentTarget.contains(e.relatedTarget as Node)) saveSel();
+				}} class:is-editing={sel.editing} style:top={pct(pos(toMinutes(a)))} style:height={pct(pos(toMinutes(z)) - pos(toMinutes(a)))}><b>{a} – {z}</b>
 					{#if sel.editing}<input class="lp-pending" type="text" bind:value={sel.value} placeholder={t('名称')} use:focusEl
 						use:projectSuggest={{ plugin, sourcePath: d.dailyPath, onApply: (next, created) => { if (sel) sel.value = next; if (created) selNew.add(created); } }}
-						onkeydown={selKey} onblur={() => { if (!settled && document.hasFocus()) saveSel(); }} onpointerdown={(e) => e.stopPropagation()} />{/if}
+						onkeydown={selKey} onpointerdown={(e) => e.stopPropagation()} />
+						<RepeatButton {plugin} bind:rule={sel.rule} bind:choosing={choosingRepeat} />{/if}
 				</div>
 			{/if}
 			{#if !readonly && d.today && nowMin >= DAY_START * 60 && nowMin <= DAY_END * 60}

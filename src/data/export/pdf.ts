@@ -92,7 +92,7 @@ export async function toPdf(pages: readonly HTMLElement[], options: PdfOptions =
 		const width = page.scrollWidth || page.getBoundingClientRect().width;
 		const height = page.scrollHeight || page.getBoundingClientRect().height;
 		const kind = options.pageKinds?.[index] ?? page.dataset?.lpExportKind;
-		return { width, height, ...pdfPageLayout(width, height, kind === 'week' || kind === 'month' || kind === 'project' || kind === 'year' ? kind : undefined) };
+		return { width, height, ...pdfPageLayout(width, height, kind === 'week' || kind === 'month' || kind === 'project' || kind === 'year' || kind === 'my100' ? kind : undefined) };
 	});
 	const physicalPages = layouts.reduce((sum, layout) => sum + layout.count, 0);
 	if (physicalPages > MAX_EXPORT_PAGES) throw new ExportError(EXPORT_VALIDATION.tooLong);

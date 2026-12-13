@@ -8,8 +8,14 @@ import { parseScheduleLine, scheduleCovers, type Schedule } from '../domain/sche
 import { propertyValue, scalarProperty } from '../domain/properties';
 import { isOverdue, taskDate } from '../domain/rules';
 import { isOpen } from '../domain/task';
-import { dailyDateOf, dailyNotePaths, dailyNoteSettings, periodicNotePaths, periodicNoteSettings, type DailyStorageSettings, type DailyNoteSettings, type PeriodicNoteKind } from './dailyNotes';
+import { dailyDateOf, dailyNotePaths, dailyNoteSettings, normalizeFolder, periodicNotePaths, periodicNoteSettings, type DailyStorageSettings, type DailyNoteSettings, type PeriodicNoteKind } from './dailyNotes';
+import { instances, parseRecurringSchedules, type RecurringSchedule } from '../domain/recurringSchedule';
+import { addDays } from '../domain/dates';
+import { getLang, recurringFileNames } from '../i18n';
 import type { LexDaysSettings } from '../settings/tab';
+
+/** 无日期待办的固定录入位置，独立于语言和日记路径。 */
+export const INBOX_NOTE_PATH = 'LexDays Inbox.md';
 
 export interface Task extends FileTask {
 	path: string;
@@ -47,6 +53,7 @@ class Shelf {
 	memos = new Map<string, FileMemo[]>();
 	daily = new Map<string, string>(); // 日期 → 路径
 	days = new Map<string, DayInfo>(); // 路径 → 属性和今日总结；同日多篇时跟随所选日记
+	recurring: RecurringSchedule[] = [];
 	schedules = new Map<string, Schedule[]>(); // 日记路径 → 日程
 	goals = new Map<string, Goal>(); // 项目笔记路径 → 终点那句话（没有待办的项目笔记也在这里）
 }
@@ -61,6 +68,7 @@ export class TaskIndex extends Events {
 	version = 0;
 	private dailyCfg: DailyStorageSettings;
 	private storageKey = '';
+	private rulePath = '';
 	private building: Promise<void> | null = null;
 	ready = false;
 	error: string | null = null;
@@ -82,7 +90,7 @@ export class TaskIndex extends Events {
 	private configurationKey(): string {
 		const s = this.settings();
 		const daily = dailyNoteSettings(this.app, s);
-		return JSON.stringify([daily, s.dailyMode, s.dailyFolder, s.dailyFormat, s.dailyTemplate,
+		return JSON.stringify([daily, this.recurringPath(daily), s.dailyMode, s.dailyFolder, s.dailyFormat, s.dailyTemplate, s.monthlyFolder,
 			periodicNoteSettings('weekly', s, daily), periodicNoteSettings('monthly', s, daily), s.habitFolder, s.tasksHeading, s.notesHeading,
 			s.summaryHeading, s.summaryAliases, s.scheduleHeading, s.focusHeading, s.goalsHeading, s.monthlySummaryHeading, s.spanPrefix, s.skipHeadings]);
 	}
@@ -91,6 +99,19 @@ export class TaskIndex extends Events {
 	async refreshStorageSettings(): Promise<void> {
 		if (this.building) await this.building;
 		if (this.storageKey !== this.configurationKey()) await this.build();
+	}
+
+	recurringPath(daily = this.dailyCfg): string {
+		const configured = this.settings().recurringFile;
+		const custom = typeof configured === 'string' ? normalizeFolder(configured) : '';
+		if (custom) return /\.md$/i.test(custom) ? custom : custom + '.md';
+		for (const folder of daily.readFolders) {
+			for (const name of Object.values(recurringFileNames)) {
+				const path = folder ? `${folder}/${name}` : name;
+				if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) return path;
+			}
+		}
+		return [daily.folder, recurringFileNames[getLang()]].filter(Boolean).join('/');
 	}
 
 	dailySettings(): DailyStorageSettings { return { ...this.dailyCfg }; }
@@ -109,12 +130,23 @@ export class TaskIndex extends Events {
 	periodicPath(kind: PeriodicNoteKind, date: string): string {
 		return this.existingOrFirst(periodicNotePaths(kind, date, this.settings(), this.dailyCfg));
 	}
+	wishPath(year: string): string {
+		if (!/^\d{4}$/.test(year)) throw new Error('Invalid year');
+		const folder = normalizeFolder(this.settings().monthlyFolder) || this.periodicSettings('monthly').folder;
+		return [folder, year + '-My100.md'].filter(Boolean).join('/');
+	}
+	private isWishPath(path: string): boolean {
+		const year = /(?:^|\/)(\d{4})-My100\.md$/.exec(path)?.[1];
+		return !!year && path === this.wishPath(year);
+	}
 	settingsSnapshot(): LexDaysSettings { return this.settings(); }
 
 	private async rebuild(): Promise<void> {
 		try {
 			this.storageKey = this.configurationKey();
 			this.dailyCfg = dailyNoteSettings(this.app, this.settings());
+			this.rulePath = this.recurringPath();
+			this.live.recurring = [];
 			this.live.tasks.clear();
 			this.live.memos.clear();
 			this.live.daily.clear();
@@ -125,7 +157,9 @@ export class TaskIndex extends Events {
 			const files = this.app.vault.getMarkdownFiles();
 			const todo: TFile[] = [];
 			for (const f of files) {
+				if (this.isWishPath(f.path)) continue;
 				const d = dailyDateOf(f.path, this.dailyCfg);
+				if (f.path === this.rulePath) { todo.push(f); continue; }
 				if (d) this.rememberDaily(d, f.path);
 				const cache = this.app.metadataCache.getFileCache(f);
 				// 一条待办都没有的项目笔记也要解析：终点那句话、空项目都靠它
@@ -151,9 +185,11 @@ export class TaskIndex extends Events {
 	/** 同日有两篇时用固定优先级，避免 cachedRead 的返回顺序决定显示内容。 */
 	private rememberDaily(date: string, path: string, shelf = this.live): void {
 		const previous = shelf.daily.get(date);
+		if (previous === path) return;
+		if (!previous) { shelf.daily.set(date, path); return; }
 		const paths = dailyNotePaths(date, this.dailyCfg);
 		const rank = (p: string) => { const i = paths.indexOf(p); return i < 0 ? paths.length : i; };
-		if (!previous || rank(path) < rank(previous) || (rank(path) === rank(previous) && path < previous)) shelf.daily.set(date, path);
+		if (rank(path) < rank(previous) || (rank(path) === rank(previous) && path < previous)) shelf.daily.set(date, path);
 	}
 
 	private isProject(path: string, cache: CachedMetadata | null): boolean {
@@ -161,7 +197,13 @@ export class TaskIndex extends Events {
 	}
 
 	private parse(file: TFile | { path: string }, content: string, cache?: Pick<CachedMetadata, 'frontmatter'> | null, shelf = this.live): void {
+		// cachedRead 等待期间，Obsidian 可能已把同一个 TFile 重命名为年度愿望。
+		if (this.isWishPath(file.path)) return;
 		this.version++;
+		if (file.path === this.rulePath && shelf === this.live) {
+			shelf.recurring = parseRecurringSchedules(content, file.path);
+			return;
+		}
 		// 刚新建的笔记元数据缓存可能还没好：是不是项目直接看正文属性区的 type
 		const project = isProjectType(scalarProperty(content, 'type')?.value) && !isTemplatePath(file.path);
 		const ranges = project ? milestoneRanges(splitLines(content).lines) : [];
@@ -226,8 +268,9 @@ export class TaskIndex extends Events {
 	/** 文件变了（Obsidian 已经给了新内容）就重新解析这一篇 */
 	async onChanged(file: TFile, content: string, cache: CachedMetadata): Promise<void> {
 		await this.refreshStorageSettings();
+		if (this.isWishPath(file.path)) { this.notify(); return; }
 		const isDaily = !!dailyDateOf(file.path, this.dailyCfg);
-		if (!isDaily && !this.hasTasks(cache) && !this.live.tasks.has(file.path) && !this.isProject(file.path, cache) && !this.live.goals.has(file.path)) return;
+		if (file.path !== this.rulePath && !isDaily && !this.hasTasks(cache) && !this.live.tasks.has(file.path) && !this.isProject(file.path, cache) && !this.live.goals.has(file.path)) return;
 		this.parse(file, content, cache);
 		this.notify();
 	}
@@ -235,6 +278,7 @@ export class TaskIndex extends Events {
 	onDeleted(path: string): void {
 		this.version++;
 		this.live.schedules.delete(path);
+		if (path === this.rulePath) { this.live.recurring = []; this.notify(); }
 		const had = [this.live.tasks.delete(path), this.live.memos.delete(path), this.live.goals.delete(path)].some(Boolean);
 		this.live.days.delete(path);
 		for (const [d, p] of this.live.daily) if (p === path) {
@@ -242,20 +286,18 @@ export class TaskIndex extends Events {
 			for (const candidate of this.live.memos.keys()) if (dailyDateOf(candidate, this.dailyCfg) === d) this.rememberDaily(d, candidate);
 			this.notify();
 		}
-		if (had) this.notify();
+		if (had || this.isWishPath(path)) this.notify();
 	}
 
 	async onRenamed(file: TFile, oldPath: string): Promise<void> {
-		await this.refreshStorageSettings();
 		this.onDeleted(oldPath);
-		this.parse(file, await this.app.vault.cachedRead(file));
-		this.notify();
+		await this.onCreated(file);
 	}
 
 	async onCreated(file: TFile): Promise<void> {
 		if (file.extension !== 'md') return;
 		await this.refreshStorageSettings();
-		this.parse(file, await this.app.vault.cachedRead(file));
+		if (!this.isWishPath(file.path)) this.parse(file, await this.app.vault.cachedRead(file));
 		this.notify();
 	}
 
@@ -263,6 +305,7 @@ export class TaskIndex extends Events {
 	schedulesOn(date: string): Schedule[] {
 		const out: Schedule[] = [];
 		for (const list of this.shown.schedules.values()) for (const s of list) if (scheduleCovers(s, date)) out.push(s);
+		for (const row of this.shown.recurring) for (const s of instances(row, date, date)) out.push(s);
 		return out.sort((a, b) => (a.date === b.date ? a.start.localeCompare(b.start) : a.date < b.date ? -1 : 1));
 	}
 
@@ -294,7 +337,8 @@ export class TaskIndex extends Events {
 	}
 
 	/** 全部在已有内存索引中筛，不增加正文读取；since 按本地安装日零点算。 */
-	inbox({ since, exclude, hidden }: { since: string; exclude: string[]; hidden: string[] }): { items: Task[]; total: number } {
+	inbox({ since, exclude, hidden }: { since: string; exclude: string[]; hidden: string[] },
+		visible = (task: Task) => isOpen(task.status)): { items: Task[]; total: number } {
 		const cutoff = since ? new Date(`${since}T00:00:00`).getTime() : 0;
 		const hiddenPaths = new Set(hidden);
 		const folders = exclude.map((p) => p.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean);
@@ -303,7 +347,7 @@ export class TaskIndex extends Events {
 			if (hiddenPaths.has(path) || folders.some((f) => path === f || path.startsWith(f + '/'))) continue;
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (!(file instanceof TFile) || file.stat.mtime < cutoff) continue;
-			for (const task of tasks) if (!task.isDaily && !task.due && isOpen(task.status)) rows.push({ task, mtime: file.stat.mtime });
+			for (const task of tasks) if (!task.isDaily && !task.due && visible(task)) rows.push({ task, mtime: file.stat.mtime });
 		}
 		rows.sort((a, b) => b.mtime - a.mtime || a.task.path.localeCompare(b.task.path) || a.task.line - b.task.line);
 		return { items: rows.map((r) => r.task), total: rows.length };
@@ -320,8 +364,20 @@ export class TaskIndex extends Events {
 		for (const ts of this.shown.tasks.values()) for (const t of ts) fn(t);
 	}
 
-	eachSchedule(fn: (schedule: Schedule, path: string) => void): void {
-		for (const [path, list] of this.shown.schedules) for (const s of list) fn(s, path);
+	eachSchedule(fn: (schedule: Schedule, path: string) => void,
+		range: { from: string; to: string; upcoming?: boolean }): void {
+		for (const [path, list] of this.shown.schedules) for (const s of list) {
+			if ((s.endDate ?? s.date) >= range.from && (range.upcoming || s.date <= range.to)) fn(s, path);
+		}
+		for (const row of this.shown.recurring) {
+			for (const s of instances(row, range.from, range.to)) fn(s, row.schedule.path!);
+			if (range.upcoming) {
+				const tomorrow = addDays(range.to, 1);
+				for (const s of instances(row, tomorrow, '9999-12-31')) {
+					if (s.date >= tomorrow) { fn(s, row.schedule.path!); break; }
+				}
+			}
+		}
 	}
 
 	/** 项目笔记的终点那句话；不是项目笔记返回 undefined */

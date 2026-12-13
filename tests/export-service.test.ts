@@ -211,6 +211,13 @@ describe('attachment save and service lifecycle', () => {
 		await expect(service.run({ kind: 'range', startDate: '2026-12-01', endDate: '2026-12-10' }, 'png', render)).rejects.toMatchObject({ code: 'RANGE_REQUIRES_PDF' });
 		expect(render).toHaveBeenCalledOnce();
 	});
+	it('fits a dense year to one portrait PNG, including rows below the normal page height', async () => {
+		const { app } = appMock();
+		const service = new ExportService(app as unknown as App);
+		const stage = page(1131, 1850, 'year');
+		await service.run({ kind: 'year', date: '2026-01-01' }, 'png', async () => ({ pages: [stage], dispose: vi.fn() }));
+		expect(toPng).toHaveBeenCalledWith(stage, 2, 1600);
+	});
 	it('reads the current week setting through the service and lets explicit firstDay override it', async () => {
 		const { app } = appMock();
 		let firstDay: 0 | 1 = 0;

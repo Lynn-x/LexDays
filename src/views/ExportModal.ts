@@ -21,6 +21,7 @@ import {
 import type { SectionEntry } from '../domain/note';
 import type { WeeklyNoteState } from '../data/periodicNotes';
 import { t, yearMonth } from '../i18n';
+import { loadWishes } from '../data/my100';
 import { loadMonthlyGoals } from '../stores/month';
 import { loadYearNotes, type YearMonthNote } from '../stores/year';
 import { loadWeeklyNote, weekTitle } from '../stores/week';
@@ -37,7 +38,7 @@ export interface ExportContext extends ExportWeekOptions {
 	doc?: Document;
 }
 
-type ContentChoice = 'week' | 'month' | 'year' | 'this-project' | 'project-overview' | 'range' | `project:${string}`;
+type ContentChoice = 'my100' | 'week' | 'month' | 'year' | 'this-project' | 'project-overview' | 'range' | `project:${string}`;
 
 function sortedProjects(plugin: LexDaysPlugin): Project[] {
 	const rank = { active: 0, paused: 1, done: 2 } as const;
@@ -54,13 +55,14 @@ function monthBounds(anchor: string): { startDate: string; endDate: string } {
 async function preloadPageData(
 	plugin: LexDaysPlugin,
 	page: ExportPage,
-): Promise<{ initialWeekly?: WeeklyNoteState; initialGoals?: SectionEntry[]; initialNotes?: YearMonthNote[] }> {
+): Promise<{ initialWeekly?: WeeklyNoteState; initialGoals?: SectionEntry[]; initialNotes?: YearMonthNote[]; initialWishes?: Awaited<ReturnType<typeof loadWishes>> }> {
 	if (page.kind === 'week') {
 		return { initialWeekly: await loadWeeklyNote(plugin, page.date, { weekStart: page.weekStart ?? plugin.settings.weekStart }) };
 	}
 	if (page.kind === 'month') {
 		return { initialGoals: await loadMonthlyGoals(plugin, page.date) };
 	}
+	if (page.kind === 'my100') return { initialWishes: await loadWishes(plugin, page.date.slice(0, 4)) };
 	if (page.kind === 'year') return { initialNotes: await loadYearNotes(plugin, Number(page.date.slice(0, 4))) };
 	return {};
 }
@@ -118,6 +120,7 @@ export class ExportModal extends Modal {
 	private format: ExportFormat;
 	private exportDoc?: Document;
 
+	private offerWishes = false;
 	private exporting = false;
 	private runtimeError = '';
 	private runtimeErrorCode: ExportErrorCode | null = null;
@@ -146,6 +149,7 @@ export class ExportModal extends Modal {
 		this.endDate = bounds.endDate;
 		this.format = context.format ?? 'png';
 		this.exportDoc = context.doc;
+		this.offerWishes = context.scope?.kind === 'my100';
 
 		if (context.scope) {
 			const scope = context.scope;
@@ -154,7 +158,7 @@ export class ExportModal extends Modal {
 				this.content = 'week';
 				this.anchor = scope.date;
 				if (scope.weekStyle) this.weekStyle = scope.weekStyle;
-			} else if (scope.kind === 'month' || scope.kind === 'year') {
+			} else if (scope.kind === 'month' || scope.kind === 'year' || scope.kind === 'my100') {
 				this.content = scope.kind;
 				this.anchor = scope.date;
 			} else if (scope.kind === 'range') {
@@ -190,6 +194,7 @@ export class ExportModal extends Modal {
 	buildScope(): ExportScope {
 		if (this.content === 'week') return { kind: 'week', date: this.anchor, weekStyle: this.weekStyle, weekStart: this.firstDay };
 		if (this.content === 'month') return { kind: 'month', date: this.anchor };
+		if (this.content === 'my100') return { kind: 'my100', date: this.anchor };
 		if (this.content === 'year') return { kind: 'year', date: this.anchor };
 		if (this.content === 'range') {
 			return {
@@ -238,6 +243,7 @@ export class ExportModal extends Modal {
 			dd.addOption('week', weekLabel);
 			dd.addOption('month', monthLabel);
 			dd.addOption('year', yearLabel);
+			if (this.offerWishes) dd.addOption('my100', t('My wishes 100'));
 			if (this.currentProjectPath) {
 				dd.addOption('this-project', t('这个项目'));
 			}

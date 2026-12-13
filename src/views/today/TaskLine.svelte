@@ -7,19 +7,24 @@
 	import { todayYmd } from '../../domain/dates';
 	import { isCancelled, isDone } from '../../domain/task';
 	import { t } from '../../i18n';
-	import { editableTaskText, icon, longpress, openTask, rescheduleMenu, taskMenu, taskParts, taskTone, openProjectOf } from '../shared';
+	import { editableTaskText, icon, longpress, openTask, pickTaskProject, rescheduleMenu, taskMenu, taskParts, projectMark, taskTone, openProjectOf } from '../shared';
+	import DatePicker from '../DatePicker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
 	import TagPills from '../TagPills.svelte';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
 	import { endDrag, startDrag } from '../drag';
 
-	let { plugin, task, meta = '', warn = false, overdue = false, variant = 'default' }: {
+	let { plugin, task, meta = '', warn = false, overdue = false, variant = 'default', todo = false, showProject = true, workbench = false, scheduleTo }: {
 		plugin: LexDaysPlugin;
 		task: Task;
 		meta?: string;
 		warn?: boolean;
 		overdue?: boolean;
 		variant?: 'default' | 'inbox';
+		todo?: boolean;
+		showProject?: boolean;
+		workbench?: boolean;
+		scheduleTo?: { label: string; date: string }[];
 	} = $props();
 
 	let hover = $state(false);
@@ -132,7 +137,7 @@
 		<span class="lp-tx" role="link" tabindex="-1" onclick={onTextClick} ondblclick={onTextDblClick}>
 			<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}
 		</span>
-		{#if hover && open}
+		{#if !todo && hover && open}
 			<span class="lp-acts">
 				{#if variant === 'inbox'}
 					<span class="clickable-icon" role="button" tabindex="0" aria-label={t('今天')} use:icon={'calendar-check'}
@@ -149,9 +154,31 @@
 					onclick={() => void runRow(() => plugin.actions.cancel(task))}
 					onkeydown={(e) => e.key === 'Enter' && void runRow(() => plugin.actions.cancel(task))}></span>
 			</span>
-		{:else if displayMeta}
+		{:else if !todo && displayMeta}
 			<span class="lp-meta" class:is-warn={warn}>{displayMeta}</span>
 		{/if}
-		<ProjectDot {plugin} source={task} />
+		{#if todo}
+			{@const mark = projectMark(plugin, task)}
+			{#if showProject && mark}
+				<button type="button" class="lp-tdo-pj {mark.tone}" onclick={(e) => openProjectOf(plugin, task, e)}><span>{mark.name}</span></button>
+			{/if}
+			{#if meta}<span class="lp-meta" class:is-warn={warn}>{meta}</span>{/if}
+			{#if open && scheduleTo}
+				<div class="lp-tdo-push">
+					{#each scheduleTo as option (option.label)}
+						<button type="button" disabled={busy} onclick={() => void runRow(() => plugin.actions.reschedule(task, option.date))}>→ {option.label}</button>
+					{/each}
+				</div>
+			{:else if open && workbench}
+				<div class="lp-tdo-row-actions">
+					<DatePicker value={task.date ?? ''} today={todayYmd()} firstDay={plugin.settings.weekStart} fixed clearable={false}
+						text={t('改期')} label={t('改期')} showIcon onPick={(date) => void runRow(() => plugin.actions.reschedule(task, date))} />
+					<button type="button" onclick={() => pickTaskProject(plugin, task)}><span use:icon={'folder'}></span>{t('项目')}</button>
+					<button type="button" aria-label={t('更多')} onclick={(e) => taskMenu(plugin, task, e, { onEdit: startEdit })}>…</button>
+				</div>
+			{/if}
+		{:else}
+			<ProjectDot {plugin} source={task} />
+		{/if}
 	{/if}
 </div>

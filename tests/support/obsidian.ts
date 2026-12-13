@@ -64,6 +64,7 @@ export class AbstractInputSuggest {}
 export class ItemView {
 	contentEl = new MockElement('div');
 	constructor(public leaf?: unknown) {}
+	async setState(_state: unknown, _result: unknown): Promise<void> {}
 	onPaneMenu(_menu: unknown, _source: string) {}
 }
 
@@ -209,7 +210,10 @@ export class Setting {
 			setPlaceholder: (p: string) => { inputEl.placeholder = p; inputEl.attrs.placeholder = p; return api; },
 			setValue: (v: string) => { inputEl.value = v; return api; },
 			setDisabled: (d: boolean) => { inputEl.disabled = d; return api; },
-			onChange: () => api,
+			onChange: (fn: (v: string) => void) => {
+				inputEl.change = (v: string) => { inputEl.value = v; fn(v); };
+				return api;
+			},
 		};
 		cb(api);
 		return this;
@@ -293,6 +297,8 @@ class MenuItem {
 		}
 		return this;
 	}
+	disabled = false;
+	setDisabled(value: boolean) { this.disabled = value; return this; }
 	checked = false;
 	setChecked(value: boolean) { this.checked = value; return this; }
 	setSection(_section: string) { return this; }
@@ -302,6 +308,8 @@ class MenuItem {
 }
 export class Menu {
 	static latest: Menu;
+	onHide(fn: () => void) { this.hide = fn; }
+	hide = () => {};
 	items: MenuItem[] = [];
 	constructor() { Menu.latest = this; }
 	addItem(fn: (item: MenuItem) => void) { const item = new MenuItem(); fn(item); this.items.push(item); return this; }
@@ -310,17 +318,15 @@ export class Menu {
 	showAtPosition() {}
 }
 
+export function getFrontMatterInfo(content: string) {
+	const match = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(content);
+	if (!match || match.index !== 0) return { exists: false, from: 0, to: 0, frontmatter: '', contentStart: 0 };
+	const from = match[1]!.length, frontmatter = match[2]!;
+	return { exists: true, from, to: from + frontmatter.length, frontmatter, contentStart: match[0].length };
+}
+
 function frontmatter(content: string): Record<string, unknown> {
-	if (!content.startsWith('---\n')) return {};
-	const end = content.indexOf('\n---', 4);
-	const fm: Record<string, unknown> = {};
-	for (const line of content.slice(4, end).split('\n')) {
-		const match = /^([^:]+):\s*(.*)$/.exec(line);
-		if (!match) continue;
-		const [, key, raw = ''] = match;
-		try { fm[key!] = JSON.parse(raw); } catch { fm[key!] = raw; }
-	}
-	return fm;
+	return (parseYaml(getFrontMatterInfo(content).frontmatter) ?? {}) as Record<string, unknown>;
 }
 
 export function vaultHarness() {

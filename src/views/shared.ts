@@ -1,9 +1,11 @@
 // 视图共用：图标、触屏长按、打开笔记、各类右键菜单、改期/改时间弹窗、分类菜单。
 import { type App, Menu, Modal, type PaneType, Setting, TFile, setIcon } from 'obsidian';
+import { createSubscriber } from 'svelte/reactivity';
 import { schedulePath, type Schedule } from '../domain/schedule';
 import type { FileMemo, SectionEntry } from '../domain/note';
 import { addDays, todayYmd, weekday } from '../domain/dates';
-import { REPEATS } from '../domain/repeat';
+import { withUntil, type ScheduleScope } from '../domain/recurringSchedule';
+import { parseRepeat, REPEATS } from '../domain/repeat';
 import { normalizeTimeInput, stepTimeInput } from '../domain/timeline';
 import { displayCategoryName, t } from '../i18n';
 import type { Task } from '../data/index';
@@ -11,7 +13,7 @@ import type { Projects } from '../data/projects';
 import { plainLinks } from '../data/projects';
 import { listHabits } from '../data/habits';
 import type { Habit } from '../domain/habit';
-import { categoryOf, displayTags, extractTags, parseSpanName, type Category, type DisplayTags } from '../domain/category';
+import { categoryOf, displayTags, projectCategory, parseSpanName, type Category, type DisplayTags } from '../domain/category';
 import type { CategoryTarget } from '../data/actions';
 import type LexDaysPlugin from '../main';
 import { DateFieldGroup } from './dateField';
@@ -211,21 +213,55 @@ function openTaskDateModal(plugin: LexDaysPlugin, task: Task, focus: 'date' | 't
 	).open();
 }
 
-function openRepeatMenu(plugin: LexDaysPlugin, task: Task, pos: MenuPos): void {
-	const cur = task.repeat?.trim().toLowerCase();
+class RepeatEndModal extends Modal {
+	private dates = new DateFieldGroup();
+	constructor(private plugin: LexDaysPlugin, private until: string, private choose: (date: string) => void, private finish?: () => void) {
+		super(plugin.app);
+	}
+	onOpen(): void {
+		this.setTitle(t('结束日期'));
+		this.dates.mount(this.contentEl, { value: this.until, firstDay: this.plugin.settings.weekStart, label: t('结束日期'),
+			clearable: true, initialOpen: true, onChange: (d) => { this.choose(d); this.close(); } });
+	}
+	onClose(): void { this.dates.destroy(); this.contentEl.empty(); this.finish?.(); }
+}
+
+export function openRepeatMenu(plugin: LexDaysPlugin, current: string | undefined, pos: MenuPos,
+	choose: (rule: string | null) => void, finish?: () => void): void {
+	const cur = current?.trim().toLowerCase() ?? '';
+	const base = withUntil(cur);
+	const parsed = parseRepeat(cur);
 	const menu = new Menu();
 	const items: [string, string | null][] = [
-		['不重复', null],
-		['每天', REPEATS.daily],
-		['工作日', REPEATS.weekday],
-		['每周', REPEATS.weekly],
-		['每月', REPEATS.monthly],
+		['不重复', null], ['每天', REPEATS.daily], ['工作日', REPEATS.weekday], ['每周', REPEATS.weekly],
+		['每两周', REPEATS.biweekly], ['每月', REPEATS.monthly],
 	];
 	for (const [label, rule] of items) {
-		const checked = rule === null ? !cur : cur === rule;
-		menu.addItem((i) => i.setTitle(t(label)).setChecked(checked).onClick(() => void plugin.actions.setRepeat(task, rule)));
+		menu.addItem((i) => i.setTitle(t(label)).setChecked(base === (rule ?? ''))
+			.onClick(() => choose(rule ? withUntil(rule, parsed?.until) : null)));
 	}
+	let pickingDate = false;
+	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('结束日期…')).setIcon('calendar').setDisabled(!parsed).onClick(() => {
+		pickingDate = true;
+		new RepeatEndModal(plugin, parsed?.until ?? '', (d) => choose(withUntil(base, d)), finish).open();
+	}));
+	if (finish) menu.onHide(() => window.setTimeout(() => { if (!pickingDate) finish(); }, 0));
 	menu.showAtPosition(pos);
+}
+
+export function chooseScheduleScope(): Promise<ScheduleScope | null> {
+	const doc = activeDocument;
+	const anchor = doc.querySelector('.lp-sched:hover, .lp-tl2-b:hover, .lp-pj-item:hover') ?? doc.activeElement;
+	const rect = anchor && anchor !== doc.body ? anchor.getBoundingClientRect() : undefined;
+	const pos = { x: rect?.left ?? doc.documentElement.clientWidth / 2, y: rect?.bottom ?? doc.documentElement.clientHeight / 2 };
+	return new Promise((resolve) => {
+		const menu = new Menu();
+		menu.addItem((i) => i.setTitle(t('仅这一次')).onClick(() => resolve('once')));
+		menu.addItem((i) => i.setTitle(t('以后全部')).onClick(() => resolve('following')));
+		menu.onHide(() => window.setTimeout(() => resolve(null), 0));
+		menu.showAtPosition(pos, doc);
+	});
 }
 
 /** 右键 / 长按一条待办 */
@@ -246,12 +282,11 @@ export function taskMenu(
 		menu.addItem((i) => i.setTitle(t('去掉日期')).setIcon('calendar-off').onClick(() => void plugin.actions.clearDue(task)));
 	}
 	menu.addItem((i) => i.setTitle(t('改时间…')).setIcon('clock').onClick(() => openTaskDateModal(plugin, task, 'time')));
-	addCategoryMenu(menu, plugin, { kind: 'task', task }, categoryOf(extractTags(task.body), plugin.settings.categories, plugin.projects.ofTask(task)?.tags), pos);
-	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() => openRepeatMenu(plugin, task, pos)));
+	addCategoryMenu(menu, plugin, { kind: 'task', task }, plugin.projects.categoryFor(task.body, plugin.settings.categories, task.path), pos);
+	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() => openRepeatMenu(plugin, task.repeat, pos, (rule) => void plugin.actions.setRepeat(task, rule))));
 	if (task.status !== '-') menu.addItem((i) => i.setTitle(t('标为已取消')).setIcon('x').onClick(() => void plugin.actions.cancel(task)));
 	// 一直显示：空库也能在选择框里输名字新建并挂上
-	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickProject(plugin,
-		(name, create) => void plugin.actions.setTaskProject(task, name, (n) => !!plugin.projects.resolve(n), create))));
+	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickTaskProject(plugin, task)));
 	const owner = plugin.projects.ofTask(task);
 	if (owner) menu.addItem((i) => i.setTitle(t('查看项目')).setIcon('folder-open').onClick(() => void plugin.openProject(owner.path)));
 	if (opts.inbox) {
@@ -315,7 +350,7 @@ export function periodicEntryMenu(
 /** 习惯的右键 / 长按：编辑、打开原笔记、归档 */
 export function habitMenu(plugin: LexDaysPlugin, habit: Pick<Habit, 'name' | 'path'>, at: MenuTrigger): void {
 	if (isMouseEvt(at)) at.preventDefault();
-	const full = listHabits(plugin.app, plugin.settings.habitFolder).find((h) => h.path === habit.path);
+	const full = listHabits(plugin.app, plugin.settings).find((h) => h.path === habit.path);
 	const menu = new Menu();
 	if (full) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => new HabitModal(plugin, full).open()));
 	if (full) addCategoryMenu(menu, plugin, { kind: 'habit', path: full.path }, categoryOf(full.tags, plugin.settings.categories), posOf(at));
@@ -356,7 +391,9 @@ export function scheduleMenu(
 	const menu = new Menu();
 	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
 	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openLine(plugin.app, path, s.line)));
-	addCategoryMenu(menu, plugin, { kind: 'schedule', schedule: s, path }, categoryOf(extractTags(s.title), plugin.settings.categories, plugin.projects.tagsOfText(s.title)), pos);
+	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() =>
+		openRepeatMenu(plugin, s.series?.rule, pos, (rule) => void plugin.actions.setScheduleRepeat(s, path, rule))));
+	addCategoryMenu(menu, plugin, { kind: 'schedule', schedule: s, path }, plugin.projects.categoryFor(s.title, plugin.settings.categories, path), pos);
 	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickProject(plugin,
 		(name, create) => void plugin.actions.setScheduleProject(s, path, name, (n) => !!plugin.projects.resolve(n), create))));
 	const owner = plugin.projects.ofText(s.title);
@@ -390,7 +427,7 @@ export function spanMenu(
 	const menu = new Menu();
 	if (opts.onRename) menu.addItem((i) => i.setTitle(t('改名')).setIcon('pencil').onClick(() => opts.onRename?.(dates)));
 	menu.addItem((i) => i.setTitle(t('打开那天的日记')).setIcon('file-text').onClick(() => void plugin.actions.openDaily(date)));
-	addCategoryMenu(menu, plugin, { kind: 'span', name, dates }, categoryOf(parsed.categoryId ? [parsed.categoryId] : [], plugin.settings.categories, plugin.projects.tagsOfText(parsed.name)), posOf(at));
+	addCategoryMenu(menu, plugin, { kind: 'span', name, dates }, plugin.projects.spanCategory(parsed, plugin.settings.categories), posOf(at));
 	menu.addSeparator();
 	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteSpan(name, dates)));
 	showMenu(menu, at);
@@ -469,11 +506,24 @@ export function scheduleParts(rawTitle: string, projects?: Pick<Projects, 'short
 	return { text: plainLinks(title, projects), tags };
 }
 
+// 改项目分类时，历史行及其组件的 props 都不会变。让这些色点订阅现有刷新事件。
+const categorySubscriptions = new WeakMap<LexDaysPlugin, () => void>();
+function categoryProjects(plugin: LexDaysPlugin): Projects {
+	let track = categorySubscriptions.get(plugin);
+	if (!track) {
+		track = createSubscriber((update) => plugin.onRefresh(update));
+		categorySubscriptions.set(plugin, track);
+	}
+	track();
+	return plugin.projects;
+}
+
 /** 待办或日程的所属项目：名字和项目自己的分类色，给行尾的项目圆点用；没有所属项目返回 null。 */
 export function projectMark(plugin: LexDaysPlugin, source: Task | string): { name: string; tone: string } | null {
-	const project = typeof source === 'string' ? plugin.projects.ofText(source) : plugin.projects.ofTask(source);
+	const projects = categoryProjects(plugin);
+	const project = typeof source === 'string' ? projects.ofText(source) : projects.ofTask(source);
 	if (!project) return null;
-	return { name: project.shortName, tone: `lp-pc-${categoryOf(project.tags, plugin.settings.categories)?.color ?? 'gray'}` };
+	return { name: project.shortName, tone: `lp-pc-${projectCategory(project, plugin.settings.categories)?.color ?? 'gray'}` };
 }
 
 /** 点项目圆点：直接进那个项目的详情页；认不到项目就什么都不做，点击照常往下传 */
@@ -485,7 +535,11 @@ export function openProjectOf(plugin: LexDaysPlugin, source: Task | string, e: E
 	void plugin.openProject(project.path);
 }
 
-function pickProject(plugin: LexDaysPlugin, done: (name: string | null, create: boolean) => void): void {
+export function pickTaskProject(plugin: LexDaysPlugin, task: Task): void {
+	pickProject(plugin, (name, create) => void plugin.actions.setTaskProject(task, name, (n) => !!plugin.projects.resolve(n), create));
+}
+
+export function pickProject(plugin: LexDaysPlugin, done: (name: string | null, create: boolean) => void): void {
 	new ProjectPicker(plugin, done).open();
 }
 
@@ -593,16 +647,16 @@ export function toneOf(plugin: LexDaysPlugin, name: string): string {
 	let h = 0;
 	for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
 	const span = parseSpanName(name);
-	const category = categoryOf(span.categoryId ? [span.categoryId] : [], plugin.settings.categories, plugin.projects.tagsOfText(span.name));
+	const category = categoryProjects(plugin).spanCategory(span, plugin.settings.categories);
 	return `lp-pc-${category?.color ?? 'gray'} lp-hv-${(h >> 3) % 4}`;
 }
 
-export function schedTone(plugin: LexDaysPlugin, title: string): string {
-	return `lp-sbar lp-pc-${categoryOf(extractTags(title), plugin.settings.categories, plugin.projects.tagsOfText(title))?.color ?? 'gray'}`;
+export function schedTone(plugin: LexDaysPlugin, title: string, path?: string): string {
+	return `lp-sbar lp-pc-${categoryProjects(plugin).categoryFor(title, plugin.settings.categories, path)?.color ?? 'gray'}`;
 }
 
 export function taskTone(plugin: LexDaysPlugin, task: Task): string {
-	return `lp-pc-task lp-pc-${categoryOf(extractTags(task.body), plugin.settings.categories, plugin.projects.ofTask(task)?.tags)?.color ?? 'gray'}`;
+	return `lp-pc-task lp-pc-${categoryProjects(plugin).categoryFor(task.body, plugin.settings.categories, task.path)?.color ?? 'gray'}`;
 }
 
 export function habitTone(plugin: LexDaysPlugin, habit: Pick<Habit, 'tags'>): string {

@@ -7,6 +7,7 @@ export type ExportWeekOptions = { weekStart?: 0 | 1; firstDay?: 0 | 1 };
 export type ExportScope =
 	| ({ kind: 'week'; date: Ymd; weekStyle?: WeekStyle } & ExportWeekOptions)
 	| { kind: 'month'; date: Ymd }
+	| { kind: 'my100'; date: Ymd }
 	| { kind: 'year'; date: Ymd }
 	| { kind: 'project'; projectPath: string; projectOverview?: false; projectName?: string }
 	| { kind: 'project'; projectOverview: true; projectPath?: never }
@@ -14,6 +15,7 @@ export type ExportScope =
 export type ExportPage =
 	| { kind: 'week'; date: Ymd; startDate: Ymd; endDate: Ymd; weekStyle: WeekStyle; weekStart?: 0 | 1 }
 	| { kind: 'month'; date: Ymd; startDate: Ymd; endDate: Ymd }
+	| { kind: 'my100'; date: Ymd }
 	| { kind: 'year'; date: Ymd; startDate: Ymd; endDate: Ymd }
 	| { kind: 'project'; projectOverview: boolean; projectPath?: string };
 /** Translation keys stay stable when the interface language changes; the UI translates at display time. */
@@ -62,6 +64,7 @@ export function pagesFor(scope: ExportScope, options: ExportWeekOptions = {}): E
 	const error = validateExport(scope);
 	if (error) throw new ExportError(error);
 	if (scope.kind === 'project') return [{ kind: 'project', projectOverview: scope.projectOverview === true, projectPath: scope.projectPath }];
+	if (scope.kind === 'my100') return [{ kind: 'my100', date: scope.date }];
 	if (scope.kind === 'month') return [monthPage(scope.date)];
 	if (scope.kind === 'year') {
 		const year = scope.date.slice(0, 4), date = `${year}-01-01`;
@@ -86,11 +89,16 @@ export function pagesFor(scope: ExportScope, options: ExportWeekOptions = {}): E
 	return pages;
 }
 
+/** Portrait A4 at the requested canvas width, shared by image and print export. */
+export function portraitPageHeight(width: number): number {
+	return Math.round(width * 297 / 210);
+}
+
 /** A4 landscape. Only moderately tall planner pages shrink; long streams retain natural pagination. */
 export function pdfPageLayout(width: number, height: number, kind?: ExportPage['kind']): { orientation: 'landscape' | 'portrait'; pageHeight: number; fit: number; count: number } {
 	if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new ExportError('RASTER_FAILED');
-	if (kind === 'year') {
-		const pageHeight = Math.round(width * 297 / 210);
+	if (kind === 'year' || kind === 'my100') {
+		const pageHeight = portraitPageHeight(width);
 		return { orientation: 'portrait', pageHeight, fit: Math.min(1, pageHeight / height), count: 1 };
 	}
 	const pageHeight = width * 210 / 297;
@@ -103,6 +111,7 @@ export function exportFileName(scope: ExportScope, format: ExportFormat): string
 	// Keep validation identical whether naming or rendering is requested first.
 	const error = validateExport(scope);
 	if (error) throw new ExportError(error);
+	if (scope.kind === 'my100') return scope.date.slice(0, 4) + '-My100.' + format;
 	let name: string;
 	if (scope.kind === 'project') {
 		name = scope.projectOverview ? t('项目总览') : t('项目 {name}', { name: scope.projectName ?? scope.projectPath.split('/').pop()?.replace(/\.md$/i, '') ?? '' });

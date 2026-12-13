@@ -155,9 +155,9 @@ describe('骨架、模板、撤销与原文保护', () => {
 	it('用户模板原样套用，不强加内置章节', async () => {
 		const h = setup();
 		h.settings.dailyTemplate = '模板/日记';
-		h.add('模板/日记.md', '# {{title}}\n{{date}}\n## 自由写作\n');
+		h.add('模板/日记.md', '# {{title}}\n{{date}} {{date:YYYY/MM}} {{time}} {{time:HH}}\n{{week}} {{month}} {{year}}\n## 自由写作\n');
 		const file = await new Tx(h.app, h.index).daily('2026-11-30');
-		expect(h.contents.get(file.path)).toBe('# 2026-11-30\n2026-11-30\n## 自由写作\n');
+		expect(h.contents.get(file.path)).toMatch(/^# 2026-11-30\n2026-11-30 2026\/11 (\d{2}):\d{2} \1\n{{week}} {{month}} {{year}}\n## 自由写作\n$/);
 	});
 	it('已有空日记不自动重排；已有正文、CRLF 和别的笔记保持原样', async () => {
 		const h = setup();

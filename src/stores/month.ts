@@ -96,7 +96,7 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
 
 	// 习惯：这个月有效的前 3 个（导出只读模式下不截断）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
-	const activeHabits = (idx.sandboxed ? [] : listHabits(plugin.app, s.habitFolder))
+	const activeHabits = (idx.sandboxed ? [] : listHabits(plugin.app, s))
 		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first));
 	const habits: HabitDots[] = (unlimited ? activeHabits : activeHabits.slice(0, 3))
 		.map((h) => {

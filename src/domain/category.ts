@@ -1,6 +1,8 @@
 import { colorKey, type ColorKey } from './colors';
 import { parseTaskLine } from './task';
-import { categoryNames } from '../i18n';
+import { categoryNames, t } from '../i18n';
+
+export const PROJECT_CATEGORY = 'lexdays-category';
 
 export interface Category {
 	id: string;
@@ -32,6 +34,16 @@ export function tagName(tag: string): string {
 	return tag.trim().replace(/^#/, '');
 }
 
+export function noteTagNames(value: string): string[] {
+	return value.split(/[\s,，、]+/u).map(tagName).filter(Boolean);
+}
+
+export function noteTagError(value: string): string | undefined {
+	const tag = noteTagNames(value).find((name) => /^\p{N}+$/u.test(name)
+		|| !/^[\p{L}\p{N}\p{M}\p{S}\u200d_/-]+$/u.test(name));
+	return tag ? t('标签「{tag}」无效，可用 #手账 或 #手账/周记', { tag }) : undefined;
+}
+
 /** Obsidian 的 tags 属性既可能是列表，也可能是逗号或空格分隔的字符串。 */
 export function tagsOf(raw: unknown): string[] {
 	return (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string')
@@ -48,6 +60,13 @@ export function categoryOf(tags: readonly string[], categories: readonly Categor
 		}
 	}
 	return null;
+}
+
+/** 显式 ID 从配置移除后保持未分类，恢复同一 ID 即可重新取色。 */
+export function projectCategory(project: { categoryId?: string; tags: readonly string[] } | undefined, categories: readonly Category[]): Category | null {
+	if (!project) return null;
+	const id = project.categoryId?.trim().toLowerCase();
+	return id ? categories.find((category) => category.id.toLowerCase() === id) ?? null : categoryOf(project.tags, categories);
 }
 
 export interface TextSegment { text: string; tag?: string }
@@ -128,7 +147,7 @@ export function withCategoryTags(tags: readonly string[], nextCategoryId: string
 	return out;
 }
 
-/** 去掉所有已配置分类标签，原位放入一个新标签；其余文字逐字保留。 */
+/** 只替换独立分类。若首个分类是嵌套标签，在它前面放置选择，保留原标签和次序。 */
 export function withCategoryTag(text: string, nextCategoryId: string | null, categories: readonly Category[]): string {
 	const next = nextCategoryId === null ? null : categories.find((c) => c.id.toLowerCase() === nextCategoryId.toLowerCase());
 	if (nextCategoryId !== null && !next) throw new Error('Unknown category');
@@ -136,6 +155,11 @@ export function withCategoryTag(text: string, nextCategoryId: string | null, cat
 	const segments = splitTags(text);
 	const out = segments.map((seg, i) => {
 		if (!seg.tag || !categoryOf([seg.tag], categories)) return seg.text;
+		if (seg.tag.includes('/')) {
+			if (!next || placed) return seg.text;
+			placed = true;
+			return `#${next.id} ${seg.text}`;
+		}
 		if (next && !placed) { placed = true; return `#${next.id}`; }
 		// 只去掉被删标签前面的一格分隔空格，不重排原行其它空白。
 		const prev = segments[i - 1];

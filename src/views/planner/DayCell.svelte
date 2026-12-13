@@ -26,6 +26,7 @@
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { finishRange, inPending, inRange, pending, range, startPending } from '../range.svelte';
 	import PendingInput from './PendingInput.svelte';
+	import RepeatButton from '../RepeatButton.svelte';
 	import TimeInput from '../TimeInput.svelte';
 	import InlineText from '../InlineText.svelte';
 
@@ -47,7 +48,8 @@
 	let busyRows = $state<Record<string, boolean>>({});
 
 	// 日程原地新建 / 编辑
-	let schedDraft = $state<{ start: string; end: string; title: string } | null>(null);
+	let choosingRepeat = $state(false);
+	let schedDraft = $state<{ rule?: string; start: string; end: string; title: string } | null>(null);
 	let schedEdit = $state<{ key: string; s: Schedule; path: string; start: string; end: string; title: string } | null>(null);
 	let schedNewProjects = new Set<string>();
 	let schedBusy = false;
@@ -191,7 +193,7 @@
 				start: cur.start || '09:00',
 				end: cur.end || undefined,
 				title: cur.title.trim(),
-			}, newProjects.length ? { newProjects } : undefined);
+			}, { newProjects, rule: cur.rule });
 		} finally { schedBusy = false; }
 	}
 
@@ -215,6 +217,7 @@
 	}
 
 	function schedFocusout(e: FocusEvent, isDraft: boolean) {
+		if (choosingRepeat) return;
 		const next = e.relatedTarget as Node | null;
 		if (next && (e.currentTarget as HTMLElement).contains(next)) return;
 		if (!document.hasFocus()) return;
@@ -392,14 +395,14 @@
 						</div>
 					{:else}
 						{@const lbl = scheduleParts(sc.title, plugin.projects, plugin.settings.categories)}
-						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={readonly ? undefined : `${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
+						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title, sc.path)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={readonly ? undefined : `${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
 							role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 							onclick={readonly ? undefined : () => startEditSchedule(sc)}
 							onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(sc)}
 							ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, sc)} ondragend={readonly ? undefined : endDrag}
 							oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, sc, e, { onEdit: () => startEditSchedule(sc) })}
 							use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, sc, pos, { onEdit: () => startEditSchedule(sc) })}>
-							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} {readonly} />{/if}
+							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}{#if sc.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} {readonly} />{/if}
 						</div>
 					{/if}
 				{:else}
@@ -418,13 +421,13 @@
 					</div>
 				{:else}
 					{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
-					<div class="lp-sched {schedTone(plugin, s.title)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+					<div class="lp-sched {schedTone(plugin, s.title, s.path)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 						onclick={readonly ? undefined : () => startEditSchedule(s)}
 						onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(s)}
 						ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, s)} ondragend={readonly ? undefined : endDrag}
 						oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSchedule(s) })}
 						use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSchedule(s) })}>
-						<b>{s.start}</b><span class="t">{lbl.text}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
+						<b>{s.start}</b><span class="t">{lbl.text}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
 					</div>
 				{/if}
 			{/each}
@@ -436,6 +439,7 @@
 					<input type="text" bind:value={schedDraft.title} placeholder={t('名称')} use:focusEl
 						use:projectSuggest={{ plugin, sourcePath: day.dailyPath, onApply: (next, created) => { if (schedDraft) schedDraft.title = next; if (created) schedNewProjects.add(created); } }}
 						onkeydown={(e) => schedKeydown(e, true)} />
+						<RepeatButton {plugin} bind:rule={schedDraft.rule} bind:choosing={choosingRepeat} />
 				</div>
 			{/if}
 			{#if !readonly && inPending(day.date)}

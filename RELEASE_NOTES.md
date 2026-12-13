@@ -1,5 +1,41 @@
 # Release notes / 版本说明
 
+## LexDays 1.3.0
+
+### 中文
+
+- 从手账右边的 **Todo** 页签进入待办，用顶栏切换周、月、年和项目。周、月视图把待办和收集箱并排放。可以在上方添加待办，一键给收集箱里的待办排期，勾选后原地划掉。月视图可以查看各项目进度，点项目只看它的待办。年视图的 **My wishes 100** 把 100 条愿望列在一页，每年存成一篇独立的 Markdown 笔记，也可以导出为一张 A4。
+- 日程可以每天、每个工作日、每周、每两周或每月重复，也能设结束日期。重复日程集中保存在 `重复日程.md`，未来的日记按需创建。拖动或删除时可以选「仅这一次」或「以后全部」，也可以一键撤销。重复待办也支持每两周一次。
+- 年视图以炭灰色衬线年份开头，宽屏上 12 个月排成四列三行。手写月名下可以读月度总结，高亮查看期间。底部用蓝橙色细带记录心情，每个习惯用 12 个方块显示各月的打卡情况。全年可以导出为一张 A4 海报。
+- 周记和月记都可以选用自己的 Markdown 模板。
+- 想把手账放在一起，可以把新笔记按月、周、日放进同一个总文件夹，也可以让新习惯放进去。以前的笔记留在原处，仍然能在手账里看到。
+- 日记、周记、月记、项目和习惯可以分别设置默认标签。新建时会保留模板已有的标签。创建项目或习惯时，也可以直接添加标签。
+- 项目可以单独选分类。链接到项目的记录会沿用分类颜色并计入分类统计，原有项目标签可以保留。修改分类时，像 `#工作/周报` 这样的子标签也会保留。
+
+需要 Obsidian **1.13.0** 或更新版本。
+
+### English
+
+- Open **Todo** on the right edge of the planner and use the top bar to switch between Week, Month, Year and Projects. Week and Month put tasks beside the inbox. Add a task at the top, schedule an inbox task in one click, or check off a task and see it crossed out in place. In Month, see each project’s progress and select a project to see its tasks. In Year, **My wishes 100** shows all 100 wishes on one page. Each year has its own Markdown note and fits on one A4 sheet when exported.
+- Events can repeat daily, on weekdays, weekly, every two weeks or monthly, with an optional end date. They share one note, `Recurring Events.md`, so future daily notes are created only when needed. When moving or deleting an event, choose **This occurrence** or **This and future occurrences**. Either change can be undone in one click. Tasks can now repeat every two weeks too.
+- Year view opens with the year in charcoal serif type. On a wide screen, twelve months sit in four columns and three rows, with handwritten month names, monthly reviews and highlighted spans. A narrow blue-to-orange strip shows mood across the year, and each habit has a square for every month. Export the whole year as a one-page A4 poster.
+- Choose your own Markdown templates for weekly and monthly notes.
+- Keep new planner notes in one parent folder, arranged by month, week and day. New habits can share that folder too. Earlier notes stay in their original folders and remain visible in the planner.
+- Set default tags separately for daily, weekly, monthly, project and habit notes. New notes keep the tags from your template as well. You can also add tags when creating a project or habit.
+- Give a project its own category and keep its existing tags. Entries linked to the project use its category color and count toward that category’s totals. Changing a category now keeps nested tags such as `#work/weekly-report`.
+
+Requires Obsidian **1.13.0** or later.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+cc52e6d131979449cd7eff2676303a34503e91c596d7c72120becd5c3edef846  main.js
+7e21daa1f5c96949cdecbbf5a76dc7548651e605589c8fa2860f6e240692cf5b  manifest.json
+9a9fe2f484fe0614ff25f0fe1d42c18eedebef6fcc7893954cedeadcf5ebb3c3  styles.css
+```
+<!-- release-sha256:end -->
+
 ## 1.2.1
 
 ### 中文
@@ -18,13 +54,13 @@ Requires Obsidian **1.13.0+**. Replace only `main.js`, `manifest.json`, and `sty
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 c30b4a4e59606cdd74d6cd4df45b701ec9c642c880551645bc41f3055883d6e1  main.js
 ad34b5bd353c95d3ce1ed76cf4723ad2b7300160341beeefa0f8fef55681b821  manifest.json
 5890e40114d73742a9eaf889894389cc292f55d236ee49a3d68fd1625862cf3d  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.2.0
 

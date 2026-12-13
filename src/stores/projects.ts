@@ -2,7 +2,7 @@
 // 全部从内存索引里挑：一次遍历待办和日程，每条的每个链接查一次名字表；结果按索引版本号缓存，打开页面不读盘。
 import type { Task, TaskIndex } from '../data/index';
 import type { Project, Projects } from '../data/projects';
-import { categoryOf, type Category } from '../domain/category';
+import { projectCategory, type Category } from '../domain/category';
 import { diffDays, todayYmd } from '../domain/dates';
 import { nextOpenTask, overdueDays, progressOf, stalledDays, startOf, upcomingNodes, upcomingSchedules, type FeedItem as DomainFeedItem, type ProjectStatus, type UpcomingNode } from '../domain/project';
 import { scheduleMinutes, type Schedule } from '../domain/schedule';
@@ -67,12 +67,12 @@ function activityOf(host: ProjectsHost, bucket: Bucket | undefined, today: strin
 	return days;
 }
 
-const buckets = new WeakMap<object, { index: number; projects: number; map: Map<string, Bucket> }>();
+const buckets = new WeakMap<object, { index: number; projects: number; today?: string; map: Map<string, Bucket> }>();
 
 /** 每个项目挂着哪些待办和日程：整个索引走一遍，按版本号缓存 */
-function collect(host: ProjectsHost): Map<string, Bucket> {
+function collect(host: ProjectsHost, today: string): Map<string, Bucket> {
 	const hit = buckets.get(host.index);
-	if (hit && hit.index === host.index.version && hit.projects === host.projects.version) return hit.map;
+	if (hit && (!hit.today || hit.today === today) && hit.index === host.index.version && hit.projects === host.projects.version) return hit.map;
 	const map = new Map<string, Bucket>();
 	const bucket = (path: string) => {
 		let b = map.get(path);
@@ -80,8 +80,12 @@ function collect(host: ProjectsHost): Map<string, Bucket> {
 		return b;
 	};
 	host.index.eachTask((task) => { for (const p of host.projects.allOfTask(task)) bucket(p.path).tasks.push(task); });
-	host.index.eachSchedule((s) => { for (const p of host.projects.ofLinks(s.links)) bucket(p.path).schedules.push(s); });
-	buckets.set(host.index, { index: host.index.version, projects: host.projects.version, map });
+	let hasSeries = false;
+	host.index.eachSchedule((s) => {
+		hasSeries ||= !!s.series;
+		for (const p of host.projects.ofLinks(s.links)) bucket(p.path).schedules.push(s);
+	}, { from: '', to: today, upcoming: true });
+	buckets.set(host.index, { index: host.index.version, projects: host.projects.version, today: hasSeries ? today : undefined, map });
 	return map;
 }
 
@@ -112,19 +116,21 @@ function summarize(host: ProjectsHost, project: Project, bucket: Bucket | undefi
 		first = min(first, s.date);
 		if (s.date <= today) last = max(last, s.date);
 		if ((s.endDate ?? s.date) >= today) hasUpcoming = true;
-		minutes += scheduleMinutes(s);
+		if (!s.series || s.date <= today) {
+			minutes += scheduleMinutes(s.series && s.endDate && s.endDate > today ? { ...s, endDate: today, end: '24:00' } : s);
+		}
 	}
 	const everUsed = tasks.length + schedules.length > 0;
 	const goal = host.index.projectGoal(project.path);
 	const progress = progressOf(milestoneList, today, startOf(project.start, first, project.created), project.deadline);
 	const summary: ProjectSummary = {
 		project,
-		category: categoryOf(project.tags, host.settings.categories),
+		category: projectCategory(project, host.settings.categories),
 		goal: goal?.text ?? '',
 		...(project.deadline ? { deadline: { date: project.deadline, daysLeft: diffDays(today, project.deadline), overdue: overdueDays(project.status, today, project.deadline) } } : {}),
 		milestones: { done: progress.done, total: progress.total },
 		tasks: { done: plain.filter((t) => isDone(t.status)).length, total: plain.length },
-		schedules: { count: schedules.length, minutes },
+		schedules: { count: schedules.filter((s) => !s.series || s.date <= today).length, minutes },
 		first, last,
 		// 停滞多认一种动静：项目笔记自己最后修改的那天
 		stalled: stalledDays({ status: project.status, lastActivity: max(last, project.modified <= today ? project.modified : undefined), hasUpcoming, everUsed }, today),
@@ -137,7 +143,7 @@ function summarize(host: ProjectsHost, project: Project, bucket: Bucket | undefi
 
 /** 总览：按状态分三区，每区按最近动静从新到旧（没挂过事的按笔记修改日期） */
 export function projectsOverview(host: ProjectsHost, today = todayYmd()): Record<ProjectStatus, ProjectSummary[]> {
-	const map = collect(host);
+	const map = collect(host, today);
 	const out: Record<ProjectStatus, ProjectSummary[]> = { active: [], paused: [], done: [] };
 	for (const project of host.projects.list()) out[project.status].push(summarize(host, project, map.get(project.path), today).summary);
 	const key = (s: ProjectSummary) => s.last ?? s.project.modified;
@@ -147,9 +153,9 @@ export function projectsOverview(host: ProjectsHost, today = todayYmd()): Record
 
 /** 每个项目的名字、分类色、是否进行中和每日活动：占比、关键数字、趋势共用。 */
 function shareProjects(host: ProjectsHost, today: string): PortfolioProject[] {
-	const map = collect(host);
+	const map = collect(host, today);
 	return host.projects.list().map((p) => ({ projectPath: p.path, name: p.name, active: p.status === 'active',
-		color: categoryOf(p.tags, host.settings.categories)?.color ?? 'gray', activity: activityOf(host, map.get(p.path), today) }));
+		color: projectCategory(p, host.settings.categories)?.color ?? 'gray', activity: activityOf(host, map.get(p.path), today) }));
 }
 
 /** 总览的近 30 天投入占比；与详情共用归集和每日活动缓存，不增加索引遍历或读盘。 */
@@ -171,30 +177,30 @@ export interface UpcomingRow { node: UpcomingNode<Task>; project: Project; categ
 
 /** 总览的近期里程碑：进行中项目里没做完、有日期的里程碑和项目截止日，今天往后 30 天以内，过期的也在。 */
 export function projectsUpcoming(host: ProjectsHost, today = todayYmd()): UpcomingRow[] {
-	const map = collect(host);
+	const map = collect(host, today);
 	const active = host.projects.list().filter((p) => p.status === 'active');
 	const byPath = new Map(active.map((p) => [p.path, p]));
 	return upcomingNodes(active.map((p) => ({ path: p.path, deadline: p.deadline, milestones: (map.get(p.path)?.tasks ?? []).filter((t) => t.milestone) })), today)
-		.map((node) => { const project = byPath.get(node.projectPath)!; return { node, project, category: categoryOf(project.tags, host.settings.categories) }; });
+		.map((node) => { const project = byPath.get(node.projectPath)!; return { node, project, category: projectCategory(project, host.settings.categories) }; });
 }
 
 export interface UpcomingScheduleRow { schedule: Schedule; projects: { project: Project; category: Category | null }[] }
 
 /** 总览的近期日程：进行中项目上今天起 14 天内开始的，和已经开始还没结束的；挂几个项目也只出一条。 */
 export function projectsSchedules(host: ProjectsHost, today = todayYmd()): UpcomingScheduleRow[] {
-	const map = collect(host);
+	const map = collect(host, today);
 	const active = host.projects.list().filter((p) => p.status === 'active');
 	const byPath = new Map(active.map((p) => [p.path, p]));
 	return upcomingSchedules(active.map((p) => ({ path: p.path, schedules: map.get(p.path)?.schedules ?? [] })), today)
-		.map(({ schedule, projectPaths }) => ({ schedule, projects: projectPaths.map((path) => { const project = byPath.get(path)!; return { project, category: categoryOf(project.tags, host.settings.categories) }; }) }));
+		.map(({ schedule, projectPaths }) => ({ schedule, projects: projectPaths.map((path) => { const project = byPath.get(path)!; return { project, category: projectCategory(project, host.settings.categories) }; }) }));
 }
 
 /** 单个项目：统计、里程碑、时间线的全部条目。同步，不读盘；不是项目返回 null */
 export function projectDetail(host: ProjectsHost, path: string, today = todayYmd()): ProjectDetailModel | null {
 	const project = host.projects.byPath(path);
 	if (!project) return null;
-	const { summary, tasks, schedules, milestoneList, goal, time } = summarize(host, project, collect(host).get(path), today);
-	const activity = activityOf(host, collect(host).get(path), today);
+	const { summary, tasks, schedules, milestoneList, goal, time } = summarize(host, project, collect(host, today).get(path), today);
+	const activity = activityOf(host, collect(host, today).get(path), today);
 	const items: FeedItem[] = [
 		...tasks.map((task): FeedItem => ({ kind: task.milestone ? 'milestone' : 'task', date: feedDate(task), time: task.time, open: isOpen(task.status), task })),
 		...schedules.map((schedule): FeedItem => ({ kind: 'schedule', date: schedule.date, time: schedule.start, open: (schedule.endDate ?? schedule.date) >= today, schedule })),
@@ -217,7 +223,7 @@ export function projectDetail(host: ProjectsHost, path: string, today = todayYmd
 export function dayDeadlines(host: ProjectsHost, date: string, today = todayYmd()): { project: Project; category: Category | null; overdue: boolean }[] {
 	if ((host.index as { sandboxed?: boolean }).sandboxed) return [];
 	return host.projects.list().filter((p) => p.deadline === date && p.status !== 'done')
-		.map((project) => ({ project, category: categoryOf(project.tags, host.settings.categories), overdue: overdueDays(project.status, today, project.deadline) > 0 }));
+		.map((project) => ({ project, category: projectCategory(project, host.settings.categories), overdue: overdueDays(project.status, today, project.deadline) > 0 }));
 }
 
 /** 「本周重点」下面的提醒：进行中且很久没动、或已经超期的项目 */

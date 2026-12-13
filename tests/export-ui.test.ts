@@ -640,7 +640,9 @@ describe('ExportStage 离屏只读完整展开与 createStageRenderer 生命周�
 		expect(html).toContain('2026');
 		expect(html).toContain('十二月顺利收官年度手账海报。');
 		expect(html).toContain('还有 2 个');
-		expect(html).toContain('还有 3 段');
+		const months = [...html.matchAll(/<section class="lp-yr-month[^"]*">([\s\S]*?)<\/section>/g)];
+		expect(months).toHaveLength(12);
+		expect(Math.max(...months.map((m) => [...m[1]!.matchAll(/class="lp-yr-span"/g)].length))).toBe(2);
 		noPeriodicActions(html);
 		expect(html).not.toContain('还没有习惯');
 		await rendered.dispose();

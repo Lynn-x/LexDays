@@ -9,9 +9,11 @@ import { TaskIndex } from './data/index';
 import { Actions } from './data/actions';
 import { Projects } from './data/projects';
 import { coreDailyNoteSettings, dailyNoteSettings, legacyDailyNoteSettings, normalizeFolder, weeklyNoteDefaults } from './data/dailyNotes';
+import { habitFolders } from './data/habits';
 import { hideToast } from './data/toast';
 import { ExportService } from './data/export/service';
 import { todayYmd } from './domain/dates';
+import { chooseScheduleScope } from './views/shared';
 import { TODAY_VIEW, TodayView } from './views/TodayView';
 import { PLANNER_VIEW, PlannerView, type PlannerShowOptions } from './views/PlannerView';
 import { TourRunner } from './tour/runner';
@@ -45,7 +47,7 @@ export default class LexDaysPlugin extends Plugin {
 		this.applyLanguage();
 		this.index = new TaskIndex(this.app, () => this.settings);
 		this.projects = new Projects(this.app);
-		this.actions = new Actions(this.app, this.index, () => this.settings, this.projects);
+		this.actions = new Actions(this.app, this.index, () => this.settings, this.projects, chooseScheduleScope);
 		this.exporter = new ExportService(this.app, () => this.settings.weekStart);
 		this.tour = new TourRunner(createTourHost(this));
 		this.registerEvent(this.index.on('updated', () => this.refresh()));
@@ -60,6 +62,15 @@ export default class LexDaysPlugin extends Plugin {
 
 		this.ribbon = this.addRibbonIcon('book-open', t('打开手账'), () => void this.openPlanner());
 		this.addLocalizedCommand('打开「今天」', { id: 'open-today', callback: () => void this.openToday(true) });
+		this.addLocalizedCommand('切换 Todo', { id: 'toggle-todo', callback: async () => {
+			const ws = this.app.workspace;
+			const active = ws.getActiveViewOfType(PlannerView);
+			const leaf = active?.leaf ?? ws.getLeavesOfType(PLANNER_VIEW)[0];
+			if (leaf?.view instanceof PlannerView) {
+				await ws.revealLeaf(leaf);
+				leaf.view.toggleTodo();
+			} else await this.openPlanner(undefined, { todo: true });
+		} });
 		this.addLocalizedCommand('打开手账', { id: 'open-planner', callback: () => void this.openPlanner() });
 		this.addLocalizedCommand('打开项目', { id: 'open-projects', callback: () => void this.openProject(null) });
 		this.addLocalizedCommand('新建项目', { id: 'new-project', callback: async () => {
@@ -115,7 +126,8 @@ export default class LexDaysPlugin extends Plugin {
 
 	/** 习惯、周记、月记改了也要重画；周记、月记使用与读写相同的有效目录。 */
 	private isSideFile(path: string): boolean {
-		return [this.settings.habitFolder, this.index.dailySettings().folder, this.settings.weeklyFolder, this.settings.monthlyFolder,
+		const daily = this.index.dailySettings();
+		return [...habitFolders(this.settings), ...daily.readFolders, this.settings.weeklyFolder, this.settings.monthlyFolder,
 			this.index.periodicSettings('weekly').folder, this.index.periodicSettings('monthly').folder].some((value) => {
 			const folder = normalizeFolder(value);
 			return folder ? path.startsWith(folder + '/') : !path.includes('/');
@@ -179,9 +191,13 @@ export default class LexDaysPlugin extends Plugin {
 		if (this.firstToday) { this.settings.overdueSince = todayYmd(); changed = true; }
 		this.settings.skipHeadings = [...this.settings.skipHeadings];
 		this.settings.inboxHidden = [...this.settings.inboxHidden];
-		this.settings.inboxExclude = !Array.isArray(raw?.inboxExclude)
-			? defaultInboxExclude(this.settings.habitFolder, dailyNoteSettings(this.app, this.settings).template)
-			: [...this.settings.inboxExclude];
+		if (!Array.isArray(raw?.inboxExclude)) this.settings.inboxExcludeCustomized = false;
+		else if (typeof raw.inboxExcludeCustomized !== 'boolean') {
+			// Older installs saved generated lists too. Preserve empty lists and any departure from the old default.
+			const previousDefault = defaultInboxExclude(this.settings.habitFolder, dailyNoteSettings(this.app, this.settings).template);
+			this.settings.inboxExcludeCustomized = !previousDefault.length || JSON.stringify(raw.inboxExclude) !== JSON.stringify(previousDefault);
+		}
+		this.refreshInboxDefaults();
 		if (firstInstall) {
 			const originalFolder = this.settings.weeklyFolder;
 			const originalFormat = this.settings.weeklyFormat;
@@ -198,7 +214,13 @@ export default class LexDaysPlugin extends Plugin {
 		if (changed && !newerSettings) await this.saveData(this.settings);
 	}
 
+	private refreshInboxDefaults(): void {
+		const s = this.settings;
+		if (!s.inboxExcludeCustomized) s.inboxExclude = defaultInboxExclude(s.habitFolder, dailyNoteSettings(this.app, s).template, s);
+	}
+
 	async saveSettings(): Promise<void> {
+		this.refreshInboxDefaults();
 		this.settings.categories = cleanCategories(this.settings.categories);
 		this.settings.colorPalette = cleanColorPalette(this.settings.colorPalette);
 		this.settings.projectWidgets = cleanProjectWidgets(this.settings.projectWidgets);

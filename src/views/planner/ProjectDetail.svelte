@@ -219,7 +219,7 @@
 			<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
 				onclick={readonly ? undefined : (e) => openSchedule(s, e.ctrlKey || e.metaKey)}
 				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && openSchedule(s)}
-			><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{plainLinks(sched.text, plugin.projects)}<TagPills {plugin} tags={sched.tags} /></span></span>
+			><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{plainLinks(sched.text, plugin.projects)}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={sched.tags} /></span></span>
 		</div>
 	{:else if item.span}
 		<div class="lp-row lp-pj-item is-span {colorCls}" role="listitem">

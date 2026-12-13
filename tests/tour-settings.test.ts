@@ -48,7 +48,7 @@ describe('新手引导设置、迁移和首装入口', () => {
 		expect(raw).toEqual(original);
 	});
 	it.each(['zh', 'en'] as const)('%s 首装未看过，旧安装补缺视为看过；升级不修改原对象', (lang) => {
-		expect(SETTINGS_VERSION).toBe(12); expect(initialSettings(lang, false).tourSeen).toBe(0);
+		expect(SETTINGS_VERSION).toBe(13); expect(initialSettings(lang, false).tourSeen).toBe(0);
 		expect(DEFAULT_SETTINGS.tourSeen).toBe(TOUR_VERSION);
 		const old = { version: 8, weekStyle: 'timeline', dailyFolder: '保留目录' };
 		expect(migrateSettings(old)).toMatchObject({ version: SETTINGS_VERSION, tourSeen: TOUR_VERSION, weekStyle: 'timeline', dailyFolder: '保留目录' });

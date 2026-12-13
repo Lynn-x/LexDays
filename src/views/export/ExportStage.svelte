@@ -15,6 +15,9 @@
 	import WeekTimeline from '../planner/WeekTimeline.svelte';
 	import WeekFocus from '../planner/WeekFocus.svelte';
 	import Month from '../planner/Month.svelte';
+	import type { loadWishes } from '../../data/my100';
+	import Wishes from '../planner/Wishes.svelte';
+	import YearFigures from '../planner/YearFigures.svelte';
 	import Year from '../planner/Year.svelte';
 	import Projects from '../planner/Projects.svelte';
 	import ProjectDetail from '../planner/ProjectDetail.svelte';
@@ -26,6 +29,7 @@
 		initialWeekly,
 		initialGoals,
 		initialNotes,
+		initialWishes,
 	}: {
 		plugin: LexDaysPlugin;
 		page: ExportPage;
@@ -33,6 +37,7 @@
 		initialWeekly?: WeeklyNoteState;
 		initialGoals?: SectionEntry[];
 		initialNotes?: YearMonthNote[];
+		initialWishes?: Awaited<ReturnType<typeof loadWishes>>;
 	} = $props();
 
 	const today = $derived(todayYmd());
@@ -94,9 +99,13 @@
 				</div>
 			</div>
 		{/if}
+	{:else if page.kind === 'my100' && initialWishes}
+		<div class="lp-top"><div class="lp-top-title is-big"><span class="lp-mword2">{t('My wishes 100')}</span><span class="lp-myear">{t('of {year}', { year: page.date.slice(0, 4) })}</span></div></div>
+		<Wishes {plugin} year={page.date.slice(0, 4)} initial={initialWishes} />
 	{:else if page.kind === 'year'}
 		<div class="lp-top">
 			<div class="lp-top-title is-big"><span class="lp-yr-year">{page.date.slice(0, 4)}</span></div>
+			<YearFigures {plugin} anchor={page.date} tick={0} />
 		</div>
 		<Year {plugin} anchor={page.date} tick={0} {readonly} {initialNotes} />
 	{:else if page.kind === 'month'}

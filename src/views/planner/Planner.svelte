@@ -17,6 +17,9 @@
 	import Word from '../Word.svelte';
 	import DayCell from './DayCell.svelte';
 	import Month from './Month.svelte';
+	import TodoList from './TodoList.svelte';
+	import Wishes from './Wishes.svelte';
+	import YearFigures from './YearFigures.svelte';
 	import Year from './Year.svelte';
 	import Five from './Five.svelte';
 	import WeekTimeline from './WeekTimeline.svelte';
@@ -28,15 +31,16 @@
 
 	type Mode = 'week' | 'month' | 'year' | 'five' | 'projects';
 	type WeekStyle = 'grid' | 'timeline';
-	let { plugin, view, initial, initialMode, initialWeekStyle = null, initialProject = null, onDate }:
-		{ plugin: LexDaysPlugin; view: PlannerView; initial: string; initialMode: Mode; initialWeekStyle?: WeekStyle | null; initialProject?: string | null;
-			onDate: (d: string, mode: Mode, project?: string | null) => void } = $props();
+	let { plugin, view, initial, initialMode, initialTodo = false, initialWeekStyle = null, initialProject = null, onDate }:
+		{ plugin: LexDaysPlugin; view: PlannerView; initial: string; initialMode: Mode; initialTodo?: boolean; initialWeekStyle?: WeekStyle | null; initialProject?: string | null;
+			onDate: (d: string, mode: Mode, project: string | null, todo: boolean) => void } = $props();
 
 	// 只取打开时的日期；之后由 setDate 和翻页改
 	let anchor = $state((() => initial)());
 	let mode = $state<Mode>((() => initialMode)());
 	// 项目页看的是哪个项目（项目笔记的路径）；空＝总览。切回周视图时日期不动
 	let project = $state<string | null>((() => initialProject)());
+	let todo = $state((() => initialTodo && initialMode !== 'five')());
 	let creatingProject = $state(false);
 	const projectName = $derived.by(() => { void tick; return project ? plugin.projects.byPath(project)?.name ?? '' : ''; });
 	let tick = $state(0);
@@ -52,9 +56,11 @@
 		dir = 0;
 		if (options.date) anchor = options.date;
 		if (options.mode) mode = options.mode;
+		if (options.todo !== undefined) todo = options.todo;
+		if (mode === 'five') todo = false;
 		if (options.weekStyle !== undefined) temporaryWeekStyle = options.weekStyle;
 		if (options.project !== undefined) project = options.project;
-		onDate(anchor, mode, project);
+		onDate(anchor, mode, project, todo);
 	}
 
 	/** 进某个项目的详情页（null＝回总览） */
@@ -63,16 +69,18 @@
 		creatingProject = false;
 		project = path;
 		mode = 'projects';
-		onDate(anchor, mode, project);
+		todo = false;
+		onDate(anchor, mode, project, todo);
 	}
 
 	export function setDate(d: string, m?: Mode) {
-		show({ date: d, mode: m });
+		show({ date: d, mode: m, todo: false });
 	}
 
 	export function getExportContext(): ExportContext {
 		return {
 			mode,
+			...(todo && mode === 'year' ? { scope: { kind: 'my100' as const, date: anchor }, format: 'pdf' as const } : {}),
 			date: anchor,
 			weekStyle: displayedWeekStyle,
 			project: mode === 'projects' ? project : null,
@@ -88,7 +96,8 @@
 		// 点「项目」页签进总览
 		if (m === 'projects') { project = null; creatingProject = false; }
 		mode = m;
-		onDate(d, m, project);
+		if (m === 'five') todo = false;
+		onDate(d, m, project, todo);
 	}
 
 	// 上一页、下一页：周翻一周，月翻一个月，年翻一年，五年翻三天
@@ -157,7 +166,7 @@
 		void tick;
 		const curAnchor = anchor;
 		const expected = week.expectedWeeklyPath;
-		if (plugin.index.sandboxed) {
+		if (todo || plugin.index.sandboxed) {
 			weeklySeq++;
 			weeklyState = {
 				expectedWeeklyPath: expected,
@@ -192,18 +201,21 @@
 
 	function more(e: MouseEvent) {
 		const menu = new Menu();
-		if (mode !== 'year') {
+		menu.addItem((i) => i.setTitle(t('Todo')).setChecked(todo).onClick(() => {
+			show({ mode: mode === 'five' ? 'week' : mode, todo: !todo });
+		}));
+		if (!todo && mode !== 'year') {
 			menu.addItem((i) => i.setTitle(t('打开周记')).setIcon('calendar-range').onClick(() => void plugin.actions.openWeekly(week.mid)));
 		}
-		if (mode === 'week') {
+		if (!todo && mode === 'week') {
 			menu.addSeparator();
 			for (const [style, ic, label] of WEEK_STYLES) {
 				menu.addItem((i) => i.setTitle(t(label)).setIcon(ic).setChecked(displayedWeekStyle === style).onClick(() => void setWeekStyle(style)));
 			}
 			menu.addSeparator();
 		}
-		if (mode === 'month') menu.addItem((i) => i.setTitle(t('打开月记')).setIcon('calendar-days').onClick(() => void plugin.actions.openMonthly(anchor.slice(0, 8) + '01')));
-		menu.addItem((i) => i.setTitle(t('导出…')).setIcon('download').onClick(() => { openExportModal(plugin, getExportContext()); }));
+		if (!todo && mode === 'month') menu.addItem((i) => i.setTitle(t('打开月记')).setIcon('calendar-days').onClick(() => void plugin.actions.openMonthly(anchor.slice(0, 8) + '01')));
+		if (!todo || mode === 'year') menu.addItem((i) => i.setTitle(t('导出…')).setIcon('download').onClick(() => { openExportModal(plugin, getExportContext()); }));
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(t('新手引导')).onClick(() => void plugin.startTour()));
 		menu.addItem((i) => i.setTitle(t('手账设置')).setIcon('settings-2').onClick(() => plugin.openSettings()));
@@ -231,17 +243,19 @@
 
 {#key lang}
 <div class="lp-view">
-	<div class="lp-top">
+	<div class="lp-top" class:lp-tdo-top={todo && (mode === 'week' || mode === 'month')}>
 		<span class="clickable-icon" role="button" tabindex="0" aria-label={t('返回')} use:icon={'arrow-left'} onclick={back} onkeydown={(e) => e.key === 'Enter' && back()}></span>
 		{#if mode === 'week'}
 			<div class="lp-top-title">{week.title}<span class="lp-note-inline">{t('第 {n} 周', { n: week.num })}</span></div>
 		{:else if mode === 'month'}
 			<div class="lp-top-title is-big"><span class="lp-mword2"><Word cn={words.month(Number(anchor.slice(5, 7)))} en={words.monthEn(Number(anchor.slice(5, 7)))} /></span><span class="lp-myear">{anchor.slice(0, 4)}</span></div>
+		{:else if mode === 'year' && todo}
+			<div class="lp-top-title is-big is-w100"><span class="lp-mword2">{t('My wishes 100')}</span><span class="lp-myear">{t('of {year}', { year: anchor.slice(0, 4) })}</span></div>
 		{:else if mode === 'year'}
 			<div class="lp-top-title is-big"><span class="lp-yr-year">{anchor.slice(0, 4)}</span></div>
 		{:else if mode === 'five'}
 			<div class="lp-top-title">{weekTitle(anchor, addDays(anchor, FIVE_DAYS - 1))}<span class="lp-note-inline">{t('五年日记')}</span></div>
-		{:else if project}
+		{:else if !todo && project}
 			<div class="lp-top-title lp-pj-top-crumb">
 				<button type="button" class="lp-pj-back" onclick={() => openProject(null)}>
 					<span class="lp-pj-back-ic" use:icon={'chevron-left'} aria-hidden="true"></span>
@@ -264,7 +278,7 @@
 						onclick={() => go(anchor, k)} onkeydown={(e) => e.key === 'Enter' && go(anchor, k)}>{t(label)}</span>
 				{/each}
 			</div>
-			{#if mode === 'week'}
+			{#if !todo && mode === 'week'}
 				<div class="lp-wstyle" data-lp-tour="week-style" role="radiogroup" aria-label={t('周视图')}>
 					{#each WEEK_STYLES as [style, ic, label] (style)}
 						<button
@@ -286,22 +300,22 @@
 			<button onclick={() => go(todayYmd())}>{t('今天')}</button>
 			<span class="clickable-icon" role="button" tabindex="0" aria-label={t('下一页')} use:icon={'chevron-right'}
 				onclick={() => page(1)} onkeydown={(e) => e.key === 'Enter' && page(1)}></span>
-			{:else if project}
+			{:else if !todo && project}
 			<button type="button" class="lp-pj-top-btn" onclick={() => void openPath(plugin.app, project!)}>
 				<span class="lp-pj-btn-ic" use:icon={'file-text'} aria-hidden="true"></span>
 				<span>{t('打开原笔记')}</span>
 			</button>
-			{:else}
+			{:else if !todo}
 			<button type="button" class="lp-pj-top-btn is-primary" data-lp-tour="new-project" onclick={() => { creatingProject = true; }}>
 				<span class="lp-pj-btn-ic" use:icon={'plus'} aria-hidden="true"></span>
 				<span>{t('新建项目')}</span>
 			</button>
 			{/if}
-			<span class="clickable-icon" role="button" tabindex="0" aria-label={t('更多')} use:icon={'more-horizontal'}
-				onclick={more} onkeydown={() => {}}></span>
+			<button type="button" class="clickable-icon" aria-label={t('更多')} use:icon={'more-horizontal'} onclick={more}></button>
 		</div>
+		{#if mode === 'year' && !todo}<YearFigures {plugin} {anchor} {tick} />{/if}
 	</div>
-	{#if mode === 'week' && week.share.length}
+	{#if !todo && mode === 'week' && week.share.length}
 		<div class="lp-wshare" data-lp-tour="share" role="img" aria-label={week.share.map(shareTip).join(' · ')} data-tooltip-position="bottom">
 			{#each week.share as seg (seg.id)}
 				<span class="lp-wshare-seg lp-pc-{seg.color}" style:flex-grow={seg.minutes} title={shareTip(seg)}></span>
@@ -310,7 +324,11 @@
 	{/if}
 	{#key `${mode}:${anchor}`}
 	<div class="lp-pagewrap" in:fly={flipIn}>
-	{#if mode === 'projects'}
+	{#if todo && mode === 'year'}
+		<Wishes {plugin} year={anchor.slice(0, 4)} {tick} />
+	{:else if todo && (mode === 'week' || mode === 'month' || mode === 'projects')}
+		<TodoList {plugin} {mode} {anchor} {tick} />
+	{:else if mode === 'projects'}
 		<Projects {plugin} {tick} path={project} creating={creatingProject} onOpen={openProject} onCreating={(on) => { creatingProject = on; }} />
 	{:else if mode === 'month'}
 		<Month {plugin} {view} {anchor} {tick} onWeek={(d) => go(d, 'week')} />

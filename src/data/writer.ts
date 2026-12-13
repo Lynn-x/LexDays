@@ -3,10 +3,11 @@
 // 记下每篇笔记改前、改后的全文，撤销时笔记仍是「改后」才写回「改前」。
 import { type App, TFile } from 'obsidian';
 import { t } from '../i18n';
-import { applyTemplate, ensureFolder, readTemplate } from './dailyNotes';
+import { applyTemplate, ensureFolder, readTemplate, type PeriodicNoteKind } from './dailyNotes';
 import { dailySkeleton } from '../domain/note';
 import type { TaskIndex } from './index';
 import { showToast } from './toast';
+import { withNoteTags } from './noteTags';
 
 export class LineChangedError extends Error {
 	constructor() { super(t('这一行在笔记里已经变了，没有改动')); }
@@ -64,20 +65,22 @@ export class Tx {
 	/** 改一篇笔记：fn 返回 null 表示核对不上，整个改动作废 */
 	async modify(file: TFile, fn: (content: string) => string | null): Promise<void> {
 		this.writable();
-		return enqueue(this.app, file.path, async () => {
-			let failed = false;
-			let before = '';
-			let after = '';
-			await this.app.vault.process(file, (data) => {
-				before = data;
-				const next = fn(data);
-				if (next === null) { failed = true; return data; }
-				after = next;
-				return next;
-			});
-			if (failed) throw new LineChangedError();
-			if (before !== after) this.record(file, before, after);
+		return enqueue(this.app, file.path, () => this.modifyUnlocked(file, fn));
+	}
+
+	private async modifyUnlocked(file: TFile, fn: (content: string) => string | null): Promise<void> {
+		let failed = false;
+		let before = '';
+		let after = '';
+		await this.app.vault.process(file, (data) => {
+			before = data;
+			const next = fn(data);
+			if (next === null) { failed = true; return data; }
+			after = next;
+			return next;
 		});
+		if (failed) throw new LineChangedError();
+		if (before !== after) this.record(file, before, after);
 	}
 
 	/** 改属性（心情、习惯……） */
@@ -112,8 +115,9 @@ export class Tx {
 		const title = path.split('/').pop()!.replace(/\.md$/, '');
 		const s = this.index.settingsSnapshot();
 		const template = await readTemplate(this.app, cfg.template);
-		const content = template ? applyTemplate(template, date, title)
+		const initial = template ? applyTemplate(template, date, title)
 			: dailySkeleton([s.summaryHeading, s.scheduleHeading, s.tasksHeading, s.notesHeading]);
+		const content = withNoteTags(initial, s.dailyNoteTags);
 		await ensureFolder(this.app, path);
 		const file = await this.app.vault.create(path, content);
 		this.record(file, '', content, true);
@@ -121,14 +125,35 @@ export class Tx {
 		return file;
 	}
 
-	async note(path: string, initial: string): Promise<TFile> {
+	async periodic(kind: PeriodicNoteKind, date: string, fallback: string): Promise<TFile> {
+		await this.index.refreshStorageSettings();
+		const path = this.index.periodicPath(kind, date);
+		const settings = this.index.settingsSnapshot();
+		return this.note(path, async () => {
+			const templatePath = settings[`${kind}Template`];
+			const template = await readTemplate(this.app, templatePath).catch(() => null);
+			const title = path.split('/').pop()!.replace(/\.md$/, '');
+			return template === null ? fallback : applyTemplate(template, date, title, true);
+		}, { tags: settings[`${kind}NoteTags`] });
+	}
+
+	async note(path: string, initial: string | (() => Promise<string>), { tags, createOnly, update }: {
+		tags?: string; createOnly?: boolean; update?: (content: string) => string | null;
+	} = {}): Promise<TFile> {
 		this.writable();
 		return enqueue(this.app, path, async () => {
 			const f = this.app.vault.getAbstractFileByPath(path);
-			if (f instanceof TFile) return f;
+			if (f && createOnly) throw new LineChangedError();
+			if (f instanceof TFile) {
+				if (update) await this.modifyUnlocked(f, update);
+				return f;
+			}
+			const seed = withNoteTags(typeof initial === 'string' ? initial : await initial(), tags);
+			const content = update ? update(seed) : seed;
+			if (content === null) throw new LineChangedError();
 			await ensureFolder(this.app, path);
-			const file = await this.app.vault.create(path, initial);
-			this.record(file, '', initial, true);
+			const file = await this.app.vault.create(path, content);
+			this.record(file, '', content, true);
 			return file;
 		});
 	}
@@ -155,7 +180,7 @@ export class Writer {
 			// 已经写进去的一半先退回，免得只改了一半
 			try { await this.revert(tx.changes, true); }
 			catch (rollbackError) { console.error('LexDays: rollback failed', rollbackError); }
-			const msg = e instanceof LineChangedError ? e.message : t('写回失败：{e}', { e: e instanceof Error ? e.message : String(e) });
+			const msg = e instanceof LineChangedError ? e.message : t('无法保存笔记：{e}', { e: e instanceof Error ? e.message : String(e) });
 			console.error('LexDays:', e);
 			showToast(msg);
 			return false;
@@ -169,7 +194,7 @@ export class Writer {
 				if (this.index.sandboxed) return;
 				showToast(ok ? t('已撤销') : t('笔记在这之后又改过，没有撤销'));
 			} catch (e) {
-				showToast(t('写回失败：{e}', { e: e instanceof Error ? e.message : String(e) }));
+				showToast(t('无法保存笔记：{e}', { e: e instanceof Error ? e.message : String(e) }));
 			}
 		});
 		return true;
