@@ -152,6 +152,14 @@ tags: [期间/工作/设计冲刺]
 
 更新时只替换这三个文件，保留 `data.json` 和所有笔记。版本说明列出用于核对下载文件的 SHA-256 校验值，第三方许可保存在仓库里。
 
+## 配合 AI 工具使用（LexDays Skill）
+
+[LexDays Skill](skills/lexdays/) 让 Claude Code、Cursor、Codex 等支持 Agent Skills 的 AI 工具直接在库里登记项目、排日程和重复日程、生成年度愿望 My 100、按你的要求改分类配色。写进去的都是 LexDays 能读的普通 Markdown，并带上写入工具的标签（例如 `#Claude`）。三种安装方式任选一种：
+
+1. 终端运行 `npx skills add Lynn-x/LexDays --skill lexdays`。
+2. 把这句话发给你的 AI 工具：`帮我安装这个 LexDays Skill：https://github.com/Lynn-x/LexDays/tree/main/skills/lexdays`
+3. 下载 [lexdays-skill.zip](https://github.com/Lynn-x/LexDays/releases/latest/download/lexdays-skill.zip)，解压后把 `lexdays` 文件夹放进 AI 工具的 Skills 文件夹。
+
 ## 隐私与写回
 
 LexDays 100% 本地读写 Markdown，**零网络请求、零遥测、零云端上传，不需要账号**。字体本地加载。安装、更新和同步由 Obsidian、BRAT 或你选择的同步工具完成，分别适用其自身规则。详见[隐私声明](PRIVACY.md)。

@@ -243,7 +243,8 @@ describe('月视图日期数字旁缩小版心情贴纸（Item #70：移除 lp-m
 		expect(todayHeader).toContain('>5</span>');
 		expect(todayHeader).toContain('class="lp-sticker is-happy is-compact"');
 		expect(todayHeader).toContain('title="很好"');
-	});
+		// Bundling Month.svelte with esbuild can exceed 5s when the whole suite runs in parallel.
+	}, 20000);
 
 	it('样式与检查器彻底移除 lp-mood-*，Month.svelte 单一复用 MoodSticker，顶栏右对齐且 2.0–2.2em 尺寸不撑高日期圆', () => {
 		const monthView = readFileSync('src/views/planner/Month.svelte', 'utf8');

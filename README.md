@@ -152,6 +152,14 @@ Alternatively, install [BRAT](https://github.com/TfTHacker/obsidian42-brat). Run
 
 When updating, replace only those three files and keep `data.json` and your notes. Release notes list SHA-256 checksums for checking downloads; third-party licenses are in the repository.
 
+## Use with AI agents (LexDays Skill)
+
+The [LexDays Skill](skills/lexdays/) lets AI tools that support Agent Skills, such as Claude Code, Cursor and Codex, register projects, plan events and recurring events, draft your My 100 wishes for the year and change category colours in your vault. Everything it writes is plain Markdown that LexDays reads, tagged with the tool that wrote it, such as `#Claude`. Install it in one of three ways:
+
+1. Run `npx skills add Lynn-x/LexDays --skill lexdays` in a terminal.
+2. Send this to your AI tool: `Install this LexDays Skill for me: https://github.com/Lynn-x/LexDays/tree/main/skills/lexdays`
+3. Download [lexdays-skill.zip](https://github.com/Lynn-x/LexDays/releases/latest/download/lexdays-skill.zip), unzip it and put the `lexdays` folder into your AI tool's skills folder.
+
 ## Privacy and write safety
 
 LexDays reads and writes Markdown locally. **No network requests, telemetry, cloud uploads or account.** Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
