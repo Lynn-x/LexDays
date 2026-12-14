@@ -4,7 +4,7 @@ import type { ColorKey } from './colors';
 import { stripInlineMarkdown } from './markdown';
 import type { StickerKind } from './mood';
 import type { StatsTask } from './project-stats';
-import { weekShare, type TimedCategoryItem } from './share';
+import { categoryShare } from './share';
 import { isCancelled, isDone } from './task';
 
 export type MoodLevel = 1 | 2 | 3 | 4 | 5;
@@ -36,7 +36,7 @@ export function yearMoodGrid(year: number, today: Ymd, dayOf: (date: Ymd) => Yea
 		const word = input.moodWord?.trim() || undefined;
 		const kind = word ? stickerOf(word) : undefined;
 		const level = Number.isInteger(input.mood) && input.mood! >= 1 && input.mood! <= 5 ? input.mood as MoodLevel : kind ? stickerLevel(kind) : undefined;
-		return { ...base, mark: level ? 'mood' : word ? 'word' : input.hasNote && input.hasEntry ? 'note' : 'none', level, word, summaryFirst: firstSentence(input.summary) };
+		return { ...base, mark: level ? 'mood' : word ? 'word' : input.hasNote && input.hasEntry ? 'note' : 'none', level, word, summaryFirst: input.summary ? firstSentence(input.summary) : '' };
 	}) }));
 }
 
@@ -58,63 +58,68 @@ export function moodTrendStops(days: readonly YearCell[]): { position: number; s
 const validDate = (date: string | undefined): date is string => !!date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(toDate(date)) === date;
 export function doneTasksByMonth(tasks: Iterable<StatsTask>, from: Ymd, to: Ymd): number[] {
 	const counts = Array<number>(12).fill(0);
-	const dates = new Map<string, boolean>();
+	const months = new Map<Ymd, number>();
 	for (const task of tasks) {
 		const date = task.done ?? task.date ?? task.noteDate;
 		if (isCancelled(task.status) || !isDone(task.status) || !date || date < from || date > to) continue;
-		if (!dates.has(date)) dates.set(date, validDate(date));
-		if (dates.get(date)) counts[Number(date.slice(5, 7)) - 1]!++;
+		let month = months.get(date);
+		if (month === undefined) {
+			month = validDate(date) ? Number(date.slice(5, 7)) - 1 : -1;
+			months.set(date, month);
+		}
+		if (month >= 0) counts[month]!++;
 	}
 	return counts;
 }
 
-export interface YearTimedItem { date: Ymd; start: string; end?: string; endDate?: Ymd; category: Category | null; project?: { path: string; name: string; color: ColorKey } }
-type YearPiece = TimedCategoryItem & { project?: YearTimedItem['project'] };
-function clock(value: string, end = false): number | undefined {
-	if (end && value === '24:00') return 1440;
-	if (!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(value)) return undefined;
-	const [h, m] = value.split(':').map(Number);
-	return h! * 60 + m!;
-}
-/** Only visits days inside the requested window, even for long multi-year events. */
-export function splitTimed(items: Iterable<YearTimedItem>, from: Ymd, to: Ymd): YearPiece[] {
-	const pieces: YearPiece[] = [];
-	if (from > to) return pieces;
-	// Repeated dates share validation and arithmetic; no local-time/DST walk per item.
-	const dates = new Map<Ymd, number | undefined>();
-	const ordinal = (date: Ymd): number | undefined => {
-		if (!dates.has(date)) dates.set(date, validDate(date) ? Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86400000 : undefined);
-		return dates.get(date);
-	};
-	const first = ordinal(from), last = ordinal(to);
-	if (first === undefined || last === undefined) return pieces;
-	for (const item of items) {
-		const day = ordinal(item.date), endDay = item.endDate === undefined ? day : ordinal(item.endDate);
-		if (day === undefined || endDay === undefined) continue;
-		const start = clock(item.start), end = item.end === undefined ? undefined : clock(item.end, true);
-		if (start === undefined || (item.end !== undefined && end === undefined)) continue;
-		const stop = end === undefined ? start + 60 : (endDay - day) * 1440 + end;
-		if (stop <= start) continue;
-		const until = Math.min(day + Math.floor((stop - 1) / 1440), last);
-		for (let date = Math.max(day, first); date <= until; date++) {
-			const offset = (date - day) * 1440;
-			pieces.push({ startMin: Math.max(start - offset, 0), endMin: Math.min(stop - offset, 1440), category: item.category, project: item.project });
+export interface YearAllocation { minutes: number; category: Category | null; project?: { path: string; name: string; color: ColorKey } }
+
+/** Duration inside the inclusive date window. Work per item is independent of the number of midnights it crosses. */
+export function yearTimedMinutes(from: Ymd, to: Ymd) {
+	const dates = new Map<Ymd, number>(), clocks = new Map<string, number>();
+	const midnight = (date: Ymd): number => {
+		let value = dates.get(date);
+		if (value === undefined) {
+			value = validDate(date) ? Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8))) / 60000 : NaN;
+			dates.set(date, value);
 		}
-	}
-	return pieces;
+		return value;
+	};
+	const clock = (text: string): number => {
+		let value = clocks.get(text);
+		if (value === undefined) {
+			value = text === '24:00' ? 1440 : /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(text)
+				? Number(text.slice(0, -3)) * 60 + Number(text.slice(-2)) : NaN;
+			clocks.set(text, value);
+		}
+		return value;
+	};
+	const first = midnight(from), limit = midnight(to) + 1440;
+	return (date: Ymd, start: string, end?: string, endDate?: Ymd): number => {
+		const day = midnight(date), endDay = endDate === undefined ? day : midnight(endDate);
+		const startMinute = clock(start);
+		if (startMinute >= 1440 || !Number.isFinite(endDay)) return 0;
+		const begin = day + startMinute, stop = end === undefined ? begin + 60 : endDay + clock(end);
+		const minutes = Math.min(stop, limit) - Math.max(begin, first);
+		return minutes > 0 ? minutes : 0;
+	};
 }
 export interface YearShare { mode: 'category' | 'project' | 'none'; totalMinutes: number; segments: { id: string; name: string; color: ColorKey; minutes: number; percent: number }[] }
-export function yearShare(pieces: readonly YearPiece[], categories: readonly Category[]): YearShare {
-	const totalMinutes = pieces.reduce((sum, p) => { const minutes = (p.endMin ?? p.startMin + 60) - p.startMin; return sum + (Number.isFinite(p.startMin) && Number.isFinite(minutes) && minutes > 0 ? minutes : 0); }, 0);
-	const categoriesShare = weekShare([...pieces], categories);
+export function yearShare(allocations: readonly YearAllocation[], categories: readonly Category[]): YearShare {
+	const ids = new Set(categories.map((c) => c.id));
+	const categoryTotals = new Map<string | null, number>();
+	let totalMinutes = 0;
+	for (const { category, minutes } of allocations) {
+		const id = category && ids.has(category.id) ? category.id : null;
+		totalMinutes += minutes;
+		categoryTotals.set(id, (categoryTotals.get(id) ?? 0) + minutes);
+	}
+	const categoriesShare = categoryShare(categoryTotals, categories);
 	if (categoriesShare.length) return { mode: 'category', totalMinutes, segments: categoriesShare.map((s) => ({ ...s, id: s.id ?? '', name: s.id === null ? '' : s.name })) };
-	// Project lookup stays O(1) per piece, even with thousands of distinct projects.
 	const projects = new Map<string, YearShare['segments'][number]>();
-	for (const piece of pieces) {
-		const minutes = (piece.endMin ?? piece.startMin + 60) - piece.startMin;
-		if (!Number.isFinite(piece.startMin) || !Number.isFinite(minutes) || minutes <= 0) continue;
-		const id = piece.project?.path ?? '';
-		const segment = projects.get(id) ?? { id, name: piece.project?.name ?? '', color: piece.project?.color ?? 'gray', minutes: 0, percent: 0 };
+	for (const { project, minutes } of allocations) {
+		const id = project?.path ?? '';
+		const segment = projects.get(id) ?? { id, name: project?.name ?? '', color: project?.color ?? 'gray', minutes: 0, percent: 0 };
 		segment.minutes += minutes;
 		projects.set(id, segment);
 	}
@@ -144,8 +149,8 @@ export function capSpans(spans: readonly YearSpan[], max: number): { shown: Year
 }
 export type HabitDay = 'on' | 'off' | 'out' | 'future';
 export interface YearHabitRow { months: { days: HabitDay[]; on: number; active: number; percent: number }[]; count: number }
-export function yearHabitRow(year: number, today: Ymd, habit: { start?: Ymd; end?: Ymd }, checked: (date: Ymd) => boolean): YearHabitRow {
-	const months = yearMoodGrid(year, today, () => undefined, () => undefined).map((m) => {
+export function yearHabitRow(grid: readonly YearMonthRow[], today: Ymd, habit: { start?: Ymd; end?: Ymd }, checked: (date: Ymd) => boolean): YearHabitRow {
+	const months = grid.map((m) => {
 		const days = m.cells.map(({ date }): HabitDay => {
 			if ((habit.start && date < habit.start) || (habit.end && date > habit.end)) return 'out';
 			return date > today ? 'future' : checked(date) ? 'on' : 'off';

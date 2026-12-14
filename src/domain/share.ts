@@ -25,6 +25,10 @@ export function weekShare(items: TimedCategoryItem[], categories: readonly Categ
 		const id = categories.find((c) => c.id === item.category?.id)?.id ?? null;
 		totals.set(id, (totals.get(id) ?? 0) + minutes);
 	}
+	return categoryShare(totals, categories);
+}
+
+export function categoryShare(totals: ReadonlyMap<string | null, number>, categories: readonly Category[]): WeekShareSegment[] {
 	const total = [...totals.values()].reduce((sum, minutes) => sum + minutes, 0);
 	if (!total || !categories.some((c) => totals.has(c.id))) return [];
 	const segments: WeekShareSegment[] = [...categories, null].flatMap((category) => {

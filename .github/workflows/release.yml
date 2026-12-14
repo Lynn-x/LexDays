@@ -44,7 +44,7 @@ jobs:
           console.log('Release version: ' + manifest.version);
           "
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --reporter=verbose
       - run: npm run check
       - run: npm run lint
       - run: npm run build
@@ -56,8 +56,12 @@ jobs:
           const sums = ['main.js', 'manifest.json', 'styles.css'].map((name) =>
             createHash('sha256').update(readFileSync(name)).digest('hex') + '  ' + name).join('\n');
           const block = '<!-- release-sha256:start -->\n```text\n' + sums + '\n```\n<!-- release-sha256:end -->';
-          const notes = readFileSync('RELEASE_NOTES.md', 'utf8');
-          writeFileSync('RELEASE_NOTES.md', notes.replace(/<!-- release-sha256:start -->[\s\S]*?<!-- release-sha256:end -->/, block));
+          const heading = '## LexDays ' + process.env.GITHUB_REF_NAME;
+          const notes = readFileSync('RELEASE_NOTES.md', 'utf8').split(/(?=^## )/m)
+            .find((section) => section.split('\n', 1)[0] === heading);
+          const checksumBlock = /<!-- release-sha256:start -->[\s\S]*?<!-- release-sha256:end -->/;
+          if (!notes || !checksumBlock.test(notes)) throw new Error('Missing release notes or checksum section for ' + heading);
+          writeFileSync('version-notes.md', notes.replace(checksumBlock, block).trim() + '\n');
           NODE
       - uses: actions/attest-build-provenance@v2
         with:
@@ -70,5 +74,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" --verify-tag \
-            --title "${GITHUB_REF_NAME}" --notes-file RELEASE_NOTES.md \
+            --title "${GITHUB_REF_NAME}" --notes-file version-notes.md \
             main.js manifest.json styles.css

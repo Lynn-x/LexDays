@@ -7,8 +7,8 @@ import { addDays } from '../src/domain/dates';
 import { moodSticker } from '../src/domain/mood';
 import { parseTaskLine } from '../src/domain/task';
 import type { StatsTask } from '../src/domain/project-stats';
-import { capSpans, doneTasksByMonth, firstSentence, isLeapYear, monthSummarySentence, moodTrendStops, splitTimed, stickerLevel,
-	yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans, type YearDayInput, type YearTimedItem } from '../src/domain/year';
+import { capSpans, doneTasksByMonth, firstSentence, isLeapYear, monthSummarySentence, moodTrendStops, yearTimedMinutes, stickerLevel,
+	yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans, type YearDayInput, type YearAllocation } from '../src/domain/year';
 import { initialSettings } from '../src/settings/defaults';
 import { loadYearNotes, yearModel } from '../src/stores/year';
 import { listHabits } from '../src/data/habits';
@@ -22,7 +22,7 @@ vi.mock(import('../src/data/habits'), async (original) => ({
 const today = '2026-06-15';
 const stickerOf = (word: string) => moodSticker(word)?.kind;
 const input = (extra: Partial<YearDayInput> = {}): YearDayInput => ({ hasNote: true, hasEntry: true, summary: '', ...extra });
-const timed = (extra: Partial<YearTimedItem> = {}): YearTimedItem => ({ date: '2026-01-01', start: '09:00', category: null, ...extra });
+const timed = (extra: Partial<YearAllocation> = {}): YearAllocation => ({ minutes: 60, category: null, ...extra });
 const stats = (extra: Partial<StatsTask> = {}): StatsTask => ({ status: 'x', ...extra });
 const categories = [{ id: 'work', name: '工作', color: 'blue' as const }];
 
@@ -78,32 +78,40 @@ describe('annual completions and timed shares', () => {
 		expect(doneTasksByMonth(tasks, '2026-01-01', today).reduce((a, b) => a + b, 0)).toBe(2);
 		expect(doneTasksByMonth(tasks, '2027-01-01', '2026-12-31').reduce((a, b) => a + b, 0)).toBe(0);
 	});
-	it('splits midnight and clips year edges, including a missing end crossing midnight', () => {
-		const pieces = splitTimed([timed({ date: '2025-12-31', start: '22:00', end: '02:00', endDate: '2026-01-01' }),
-			timed({ date: '2026-12-31', start: '22:00', end: '02:00', endDate: '2027-01-01' }), timed({ start: '23:30' })], '2026-01-01', '2026-12-31');
-		expect(pieces.map((p) => [p.startMin, p.endMin])).toEqual([[0, 120], [1320, 1440], [1410, 1440], [0, 30]]);
-		expect(yearShare(pieces, []).totalMinutes).toBe(300);
-		expect(splitTimed([timed()], '2026-01-01', '2026-01-01')[0]!.endMin).toBe(600);
+	it('clips midnight and year edges, including a missing end crossing midnight', () => {
+		const minutes = yearTimedMinutes('2026-01-01', '2026-12-31');
+		expect(minutes('2025-12-31', '22:00', '02:00', '2026-01-01')).toBe(120);
+		expect(minutes('2026-12-31', '22:00', '02:00', '2027-01-01')).toBe(120);
+		expect(minutes('2026-01-01', '23:30')).toBe(60);
+		const firstDay = yearTimedMinutes('2026-01-01', '2026-01-01');
+		expect(firstDay('2026-01-01', '23:30')).toBe(30);
+		expect(firstDay('2025-12-31', '23:30')).toBe(30);
+		expect(firstDay('2026-01-01', '9:00')).toBe(60);
+		expect(minutes('2020-01-01', '22:00', '02:00', '2030-01-01')).toBe(365 * 1440);
 	});
-	it('rejects malformed clocks, negative durations and invalid dates without unbounded loops', () => {
-		for (const item of [timed({ start: '24:00' }), timed({ end: '25:00' }), timed({ end: '08:00' }), timed({ date: '2026-02-30' }), timed({ endDate: 'bad' }), timed({ end: '09:00' })]) expect(splitTimed([item], '2026-01-01', '2026-12-31')).toEqual([]);
-		expect(splitTimed([timed({ end: '24:00' })], '2026-01-01', '2026-01-01')[0]!.endMin).toBe(1440);
+	it('rejects malformed clocks, negative durations and invalid dates', () => {
+		const minutes = yearTimedMinutes('2026-01-01', '2026-01-01');
+		for (const [date, start, end, endDate] of [
+			['2026-01-01', '24:00'], ['2026-01-01', '09:00', '25:00'], ['2026-01-01', '09:00', '08:00'],
+			['2026-02-30', '09:00'], ['2026-01-01', '09:00', undefined, 'bad'], ['2026-01-01', '09:00', '09:00'],
+		]) expect(minutes(date!, start!, end, endDate)).toBe(0);
+		expect(minutes('2026-01-01', '09:00', '24:00')).toBe(900);
 	});
 	it('prefers categories, retains uncategorized minutes, and rounds percentages to 100.0', () => {
 		const items = [0, 1, 2].map((i) => timed({ category: { id: String(i), name: String(i), color: 'blue' } }));
-		const share = yearShare(splitTimed(items, '2026-01-01', today), items.map((i) => i.category!));
+		const share = yearShare(items, items.map((i) => i.category!));
 		expect(share.mode).toBe('category'); expect(share.segments.reduce((n, s) => n + s.percent, 0)).toBeCloseTo(100, 10);
-		const mixed = yearShare(splitTimed([timed({ category: categories[0] }), timed()], '2026-01-01', today), categories);
+		const mixed = yearShare([timed({ category: categories[0] }), timed()], categories);
 		expect(mixed.totalMinutes).toBe(mixed.segments.reduce((n, s) => n + s.minutes, 0));
 		expect(mixed.segments[1]).toMatchObject({ id: '', name: '', minutes: 60 });
 	});
 	it('falls back to project hours then none, keeping the total independent of display mode', () => {
 		const items = [0, 1, 2].map((i) => timed({ project: { path: `${i}.md`, name: String(i), color: 'gray' } }));
-		const share = yearShare(splitTimed([...items, timed()], '2026-01-01', today), []);
+		const share = yearShare([...items, timed()], []);
 		expect(share.mode).toBe('project'); expect(share.totalMinutes).toBe(240);
 		expect(share.segments.reduce((n, s) => n + s.minutes, 0)).toBe(240);
 		expect(share.segments.reduce((n, s) => n + s.percent, 0)).toBe(100);
-		expect(yearShare(splitTimed([timed()], '2026-01-01', today), [])).toEqual({ mode: 'none', totalMinutes: 60, segments: [] });
+		expect(yearShare([timed()], [])).toEqual({ mode: 'none', totalMinutes: 60, segments: [] });
 		expect(yearShare([], categories)).toEqual({ mode: 'none', totalMinutes: 0, segments: [] });
 	});
 });
@@ -123,12 +131,12 @@ describe('annual spans and habits', () => {
 	});
 	it('counts only effective elapsed days and never queries future or out-of-range habit days', () => {
 		const checked = vi.fn(() => true);
-		const row = yearHabitRow(2026, '2026-01-15', { start: '2026-01-10', end: '2026-01-20' }, checked);
+		const row = yearHabitRow(yearMoodGrid(2026, today, () => undefined, stickerOf), '2026-01-15', { start: '2026-01-10', end: '2026-01-20' }, checked);
 		expect(row.months[0]).toMatchObject({ on: 6, active: 6, percent: 100 });
 		expect(row.months[1]!.percent).toBe(0); expect(row.count).toBe(6);
 		expect(row.months[0]!.days[8]).toBe('out'); expect(row.months[0]!.days[15]).toBe('future'); expect(row.months[0]!.days[20]).toBe('out');
 		expect(checked).toHaveBeenCalledTimes(6);
-		expect(yearHabitRow(2028, '2028-12-31', {}, () => true).count).toBe(366);
+		expect(yearHabitRow(yearMoodGrid(2028, today, () => undefined, stickerOf), '2028-12-31', {}, () => true).count).toBe(366);
 	});
 });
 
@@ -304,5 +312,21 @@ describe('year store traversal, cache and read boundaries', () => {
 	it('provides all eleven bilingual entries', () => {
 		const entries = [['本年', 'This year'], ['{y} 年', '{y}'], ['日记 {n} 天', 'Days journaled: {n}'], ['完成待办 {n} 条', 'Tasks done: {n}'], ['日程 {n} 小时', 'Event hours: {n}'], ['期间 {n} 段', 'Spans: {n}'], ['没有记录', 'No entry'], ['没记心情', 'No mood'], ['月度总结', 'Monthly review'], ['{n} 天', '{n} d'], ['还有 {n} 段', '{n} more']];
 		for (const [key, en] of entries) { setLang('zh'); expect(t(key!)).toBe(key); setLang('en'); expect(t(key!)).toBe(en); }
+	});
+	it('keeps attribution scoped to the note and preserves project order when durations are grouped', () => {
+		const h = host([
+			task('2026-01-01', { path: 'A.md' }),
+			task('2026-01-02', { path: 'B.md' }),
+			task('2026-01-03', { path: 'A.md' }),
+			task('2026-01-04', { path: 'A.md', body: '[[C]]' }),
+		]);
+		const vault = vaultHarness();
+		for (const name of ['A', 'B', 'C']) vault.add(name + '.md', '---\ntype: project\nlexdays-category: ' + name + '\n---');
+		h.plugin.projects = new Projects(vault.app);
+		h.plugin.settings.categories = [];
+		const share = () => yearModel(h.plugin, '2026-01-01').share.segments.map((s) => [s.id, s.minutes]);
+		expect(share()).toEqual([['A.md', 120], ['B.md', 60], ['C.md', 60]]);
+		h.plugin.settings.categories = ['C', 'B', 'A'].map((id) => ({ id, name: id, color: 'blue' }));
+		expect(share()).toEqual([['C', 60], ['B', 60], ['A', 120]]);
 	});
 });
