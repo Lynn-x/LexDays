@@ -4,7 +4,7 @@
 
 ## 中文
 
-让你常用的 AI 工具直接在 Obsidian 里帮你登记项目、排日程、记待办。AI 写进去的内容就是 LexDays 1.3.0 能读的普通 Markdown，在手账里马上能看到。
+让你常用的 AI 工具直接在 Obsidian 里帮你登记项目、排日程、记待办。AI 写进去的内容就是 LexDays 1.4.1 能读的普通 Markdown，在手账里马上能看到。
 
 ### 安装
 
@@ -68,7 +68,7 @@ AI 会先列出要写的内容和文件，你确认后才写。不用事事交�
 
 ## English
 
-Lets your AI tool register projects, plan events and add tasks in your Obsidian vault. Everything it writes is plain Markdown that LexDays 1.3.0 reads directly.
+Lets your AI tool register projects, plan events and add tasks in your Obsidian vault. Everything it writes is plain Markdown that LexDays 1.4.1 reads directly.
 
 ### Install
 

@@ -1,5 +1,6 @@
 // Item 157 / 167：「连接」页签（日历同步总控、已连接的日历、添加日历七个入口、其他连接），外部日程进周 / 月视图（只读、参与分栏），双语。
 import { readFileSync } from 'node:fs';
+import type { PluginManifest } from 'obsidian';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +10,7 @@ vi.mock('../src/appearance', () => ({ applyAppearance: vi.fn(), clearAppearance:
 vi.mock('../src/data/toast', () => ({ showToast: vi.fn(), hideToast: vi.fn() }));
 vi.mock('../src/views/PlannerView', () => ({ PLANNER_VIEW: 'planner', PlannerView: class {} }));
 
-import type LexDaysPlugin from '../src/main';
+import LexDaysPlugin from '../src/main';
 import { Actions } from '../src/data/actions';
 import { TaskIndex } from '../src/data/index';
 import { Projects } from '../src/data/projects';
@@ -17,7 +18,7 @@ import { CalDavError, type CalendarInfo } from '../src/data/caldav/client';
 import { externalOn, toExternalEvents, type ExternalEvent } from '../src/data/caldav/external';
 import { CredentialStore, memoryBackend } from '../src/data/caldav/credentials';
 import { addSubscription, removeAccount, removeSubscription } from '../src/data/caldav/sources';
-import type { SourceStatus, SyncSummary } from '../src/data/caldav/sync';
+import { CalDavSync, memoryStateStore, type SourceStatus, type SyncSummary } from '../src/data/caldav/sync';
 import { colorFromHex } from '../src/domain/colors';
 import { placeLanes } from '../src/domain/timeline';
 import { parseIcsEvents } from '../src/domain/ics';
@@ -239,6 +240,87 @@ describe('连接页签：日历同步总控', () => {
 		const feishu = makeHost({}, [baseAccount(), baseAccount({ id: ACC2, preset: 'feishu', username: 'li' })]);
 		vi.spyOn(feishu.host, 'lastSync').mockReturnValue({ ...summary, ok: false, errors: [{ code: 'auth', source: ACC2 }] });
 		expect(connectTab(feishu.host).row('同步状态').descEl.textContent).toContain('飞书日历 CalDAV 专用用户名和密码');
+	});
+
+	it('推回手机日历：首次开启后能选目标，关闭再开保留目标，清空或删除账号后重载不再推送', async () => {
+		const { app } = vaultHarness();
+		const plugin = new LexDaysPlugin(app, {} as PluginManifest);
+		const account = baseAccount({ calendars: [{ url: WORK, name: 'LexDays', color: 'red', enabled: true }] });
+		await plugin.saveData({ ...DEFAULT_SETTINGS, overdueSince: TODAY, caldav: { enabled: true, accounts: [account] } });
+		await plugin.loadSettings();
+		const client = {
+			fetchEvents: async () => [], listLexDaysEventRefs: vi.fn(async () => []),
+			putEvent: vi.fn(async () => ({})), deleteEvent: vi.fn(async () => {}),
+		};
+		vi.spyOn(plugin, 'credentials', 'get').mockReturnValue(new CredentialStore(memoryBackend(), 'vault'));
+		vi.spyOn(plugin, 'caldav', 'get').mockReturnValue(new CalDavSync({
+			client, settings: () => plugin.settings.caldav, password: () => 'pw', store: memoryStateStore(),
+			now: () => new Date(`${TODAY}T04:00:00Z`), timeZone: 'Asia/Shanghai',
+			snapshot: () => [{ identity: 'a', title: '周会', date: TODAY, start: '09:00', end: '10:00' }],
+		}));
+
+		// 走设置页真实的 saveSettings → cleanCalDav → update，不能只断言点击瞬间的对象。
+		const tab = new LexDaysSettingTab(app, plugin);
+		tab.selectTab('connect');
+		const draw = () => renderDefs((tab.getSettingDefinitions() as unknown as Def[]).filter((d) => d.type === 'group'));
+		let page = draw();
+		vi.spyOn(tab, 'update').mockImplementation(() => { page = draw(); });
+		const save = vi.spyOn(plugin, 'saveSettings');
+		const change = async (act: () => void) => {
+			save.mockClear();
+			act();
+			expect(save).toHaveBeenCalledOnce();
+			await save.mock.results[0]!.value;
+		};
+		const toggle = () => page.find('推回手机日历', 'checkbox-container');
+		const target = () => page.find('推送到', 'select');
+		const reload = async () => { await plugin.loadSettings(); page = draw(); };
+		const expectNoPush = async () => {
+			expect((await plugin.caldav.syncNow()).ok).toBe(true);
+			expect(client.listLexDaysEventRefs).not.toHaveBeenCalled();
+			expect(client.putEvent).not.toHaveBeenCalled();
+			expect(client.deleteEvent).not.toHaveBeenCalled();
+		};
+
+		expect(page.rows.has('推送到')).toBe(false);
+		await change(() => toggle().flip!(true));
+		expect(toggle().checked).toBe(true);
+		expect(page.row('推回手机日历').descEl.textContent).toContain('专属空日历');
+		expect(target().children.map((o) => o.textContent)).toEqual(['选择日历', 'Apple iCloud · LexDays']);
+		const value = target().children[1]!.value;
+		await reload();
+		expect(target().value).toBe('');
+		await expectNoPush();
+
+		await change(() => target().change!(value));
+		await reload();
+		expect(plugin.settings.caldav).toMatchObject({ pushEnabled: true, pushAccountId: ACC, pushCalendarUrl: WORK });
+		await change(() => toggle().flip!(false));
+		expect(toggle().checked).toBe(false);
+		expect(page.rows.has('推送到')).toBe(false);
+		await reload();
+		await expectNoPush();
+		await change(() => toggle().flip!(true));
+		expect(target().value).toBe(value);
+		expect((await plugin.caldav.syncNow()).created).toBe(1);
+		expect(client.putEvent).toHaveBeenCalledOnce();
+		client.listLexDaysEventRefs.mockClear();
+		client.putEvent.mockClear();
+
+		await change(() => target().change!(''));
+		await reload();
+		expect(plugin.settings.caldav).toMatchObject({ pushEnabled: true, pushAccountId: '', pushCalendarUrl: '' });
+		expect(target().value).toBe('');
+		await expectNoPush();
+		await change(() => target().change!(value));
+		const deleteAccount = () => press(openPage(page.page(ACC)).find('删除此账号', 'button'));
+		await deleteAccount();
+		await deleteAccount();
+		await reload();
+		expect(plugin.settings.caldav).toMatchObject({ accounts: [], pushEnabled: false, pushAccountId: '', pushCalendarUrl: '' });
+		expect(page.rows.has('推回手机日历')).toBe(false);
+		expect(page.rows.has('推送到')).toBe(false);
+		await expectNoPush();
 	});
 
 	it('推回手机日历：有可写日历才出现；只能选一个目标，格式「账号 · 日历」，只读日历不在里面', async () => {

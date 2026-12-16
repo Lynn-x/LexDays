@@ -1,7 +1,7 @@
 ---
 name: lexdays
 description: >-
-  Plan and record work in an Obsidian vault that uses the LexDays planner (1.3.0): register or update a
+  Plan and record work in an Obsidian vault that uses the LexDays planner (1.4.1): register or update a
   coding project as a LexDays project note, and add events, recurring events, tasks, multi-day spans and
   My 100 yearly wishes as Markdown that LexDays reads directly. Use when the user mentions LexDays,
   their Obsidian planner or journal, "add this project to my planner", "schedule", "plan my week",

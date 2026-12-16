@@ -1,5 +1,25 @@
 # Release notes / 版本说明
 
+## LexDays 1.4.1
+
+### 中文
+
+修复：首次开启「推回手机日历」开关时会自动弹回关闭、无法选择目标日历的问题。
+
+### English
+
+Fixed an issue where turning on "Push back to phone calendar" for the first time would snap back to off before you could pick a target calendar.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+6ef6522e453847bdd8f3603665c4f71fcf27e1f701e058f052599559a106cc02  main.js
+24c01aaebd9eede101f29aea7d7855b724f259c88f6dd129ea4ca0a1ff51155b  manifest.json
+f5a6ccb1b217891e7ca8a85250fd7c7f3a350d3820f0b2b2440462015d29ebdc  styles.css
+```
+<!-- release-sha256:end -->
+
 ## LexDays 1.4.0
 
 ### 中文

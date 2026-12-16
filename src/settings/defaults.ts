@@ -187,7 +187,7 @@ export function cleanCalDav(value: unknown): CalDavSettings {
 		enabled: v.enabled === true,
 		accounts,
 		subscriptions: cleanSubscriptions(v.subscriptions),
-		pushEnabled: v.pushEnabled === true && pushOk,
+		pushEnabled: v.pushEnabled === true,
 		pushAccountId: pushOk ? pushAccountId : '',
 		pushCalendarUrl: pushOk ? pushCalendarUrl : '',
 		pushHorizonDays: intIn(v.pushHorizonDays, CALDAV_WINDOW.future, 1, CALDAV_WINDOW.max),
