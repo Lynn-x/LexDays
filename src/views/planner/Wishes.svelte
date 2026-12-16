@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type LexDaysPlugin from '../../main';
 	import { loadWishes, saveWish } from '../../data/my100';
-	import { categoryOf, displayTags, projectCategory } from '../../domain/category';
+	import { categoryOf, displayTags, projectCategory, categoryTone } from '../../domain/category';
 	import { wishSlots, WISH_COUNT, type Wish } from '../../domain/my100';
 	import { plainLinks } from '../../data/projects';
 	import { t } from '../../i18n';
@@ -84,7 +84,7 @@
 			{@const parts = displayTags(wish?.text ?? '', plugin.settings.categories)}
 			{@const title = plainLinks(parts.text.replace(/\s*\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]\s*$/, (link, target: string) =>
 				(owner ? plugin.projects.resolve(target) === owner : target === project) ? '' : link).trim() || parts.text)}
-			<div class="lp-w100-row lp-pc-{category?.color ?? 'gray'}" class:is-done={wish?.done} class:is-editing={editing === i + 1}>
+			<div class="lp-w100-row lp-pc-{categoryTone(category)}" class:is-done={wish?.done} class:is-editing={editing === i + 1}>
 				<span class="lp-w100-no">{String(i + 1).padStart(2, '0')}</span>
 				{#if wish?.text && editing !== i + 1}
 					<input type="checkbox" class="task-list-item-checkbox" checked={wish.done} aria-label={wish.done ? t('标为没做完') : t('做完')}
@@ -114,7 +114,7 @@
 							disabled={toggling || !data} onclick={() => edit(i + 1)}>{@render content()}</button>
 					{/if}
 					{#if project}
-						<span class="lp-tdo-pj lp-pc-{ownerCategory?.color ?? 'gray'}"><span>{project}</span></span>
+						<span class="lp-tdo-pj lp-pc-{categoryTone(ownerCategory)}"><span>{project}</span></span>
 					{:else if category}
 						<span class="lp-pj-dot" title={category.name}></span>
 					{/if}

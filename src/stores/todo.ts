@@ -1,7 +1,7 @@
 import type LexDaysPlugin from '../main';
 import { INBOX_NOTE_PATH, type Task } from '../data/index';
 import { addDays, addMonths, todayYmd, weekStart, weekNumber, weekday, numericMonthDay } from '../domain/dates';
-import { projectCategory } from '../domain/category';
+import { projectCategory, categoryTone } from '../domain/category';
 import { isOverdue } from '../domain/rules';
 import { isDone, isOpen } from '../domain/task';
 import { t, words } from '../i18n';
@@ -36,7 +36,7 @@ function projectGroups(plugin: LexDaysPlugin, rows: Task[]): TodoGroup[] {
 		if (!owners.length) unassigned.rows.push(task);
 		for (const p of owners) {
 			const group = byProject.get(p.path) ?? { key: p.path, title: p.shortName || p.name,
-				tone: projectCategory(p, plugin.settings.categories)?.color ?? 'gray', rows: [] };
+				tone: categoryTone(projectCategory(p, plugin.settings.categories)), rows: [] };
 			group.rows.push(task);
 			byProject.set(p.path, group);
 		}

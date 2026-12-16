@@ -93,17 +93,12 @@ const EN: Record<string, string> = {
 	'多个标题用逗号分隔；仍兼容五年日记': 'Separate headings with commas; the legacy five-year heading is also supported',
 	'Full Calendar 导入': 'Import Full Calendar',
 	'事件文件夹': 'Event folder',
-	'扫描并预览导入': 'Scan and preview import',
 	'导入': 'Import',
-	'Full Calendar 导入预览': 'Full Calendar import preview',
 	'扫描文件': 'Files scanned',
 	'待写入日程': 'Events to import',
 	'跨天期间': 'Multi-day spans',
 	'已存在跳过': 'Already present',
 	'不匹配跳过': 'Unsupported files',
-	'只向对应日期笔记补充记录，原文件夹保持不变。': 'Only adds records to the corresponding daily notes. The source folder stays unchanged.',
-	'全天事件的结束日期不包含当天；15 日至 18 日表示 15–17 日。': 'All-day end dates are exclusive: the 15th to the 18th covers the 15th–17th.',
-	'导入说明': 'Import details',
 	'已导入 Full Calendar': 'Imported Full Calendar',
 	'请选择库内的事件文件夹': 'Select an event folder inside the vault',
 	'事件文件夹不存在': 'Event folder does not exist',
@@ -140,6 +135,7 @@ const EN: Record<string, string> = {
 	'已新建周记': 'Created weekly note',
 	'打开': 'Open',
 	'默认直接输入回车，按当前时间记入「快速笔记」。': 'Type a note and press Enter to save it under Notes with the current time.',
+	'输入 # 或 [[ 可直接选分类、标签和项目。': 'Type # or [[ to pick categories, tags, or projects.',
 	'同时显示在周视图对应日期内。': 'Also shown on that date in the week view.',
 	'当前为示例数据，结束后恢复你的笔记。': 'This tour uses sample data. Your notes reappear when it ends.',
 	'切换到「记成待办」后输入，添加今日待办。': 'Choose "Make it a task" to add a task for today.',
@@ -153,6 +149,7 @@ const EN: Record<string, string> = {
 	'分类与配色可在设置中修改。': 'Edit categories and colors in Settings.',
 	'展示当天的期间、日程、待办、快速笔记与总结。': "Shows the day's spans, events, tasks, notes, and summary.",
 	'单击条目原地编辑，空白处右键新建待办或日程。': 'Click an item to edit inline; right-click empty space to add tasks or events.',
+	'在「添加待办」里按 Tab 可建子任务。': 'Press Tab in "Add task" to add a subtask.',
 	'单击条目原地编辑，长按空白处新建待办或日程。': 'Tap an item to edit inline; long-press empty space to add tasks or events.',
 	'在空白处横向拖选多天，输入名称新建期间。': 'Drag horizontally across days and type a name to create a span.',
 	'长按某天空白处，选择「新建期间」。': 'Long-press empty space on a day and choose New span.',
@@ -192,6 +189,8 @@ const EN: Record<string, string> = {
 	'整理本周计划': 'Plan the week',
 	'可以开始用了': "You're all set",
 	'更多操作在右键菜单中，触屏长按唤出。': 'More actions are in the right-click menu (long-press on touch).',
+	'按住 Ctrl + 滚轮可缩放手账与侧栏字号。': 'Hold Ctrl/Cmd and scroll to zoom the planner or sidebar.',
+	'设置「连接」可同步日历、安装 AI Skill。': 'Sync calendars and install the AI Skill in Settings → Connect.',
 	'重新查看：右上角「更多」→「新手引导」。': 'Replay anytime from More → Tour at the top right.',
 	'编辑': 'Edit', '改名': 'Rename', '归档': 'Archive', '已归档': 'Archived', '编辑习惯': 'Edit habit',
 	'收集箱': 'Inbox', '展开': 'Expand', '收集箱里隐藏这篇笔记': 'Hide this note from inbox',
@@ -211,6 +210,7 @@ const EN: Record<string, string> = {
 	'记点什么，回车存进今天的日记': "Write a note; Enter saves to today's daily note",
 	'加标签': 'Add tag', '记成待办': 'Make it a task', '保存': 'Save', '新建': 'New', '已结束': 'Ended', '连续': 'Streak',
 	'全天': 'All day', '五年日记': 'Five years', '待办': 'Tasks',
+	'调整栏宽': 'Resize columns',
 	'做完': 'Done', '改期': 'Reschedule', '不做': "Won't do", '打开原笔记': 'Open note',
 	'改日期': 'Change date', '标为已取消': 'Mark as cancelled', '标为没做完': 'Mark as not done',
 	'明天': 'Tomorrow', '下周一': 'Next Monday', '选日期…': 'Pick a date…', '纪要': 'Minutes', '日记': 'Daily note',
@@ -256,13 +256,14 @@ const EN: Record<string, string> = {
 	'字体': 'Fonts', '手写字体': 'Script font', '月份和星期的手写字用哪款': 'Used for handwritten months and weekdays',
 	'用本机装的字体': 'A font installed on this computer', '本机字体名': 'Installed font name',
 	'外观': 'Appearance', '颜色': 'Colors', '跟随主题': 'Follow theme',
+	'日程块样式': 'Event style', '荧光笔': 'Highlighter', '彩墨框': 'Ink frame', '格纹便签': 'Grid sticky',
 	'色板': 'Palette', '纸本水彩': 'Paper Watercolor', '中国传统色': 'Chinese Classic', '晨雾柔彩': 'Morning Mist',
 	'分类': 'Categories', '其他': 'Other', '无分类': 'Uncategorized', '颜色与分类': 'Colors and categories',
-	'添加分类': 'Add category', '分类名称': 'Category name', '添加': 'Add',
+	'添加分类': 'Add category', '自定义颜色': 'Custom color', '色号': 'Hex code', '分类名不能全是数字（Obsidian 标签不支持纯数字）': 'Category names can’t be only numbers (Obsidian tags don’t allow it)', '已经有同名分类了': 'A category with this name already exists', '分类名只能包含文字、数字、下划线或短横线': 'Category names can only contain letters, numbers, underscores or hyphens', '分类名称': 'Category name', '添加': 'Add',
 	'色块点选显示分类名称': 'Show category names in dot picker', '拖选新建期间时，在每个分类色点后同时显示对应的分类名称': 'Display each category name next to its color dot when creating a span',
 	'{name} {hours} 小时（{p}%）': '{name} {hours}h ({p}%)',
 	'跟随主题的强调色和配色': "Uses your theme's accent and colors",
-	'大小': 'Size', '侧栏的字整体放大或缩小，比例不变': 'Scale all sidebar text, keeping proportions', '手账大小': 'Planner size', '周视图的字整体放大或缩小，比例不变': 'Scale all week view text, keeping proportions',
+	'大小': 'Size', '侧栏的字整体放大或缩小，比例不变': 'Scale all sidebar text, keeping proportions', '手账大小': 'Planner size', '手账的字整体放大或缩小，比例不变': 'Scale all planner text, keeping proportions',
 	'中缝折痕': 'Center fold', '左右两页中间画一道淡折痕': 'A faint fold between the two pages',
 	'周六周日着色': 'Color weekends', '周六用蓝，周日和节假日用红（取主题的红、蓝）': "Saturdays use your theme's blue; Sundays and holidays use its red",
 	'用红色做强调色': 'Red accent', '关掉时用主题的强调色': "Off: use the theme's accent",
@@ -306,6 +307,89 @@ const EN: Record<string, string> = {
 	'做完 {n}': '{n} done', '没做完 {n}': '{n} open', '日程 {n}': 'Events {n}', '{n} 次': '{n} events', '{h} 小时': '{h} h',
 	'最近 {d}': 'Last {d}', '{n} 天没动': 'No activity for {n} days', '全部': 'All', '只看没做完的': 'Open only',
 	'没有日期': 'No date', '更早': 'Earlier', '还有 {n} 个': '{n} more',
+	'配合 AI 工具使用': 'AI Skill', '安装 Skill': 'Install Skill',
+	'让你的 AI 工具按 LexDays 格式登记项目、规划日程与愿望，并写进手账': 'Let your AI tool register projects, plan schedules, and write directly to your LexDays notes.',
+	'帮我安装这个 LexDays Skill：{url}': 'Install this LexDays Skill for me: {url}',
+	'直接发给你的 AI 工具': 'Send to your AI tool', '复制指令': 'Copy prompt', '已复制，发给你的 AI 工具即可安装': 'Copied. Send it to your AI tool to install.',
+	'用终端一行安装': 'Install from the terminal', '复制命令': 'Copy command', '已复制': 'Copied', '已复制终端命令': 'Terminal command copied',
+	'手动下载离线包': 'Download manually', '解压后放进 AI 工具的 Skills 文件夹': "Unzip it into your AI tool's skills folder.",
+	'下载压缩包（zip）': 'Download zip', '无法复制，请手动选中文字复制': 'Could not copy. Select the text and copy it manually.',
+	'日历同步（苹果 / 安卓）': 'Calendar sync (Apple / Android)',
+	'在手账里显示手机日历的日程，也能把手账日程放进手机日历': 'Show phone calendar events in your planner, and add planner events to your phone calendar.',
+	'已开启': 'On', '未开启': 'Off', '账户': 'Account', '开启日历同步': 'Enable calendar sync',
+	'服务商': 'Provider', '其他日历服务': 'Other calendar service',
+	'企业微信': 'WeCom', '飞书': 'Feishu / Lark', '钉钉': 'DingTalk',
+	'在企业微信「日程 → 右上角设置 → 同步至其他日历」获取用户名和密码': 'In WeCom, open Calendar → Settings (top right) → Sync to other calendars to get your username and password.',
+	'在飞书「设置 → 日历 → CalDAV 同步配置」生成专用用户名和密码': 'In Feishu, open Settings → Calendar → CalDAV sync to create a username and password for LexDays.',
+	'在钉钉日历「日历设置 → CalDAV 同步」生成专用用户名和密码': 'In DingTalk Calendar, open Calendar settings → CalDAV sync to create a username and password for LexDays.',
+	'登录 account.apple.com → 登录与安全 → App 专用密码，生成 16 位专用密码；账号填 Apple ID 邮箱': 'Sign in at account.apple.com → Sign-In and Security → App-Specific Passwords and create a 16-character password. Use your Apple ID email as the username.',
+	'支持安卓 DAVx5、坚果云、Fastmail 等；安卓用户也可在企微/飞书/钉钉里开启同步到系统日历': 'Works with DAVx5 on Android, Jianguoyun, Fastmail, and similar services. On Android, you can also turn on system calendar sync in WeCom, Feishu, or DingTalk.',
+	'服务器地址': 'Server address', '账号': 'Username', '密码': 'Password',
+	'只保存在这台设备上，不写进笔记库': 'Saved only on this device, never in your vault.',
+	'连接': 'Connect', '连接并获取日历列表': 'Connect and get calendars', '正在连接…': 'Connecting…',
+	'找到 {n} 个日历': 'Found {n} calendars', '请先填写账号和密码': 'Enter your username and password first.',
+	'请填写服务器地址': 'Enter the server address.',
+	'账号或密码不对，请确认使用的是 Apple App 专用密码': 'Wrong username or password. Make sure you are using an Apple app-specific password.',
+	'账号或密码不对，请确认在企业微信「日程 → 同步至其他日历」里复制了最新生成的密码': 'Wrong username or password. In WeCom, open Calendar → Sync to other calendars and copy the newest password.',
+	'账号或密码不对，请确认使用的是飞书日历 CalDAV 专用用户名和密码': 'Wrong username or password. Make sure you are using the CalDAV username and password from Feishu Calendar.',
+	'账号或密码不对，请确认使用的是钉钉日历 CalDAV 专用用户名和密码': 'Wrong username or password. Make sure you are using the CalDAV username and password from DingTalk Calendar.',
+	'账号或密码不对，请检查用户名和密码': 'Wrong username or password. Check them and try again.',
+	'连不上服务器，请检查网络和服务器地址': "Can't reach the server. Check your network and the server address.",
+	'这个地址不是日历服务器，请检查服务器地址': "This address isn't a calendar server. Check the server address.",
+	'找不到这个日历，请重新连接': 'Calendar not found. Connect again.',
+	'有日程刚在别处改过，下次同步会再试': 'An event was just changed somewhere else. It will be tried again at the next sync.',
+	'没有读到本地日程，为防误删，这次没有删除手机日历里的日程': 'No planner events were found, so nothing was deleted from your phone calendar this time.',
+	'只支持 https:// 开头的地址': 'Only https:// addresses are supported.',
+	'日历服务器暂时出错，稍后会自动重试': 'The calendar server had a problem. LexDays will try again later.',
+	'显示的日历': 'Calendars to show', '推送到手机日历': 'Add to phone calendar', '推送日程到': 'Add events to',
+	'不推送（只看外部日历）': "Don't add (view calendars only)",
+	'建议在手机日历里新建一个叫 LexDays 的日历，插件只管理自己同步过去的日程，不会动你原有的日程': 'Create a calendar named LexDays on your phone first. LexDays only manages the events it adds there and never changes your other events.',
+	'同步': 'Sync', '同步间隔': 'Sync every', '{n} 分钟': '{n} minutes', '同步状态': 'Status',
+	'立即同步': 'Sync now', '同步中…': 'Syncing…', '还没有同步过': 'Not synced yet', '还没有保存密码': 'No password saved yet',
+	'上次同步 {time}：取回 {a} 条': 'Last synced {time}: {a} received', '上次同步 {time}：取回 {a} 条，推送 {b} 条': 'Last synced {time}: {a} received, {b} sent',
+	'上次同步 {time}：{error}': 'Last synced {time}: {error}',
+	'来自「{name}」': 'From {name}',
+	// 设置页（Item 167：五个页签）
+	'常规': 'General', '默认视图': 'Default view', '周视图样式': 'Week view style', '今日侧栏': 'Today sidebar',
+	'收集箱排除的文件夹': 'Inbox excluded folders', '每行一个': 'One per line', '多个用逗号分隔': 'Separate with commas',
+	'版面与缩放': 'Layout and zoom', '纸本样式': 'Paper style', '周六用蓝，周日和节假日用红': 'Saturdays in blue; Sundays and holidays in red',
+	'红色强调': 'Red accent', '月份和星期用英文手写体': 'Handwritten English months and weekdays', '用于月份和星期': 'Used for months and weekdays',
+	'用于待办、日程、笔记等你写的内容；留空跟随界面字体': 'Used for your tasks, events, and notes. Leave blank to use the interface font.',
+	'留空跟随界面字体': 'Leave blank to use the interface font', '色板与分类': 'Palette and categories', '新建期间时显示分类名': 'Show category names when creating a span',
+	'项目笔记': 'Project notes', '总览页显示': 'Overview', '卡片与详情': 'Cards and details',
+	'目录结构': 'Folder structure', '已有笔记留在原处': 'Existing notes stay where they are',
+	'跨月的一周归到周四所在的月份；已有笔记不移动': "A week that spans two months goes under the month of its Thursday. Existing notes don't move.",
+	'新习惯存到 {folder}；已有习惯留在原处': 'New habits go in {folder}. Existing habits stay where they are.',
+	'当前路径': 'Current location', '周记与月记': 'Weekly and monthly notes', '习惯与日程': 'Habits and events',
+	'连续几天的日记带同一个标签，月历上连成一条': 'When consecutive daily notes share the tag, the month view joins them into one bar',
+	'留空用默认模板；可用 {{title}}、{{date}}、{{date:YYYY-MM}}、{{week}}、{{month}}、{{year}}': 'Leave blank to use the default template. You can use {{title}}, {{date}}, {{date:YYYY-MM}}, {{week}}, {{month}}, and {{year}}.',
+	'AI 助手': 'AI assistant', '让 AI 工具把项目、日程和愿望写进手账': 'Let your AI tool add projects, events, and wishes to your planner.',
+	'用终端安装': 'Install from the terminal', '手动下载': 'Download manually', '无法复制': "Couldn't copy",
+	'扫描并预览': 'Scan and preview', '预览': 'Preview', '确认导入': 'Import',
+	'只往对应日期的日记里加，原文件夹不动': 'Adds to the daily notes for those dates; the source folder stays unchanged.', '全天事件的结束日不含当天': 'All-day end dates are exclusive',
+	'已导入 {n} 条': '{n} imported',
+	// 连接页签
+	'日历同步': 'Calendar sync', '外部日历的日程显示在周视图和月视图里': 'Show events from other calendars in the week and month views',
+	'手动': 'Manually', '推回手机日历': 'Add events to phone calendar',
+	'建议先在手机日历新建一个「LexDays」专属空日历再选它；只维护插件写入的日程，不碰原有日程': 'Create an empty calendar named “LexDays” on your phone first, then choose it here. LexDays only manages the events it adds and never touches your existing events.',
+	'推送到': 'Add to', '选择日历': 'Choose a calendar', '其他连接': 'Other connections',
+	'连接并获取日历': 'Connect and get calendars', '来源标签': 'Source label', '显示在每条日程旁': 'Shown next to each event',
+	'只保存在本机钥匙串，不写进笔记库': 'Saved only in this device’s keychain, never in your vault.',
+	'未连接': 'Not connected', '已选 {n} 个日历': '{n} calendars selected', '已选 {n} 个日历 · {m} 条': '{n} calendars · {m} events',
+	'账号或密码不对': 'Wrong username or password', '连不上服务器': "Can't reach server", '同步出错': 'Sync error',
+	'日历': 'Calendars', '删除此账号': 'Delete account', '本机保存的密码会一起清除': 'The password saved on this device is removed too.', '确认删除': 'Confirm delete',
+	'滴答清单': 'TickTick', '类型': 'Type',
+	'在滴答清单「设置 → 关联与导入 → 订阅滴答清单」开启并复制链接（只读）': 'In TickTick, open Settings → Integrations & Import → Calendar Subscription, turn it on, and copy the link (read-only).',
+	'粘贴 .ics 或 webcal:// 链接': 'Paste an .ics or webcal:// link', '订阅链接': 'Subscription link', '请粘贴订阅链接': 'Paste the subscription link.',
+	'正在添加…': 'Adding…', '更新': 'Update', '已更新，取到 {n} 条': 'Updated: {n} events', '启用': 'Enabled', '已暂停': 'Paused',
+	'删除订阅': 'Delete subscription', '本机保存的链接会一起清除': 'The link saved on this device is removed too.',
+	'链接已失效，请重新复制': 'This link no longer works. Copy it again.', '链接已失效': 'Link expired', '这个链接不是日历订阅': "This link isn't a calendar subscription.",
+	'只支持 https:// 或 webcal:// 开头的链接': 'Only https:// or webcal:// links are supported.',
+	'服务器或账号改了，请重新输入密码': 'The server or username changed. Enter the password again.', '请输入密码': 'Enter the password.',
+	'已连接的日历': 'Connected calendars', '添加日历': 'Add calendar', '其他 CalDAV': 'Other CalDAV', 'URL 订阅': 'URL subscription', 'ICS 订阅': 'ICS subscription', '日历订阅': 'Calendar subscription',
+	'服务器地址里不要带账号和密码': 'Don’t put a username or password in the server address.', '{n} 条': '{n} events',
+	'添加子任务': 'Add subtask', '子任务': 'Subtask', '已添加子任务': 'Subtask added',
+	'子任务 {d}/{n}': 'Subtasks {d}/{n}',
 };
 
 /** 中文原文就是键：从同一份词条导出双语字典，避免维护第二份键清单。 */
@@ -319,6 +403,16 @@ const PRESET_CATEGORIES = new Set(['工作', '生活', '个人']);
 /** 只用于首装：分类 id 由首装语言固定，切换显示语言不改用户分类。 */
 export function categoryNames(l: Lang): string[] {
 	return ['工作', '生活', '个人'].map((key) => translations[l][key]!);
+}
+
+/** 外部日程行尾的来源简称：内置服务商用品牌简称，其他 CalDAV 服务叫「日历」，滴答清单订阅叫「滴答」，其他订阅叫「订阅」。 */
+export function calendarSourceName(preset: string): string | undefined {
+	const names: Record<string, [string, string]> = {
+		wecom: ['企微', 'WeCom'], feishu: ['飞书', 'Feishu'], dingtalk: ['钉钉', 'DingTalk'], icloud: ['iCloud', 'iCloud'], custom: ['日历', 'Calendar'],
+		dida365: ['滴答', 'TickTick'], ics: ['订阅', 'ICS'],
+	};
+	const pair = names[preset];
+	return pair ? pair[lang === 'zh' ? 0 : 1] : undefined;
 }
 
 /** 内置预设分类名在界面显示层跟随当前语言（工作/生活/个人 → Work/Life/Personal），不改动已存 id 与用户自定义名。 */
@@ -348,9 +442,14 @@ export function storageDefaults(l: Lang) {
 	};
 }
 
+/** 同一句中文在某处要换个英文说法：命令面板里的「新手引导」 */
+const EN_IN: Record<'command', Record<string, string>> = {
+	command: { '新手引导': 'Take the tour' },
+};
+
 /** 取当前语言的界面文字；没收录的原样返回（方便发现漏了哪句）。{n} 之类按 vars 替换 */
 export function t(zh: string, vars?: Record<string, string | number>, context?: 'command'): string {
-	let s = lang === 'zh' ? zh : (context === 'command' && zh === '新手引导' ? 'Take the tour' : EN[zh] ?? zh);
+	let s = lang === 'zh' ? zh : (context ? EN_IN[context][zh] : undefined) ?? EN[zh] ?? zh;
 	if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
 	return s;
 }

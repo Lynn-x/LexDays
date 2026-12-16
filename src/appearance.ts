@@ -1,11 +1,33 @@
 // 外观设置落成 body 上的类和 CSS 变量（styles.src.css 开头的约定；日记模板设计第十五节）。插件卸载时全部去掉。
 import type { LexDaysSettings } from './settings/tab';
+import { cleanScheduleStyle, SCHEDULE_STYLES } from './settings/defaults';
+import { customToneCss } from './domain/colors';
 
 const CLASSES = ['planner-fold', 'planner-weekend', 'planner-accent-red', 'planner-script', 'planner-no-lunar',
-	'planner-script-herr', 'planner-script-corinthia', 'planner-script-greatvibes', 'planner-script-local', 'planner-ink-bold'];
+	'planner-script-herr', 'planner-script-corinthia', 'planner-script-greatvibes', 'planner-script-local', 'planner-ink-bold',
+	...SCHEDULE_STYLES.map(scheduleStyleClass)];
 const VARS = ['--planner-cn-font', '--planner-number-font', '--planner-script-font', '--lp-side-zoom', '--lp-main-zoom', '--planner-ink-scale'];
 
+/** 时间轴日程块样式落成的类名（lp-bs-highlighter / lp-bs-frame / lp-bs-sticky）；导出时同一个类也挂到导出容器上 */
+export function scheduleStyleClass(style: unknown): string {
+	return `lp-bs-${cleanScheduleStyle(style)}`;
+}
+
 const MARKER_ID = 'lp-marker-defs';
+const TONE_ID = 'lp-custom-tones';
+
+/** 分类自定义色：每个窗口一份 <style>，规则只定 --lp-pc；视图、导出都从同一份样式取色。没有自定义色就去掉。 */
+export function applyCustomTones(doc: Document, categories: readonly { customColor?: string }[]): void {
+	const css = customToneCss(categories.flatMap((c) => (c.customColor ? [c.customColor] : [])));
+	let el = doc.getElementById(TONE_ID);
+	if (!css) { el?.remove(); return; }
+	if (!el) {
+		el = doc.createElement('style');
+		el.id = TONE_ID;
+		doc.head.appendChild(el);
+	}
+	if (el.textContent !== css) el.textContent = css;
+}
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -54,6 +76,7 @@ export function applyAppearance(doc: Document, s: LexDaysSettings, showLunar: bo
 	const b = doc.body;
 	b.setAttribute('data-lp-palette', s.colorPalette);
 	ensureMarkerFilters(doc);
+	applyCustomTones(doc, s.categories);
 	b.removeClasses(CLASSES);
 	const on: string[] = [];
 	if (s.fold) on.push('planner-fold');
@@ -63,6 +86,7 @@ export function applyAppearance(doc: Document, s: LexDaysSettings, showLunar: bo
 	if (!showLunar) on.push('planner-no-lunar');
 	if (s.inkBold) on.push('planner-ink-bold');
 	if (s.scriptFont !== 'mrs') on.push(`planner-script-${s.scriptFont}`);
+	on.push(scheduleStyleClass(s.scheduleStyle));
 	b.addClasses(on);
 	const set = (k: string, v: string) => b.setCssProps({ [k]: v });
 	// 整体缩放：百分比 → 倍数；100% 时不设，走样式里的默认 1
@@ -78,6 +102,7 @@ export function applyAppearance(doc: Document, s: LexDaysSettings, showLunar: bo
 export function clearAppearance(doc: Document): void {
 	doc.body.removeAttribute('data-lp-palette');
 	doc.getElementById(MARKER_ID)?.remove();
+	doc.getElementById(TONE_ID)?.remove();
 	doc.body.removeClasses(CLASSES);
 	for (const v of VARS) doc.body.setCssProps({ [v]: '' });
 }

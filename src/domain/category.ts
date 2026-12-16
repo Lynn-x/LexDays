@@ -1,4 +1,4 @@
-import { colorKey, type ColorKey } from './colors';
+import { cleanHex, colorKey, type ColorKey, type Tone } from './colors';
 import { parseTaskLine } from './task';
 import { categoryNames, t } from '../i18n';
 
@@ -8,6 +8,24 @@ export interface Category {
 	id: string;
 	name: string;
 	color: ColorKey;
+	/** 自定义色（#rrggbb 小写）；有它就不用色槽 color，色槽仍保留，清掉自定义色就回到色板。 */
+	customColor?: string;
+}
+
+/** 分类在界面上的颜色：有自定义色用自定义色，否则用色槽；无分类是铅笔灰。 */
+export function categoryTone(category: Pick<Category, 'color' | 'customColor'> | null | undefined): Tone {
+	return (category?.customColor ? cleanHex(category.customColor) : undefined) ?? category?.color ?? 'gray';
+}
+
+export type CategoryIdError = 'digits' | 'duplicate' | 'invalid';
+
+/** 新分类 id 能不能用：Obsidian 标签不能全是数字，只能含文字、数字、下划线、短横线；不区分大小写不能重名。 */
+export function categoryIdError(raw: string, existing: readonly Pick<Category, 'id'>[]): CategoryIdError | undefined {
+	const id = raw.trim().replace(/^#/, '');
+	if (/^\p{N}+$/u.test(id)) return 'digits';
+	if (!/^[\p{L}\p{N}_-]+$/u.test(id)) return 'invalid';
+	if (existing.some((c) => c.id.toLowerCase() === id.toLowerCase())) return 'duplicate';
+	return undefined;
 }
 
 export function defaultCategories(lang: 'zh' | 'en'): Category[] {
@@ -26,7 +44,9 @@ export function cleanCategories(raw: unknown): Category[] {
 		const color = colorKey(v.color);
 		if (!/^[\p{L}\p{N}_-]+$/u.test(id) || !/[^\d]/u.test(id) || !color || seen.has(id.toLowerCase())) return [];
 		seen.add(id.toLowerCase());
-		return [{ id, name: typeof v.name === 'string' && v.name.trim() ? v.name.trim() : id, color }];
+		const name = typeof v.name === 'string' && v.name.trim() ? v.name.trim() : id;
+		const customColor = cleanHex(v.customColor);
+		return [customColor ? { id, name, color, customColor } : { id, name, color }];
 	});
 }
 

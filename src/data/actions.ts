@@ -5,7 +5,7 @@ import { addDays, diffDays, hhmm, todayYmd } from '../domain/dates';
 import { getLang, monthDay, t } from '../i18n';
 import type { LexDaysSettings } from '../settings/tab';
 import { INBOX_NOTE_PATH, type Task, type TaskIndex } from './index';
-import { addSectionEntry, changeSectionEntry, ensureEntryHeading, sectionEntryLine, editLine, insertAfterBlock, insertUnderHeading, insertUnderHeadingBefore, removeLine, replaceBlock, setFirstParagraph, splitLines, takeBlock, withProjectLink, type FileMemo, type SectionEntry, type SectionEntryChange } from '../domain/note';
+import { addSectionEntry, addSubLine, changeSectionEntry, editSubLine, removeSubLine, toggleSubLine, type SubTask, ensureEntryHeading, sectionEntryLine, editLine, insertAfterBlock, insertUnderHeading, insertUnderHeadingBefore, removeLine, replaceBlock, setFirstParagraph, splitLines, takeBlock, withProjectLink, type FileMemo, type SectionEntry, type SectionEntryChange } from '../domain/note';
 import { movedSchedule, parseScheduleLine, scheduleLine, setScheduleTimes, type Schedule } from '../domain/schedule';
 import { renameSpanTag, spanTag } from '../domain/spans';
 import { isOpen, isDone, isCancelled, locateLine, markCancelled, markDone, markOpen, memoLines, newTaskLine, nextInstanceLine, parseTaskLine, removeDue, setDescription, setDue, setRepeat, setText, setTime } from '../domain/task';
@@ -13,7 +13,7 @@ import { appendRule, changeOccurrence, recurringLine, withSeriesTitle, withUntil
 import { nextDate, parseRepeat } from '../domain/repeat';
 import { LineChangedError, type Tx, Writer } from './writer';
 import { habitNote, toggleInList } from '../domain/habit';
-import { tagsOf, withCategoryTag, withCategoryTags, withSpanCategory } from '../domain/category';
+import { categoryOf, extractTags, projectCategory, tagsOf, withCategoryTag, withCategoryTags, withSpanCategory } from '../domain/category';
 import { frequencyForLanguage, propertyKey, scalarProperty, setScalarProperty } from '../domain/properties';
 import { cleanProjectName, DEADLINE_KEYS, noteLang, projectTemplate, STATUS_KEYS, statusOf, statusValue, withGoal, withMilestone, type ProjectStatus } from '../domain/project';
 import { showToast } from './toast';
@@ -489,6 +489,28 @@ export class Actions {
 		return this.run(t('已删除'), (tx) => tx.modify(this.file(task.path), (c) => takeBlock(c, task.line, this.currentRaw(task))?.content ?? null));
 	}
 
+	// ---------- 子待办：父待办下面缩进的行。先核对父待办那一行和子行本身，再只动那一行 ----------
+
+	/** 子待办 [ ] ↔ [x]；和勾选待办一样不出提示 */
+	toggleSubtask(task: Task, sub: SubTask): Promise<boolean> {
+		return this.run(null, (tx) => tx.modify(this.file(task.path), (c) => toggleSubLine(c, task.line, this.currentRaw(task), sub.line, sub.raw)));
+	}
+
+	addSubtask(task: Task, text: string): Promise<boolean> {
+		if (!text.trim()) return Promise.resolve(true);
+		return this.run(t('已添加子任务'),
+			(tx) => tx.modify(this.file(task.path), (c) => addSubLine(c, task.line, this.currentRaw(task), text)));
+	}
+
+	editSubItem(task: Task, item: SubTask, text: string): Promise<boolean> {
+		if (!text.trim() || text.trim() === item.text) return Promise.resolve(true);
+		return this.run(t('已改好'), (tx) => tx.modify(this.file(task.path), (c) => editSubLine(c, task.line, this.currentRaw(task), item.line, item.raw, text)));
+	}
+
+	deleteSubItem(task: Task, item: SubTask): Promise<boolean> {
+		return this.run(t('已删除'), (tx) => tx.modify(this.file(task.path), (c) => removeSubLine(c, task.line, this.currentRaw(task), item.line, item.raw)));
+	}
+
 	/** 删掉一条日程（那一行） */
 	deleteSchedule(s: Schedule, path: string): Promise<boolean> {
 		if (s.series) return this.modifyInstance(s, t('已删除'));
@@ -659,8 +681,24 @@ export class Actions {
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : shown ? t('已归到 {p}', { p: shown }) : t('已改好')), async (tx) => {
 			const link = await this.projectLink(tx, shown, task.path, create);
 			clash = link.clash;
-			await this.editTask(tx, task, (l) => { const p = parseTaskLine(l); return p ? setDescription(l, withProjectLink(p.description, shown, isProject, link.linktext)) : null; });
+			const drop = this.staleCategory(shown);
+			await this.editTask(tx, task, (l) => { const p = parseTaskLine(l); const next = p ? setDescription(l, withProjectLink(p.description, shown, isProject, link.linktext)) : null; return next === null ? null : drop(next); });
 		});
+	}
+
+	/**
+	 * 归到一个自己有分类的项目时，行内原来的分类标签会压过项目的颜色（行内分类优先），这里一并去掉；
+	 * 和项目同一个分类的、非分类标签（#Claude）、嵌套标签都不动。项目没有分类、或不归项目时原样返回。
+	 * 之后再用「分类…」给这一行单独指定分类，照样写回行内、照样优先。
+	 */
+	private staleCategory(shown: string | null): (text: string) => string {
+		const categories = this.settings().categories;
+		const target = shown ? projectCategory(this.projects.resolve(shown), categories) : null;
+		if (!target) return (text) => text;
+		return (text) => {
+			const own = categoryOf(extractTags(text), categories);
+			return own && own.id.toLowerCase() !== target.id.toLowerCase() ? withCategoryTag(text, null, categories) : text;
+		};
 	}
 
 	/** 日程归到项目：名字末尾换成 [[项目名]] */
@@ -670,13 +708,14 @@ export class Actions {
 		return this.run(() => (clash ? t('已有同名笔记，没有新建项目') : shown ? t('已归到 {p}', { p: shown }) : t('已改好')), async (tx) => {
 			const link = await this.projectLink(tx, shown, path, create);
 			clash = link.clash;
+			const drop = this.staleCategory(shown);
 			if (s.series) {
-				await this.editSeries(tx, s, (c) => editLine(c, s.line, s.raw, (raw) => withSeriesTitle(raw, withProjectLink(s.title, shown, isProject, link.linktext))));
+				await this.editSeries(tx, s, (c) => editLine(c, s.line, s.raw, (raw) => withSeriesTitle(raw, drop(withProjectLink(s.title, shown, isProject, link.linktext)))));
 				return;
 			}
 			await tx.modify(this.file(path), (c) => editLine(c, s.line, s.raw, (l) => {
 				const p = parseScheduleLine(l);
-				return p ? scheduleLine({ ...p, title: withProjectLink(p.title, shown, isProject, link.linktext) }, s.date) : null;
+				return p ? scheduleLine({ ...p, title: drop(withProjectLink(p.title, shown, isProject, link.linktext)) }, s.date) : null;
 			}));
 		});
 	}

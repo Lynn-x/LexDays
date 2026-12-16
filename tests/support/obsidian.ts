@@ -81,6 +81,7 @@ export class MockElement {
 	hidden = false;
 	click?: () => void | Promise<void>;
 	change?: (value: string) => void;
+	flip?: (value: boolean) => void;
 	attrs: Record<string, string> = {};
 	children: MockElement[] = [];
 	private events = new Map<string, ((...args: unknown[]) => void)[]>();
@@ -154,6 +155,12 @@ export class MockElement {
 		}
 		return out;
 	}
+}
+
+/** 原生提示：记下每条消息，测试按 Notice.messages 断言。 */
+export class Notice {
+	static messages: string[] = [];
+	constructor(public message: string) { Notice.messages.push(message); }
 }
 
 export class Modal {
@@ -251,9 +258,12 @@ export class Setting {
 		const toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
 		const api = {
 			toggleEl,
-			setValue: () => api,
+			setValue: (v: boolean) => { toggleEl.checked = v; return api; },
 			setTooltip: (t: string) => { toggleEl.setAttribute('title', t); return api; },
-			onChange: () => api,
+			onChange: (fn: (v: boolean) => void) => {
+				toggleEl.flip = (v: boolean) => { toggleEl.checked = v; fn(v); };
+				return api;
+			},
 		};
 		cb(api);
 		return this;
@@ -265,6 +275,7 @@ export class Setting {
 		setTooltip: (t: string) => unknown;
 		setCta: () => unknown;
 		setWarning: () => unknown;
+		setDestructive: () => unknown;
 		onClick: (fn: () => void) => unknown;
 	}) => void): this {
 		const buttonEl = this.controlEl.createEl('button');
@@ -275,6 +286,7 @@ export class Setting {
 			setTooltip: (t: string) => { buttonEl.setAttribute('title', t); return api; },
 			setCta: () => { buttonEl.addClass('mod-cta'); return api; },
 			setWarning: () => { buttonEl.addClass('mod-warning'); return api; },
+			setDestructive: () => { buttonEl.addClass('mod-destructive'); return api; },
 			onClick: (fn: () => void) => { buttonEl.click = fn; return api; },
 		};
 		cb(api);
@@ -302,7 +314,8 @@ class MenuItem {
 	checked = false;
 	setChecked(value: boolean) { this.checked = value; return this; }
 	setSection(_section: string) { return this; }
-	setIcon() { return this; }
+	icon?: string;
+	setIcon(icon: string) { this.icon = icon; return this; }
 	setWarning() { return this; }
 	onClick(fn: () => void) { this.click = fn; return this; }
 }

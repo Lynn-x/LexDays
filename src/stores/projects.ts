@@ -2,7 +2,7 @@
 // 全部从内存索引里挑：一次遍历待办和日程，每条的每个链接查一次名字表；结果按索引版本号缓存，打开页面不读盘。
 import type { Task, TaskIndex } from '../data/index';
 import type { Project, Projects } from '../data/projects';
-import { projectCategory, type Category } from '../domain/category';
+import { projectCategory, type Category, categoryTone } from '../domain/category';
 import { diffDays, todayYmd } from '../domain/dates';
 import { nextOpenTask, overdueDays, progressOf, stalledDays, startOf, upcomingNodes, upcomingSchedules, type FeedItem as DomainFeedItem, type ProjectStatus, type UpcomingNode } from '../domain/project';
 import { scheduleMinutes, type Schedule } from '../domain/schedule';
@@ -155,7 +155,7 @@ export function projectsOverview(host: ProjectsHost, today = todayYmd()): Record
 function shareProjects(host: ProjectsHost, today: string): PortfolioProject[] {
 	const map = collect(host, today);
 	return host.projects.list().map((p) => ({ projectPath: p.path, name: p.name, active: p.status === 'active',
-		color: projectCategory(p, host.settings.categories)?.color ?? 'gray', activity: activityOf(host, map.get(p.path), today) }));
+		color: categoryTone(projectCategory(p, host.settings.categories)), activity: activityOf(host, map.get(p.path), today) }));
 }
 
 /** 总览的近 30 天投入占比；与详情共用归集和每日活动缓存，不增加索引遍历或读盘。 */

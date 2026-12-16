@@ -1,5 +1,37 @@
 # Release notes / 版本说明
 
+## LexDays 1.4.0
+
+### 中文
+
+- **同步日历**：可以同时连接 Apple iCloud、企业微信、飞书、钉钉和其他 CalDAV 日历，也能订阅滴答清单或任意日历链接。这些日程会显示在周时间轴、周视图和月视图里，每条后面标出来源。也可以把手账里的日程推送到手机上单独的一个日历。密码和订阅链接只存在这台设备的钥匙串里，不写进笔记库；服务器地址只接受 `https://`。
+- **周时间轴更清爽**：去掉了重复的小时数字和密集的刻钟线，早上 9 点、中午 12 点、傍晚 6 点的线稍深一些。过去的日子变成浅灰，今天的日期用实心圆标出，当前时间用一枚红色小标签标出。日程块默认改成荧光笔样式，也可以在设置里换成彩墨框或格纹便签。几个日程时间重叠时，只有重叠的那一段变窄。有开始和结束时间的待办会带浅底色和细框。待办和日程的标签都放在项目那一行。一小时的日程也显示时间。改了项目，颜色跟着变。
+- **子任务和更顺手的操作**：周视图、今天侧栏和 Todo 页默认展开子任务。在周视图添加待办时按 `Tab`，这一条就成为上一条的子任务。子任务就是 Markdown 里用 Tab 缩进的一行，改期时会跟着上一级一起移动。待办右键菜单更短了，今天侧栏去掉了悬停时多出来的对勾。Todo 页两栏之间的分割线可以拖动调宽，月视图里的项目名不再折行。
+- **设置页分成五页**：常规、外观、连接、项目、存储。「连接」页列出 7 种日历来源，每种都写了设置步骤，在单独打开的设置窗口里也能正常使用。分类可以自己挑颜色，也可以直接输入色号。在快速笔记里输入 `#` 会提示分类和标签。按住 `Ctrl` 滚动鼠标滚轮可以调整手账和侧栏的字号。设置里新增安装 AI Skill 的入口，照着步骤就能装好。新手引导里补上了这几项新操作。
+- **月视图和启动问题修复**：月视图不再只显示 3 个习惯，最多直接显示 5 行，更多的可以在格子里滑动查看，不出现滚动条。修复了习惯名折行后和下一行重叠、里程碑下方空出一大块的问题。周视图里今天的日期重新用实心圆标出。修复了 Obsidian 关闭期间在外部新建的项目笔记，重新打开后不显示的问题。
+
+只有在你添加日历账号或订阅后，LexDays 才会联网，详见[隐私声明](PRIVACY.md)。需要 Obsidian **1.13.0** 或更新版本。
+
+### English
+
+- **Calendar sync**: connect Apple iCloud, WeCom, Feishu, DingTalk and other CalDAV calendars at the same time, or subscribe to TickTick or any calendar link. Their events appear in the week timeline, Week and Month views, each marked with where it came from. You can also send your planner events to a separate calendar on your phone. Passwords and subscription links stay in this device’s keychain and are never written to your vault. Server addresses must start with `https://`.
+- **A cleaner week timeline**: repeated hour numbers and dense quarter-hour lines are gone; the 9 AM, noon and 6 PM lines are slightly darker. Past days turn light gray, today’s date sits in a solid circle and a small red label marks the current time. Events now look like highlighter strokes by default; switch to Ink frame or Grid sticky in Settings. When events overlap, only the overlapping part gets narrower. Tasks with a start and end time get a light fill and a thin outline. Tags on tasks and events sit on the project line. One-hour events keep their time. Changing an event’s project updates its color.
+- **Subtasks and fewer clicks**: Week, the Today sidebar and the Todo page show subtasks by default. While adding a task in Week, press `Tab` to make it a subtask of the one above. A subtask is just a Tab-indented Markdown line and moves with its parent when rescheduled. The task context menu is shorter, and the extra check mark on hover in the Today sidebar is gone. Drag the divider between the two Todo columns to resize them; project names in Month no longer wrap.
+- **Settings in five tabs**: General, Appearance, Connect, Projects and Storage. Connect lists 7 calendar sources, each with setup steps, and works in the separate settings window too. Pick any color for a category or type a color code. Type `#` in a quick note to get category and tag suggestions. Hold `Ctrl` and scroll to change the text size of the planner and sidebar. Settings now shows how to install the AI Skill, step by step. The welcome tour now covers these new shortcuts.
+- **Month view and startup fixes**: Month shows all your habits instead of only 3, up to 5 rows at once; scroll inside the cell for more, with no scrollbar. Fixed habit names that wrapped and overlapped the next row, and a large gap below milestones. Today’s date in Week is in a solid circle again. Fixed project notes created outside Obsidian while it was closed not appearing after reopening.
+
+LexDays only goes online after you add a calendar account or subscription; see [Privacy](PRIVACY.md). Requires Obsidian **1.13.0** or later.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+51e9a7d63176ab0d0d475438826093bfe8617960e97f2ab97e9241353ddd488e  main.js
+626fff98369487cca321529e5357fd8a6776a0ac356d8c72c20e7faf8675c89b  manifest.json
+f5a6ccb1b217891e7ca8a85250fd7c7f3a350d3820f0b2b2440462015d29ebdc  styles.css
+```
+<!-- release-sha256:end -->
+
 ## LexDays 1.3.0
 
 ### 中文
@@ -28,13 +60,13 @@ Requires Obsidian **1.13.0** or later.
 
 ### SHA-256
 
-<!-- release-sha256:start -->
+<!-- historical-sha256:start -->
 ```text
 3ec1fa31b7e3bc30deb567ee0d1ddbcc9d8cf1c58e1464f71098dea5c386d7e3  main.js
 7e21daa1f5c96949cdecbbf5a76dc7548651e605589c8fa2860f6e240692cf5b  manifest.json
 9a9fe2f484fe0614ff25f0fe1d42c18eedebef6fcc7893954cedeadcf5ebb3c3  styles.css
 ```
-<!-- release-sha256:end -->
+<!-- historical-sha256:end -->
 
 ## 1.2.1
 

@@ -817,7 +817,7 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		expect(createSpy).not.toHaveBeenCalled();
 		expect(f.rawApp.vault.getMarkdownFiles()).toHaveLength(fileCountBefore);
 		await mounted.destroy();
-	});
+	}, 30_000); // 本文件第一次打包 Year / Planner 客户端代码，耗时算在这条里
 
 	it('空习惯屏幕态点击「还没有习惯」打开新建习惯弹窗 HabitModal', async () => {
 		const f = await setupVault();
@@ -931,9 +931,12 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 			} else {
 				await toggle();
 			}
+			// 顶栏只有 周 月 年 五年 项目：Todo 打开时点周 / 月换成那个范围的 Todo，不离开 Todo
 			const tabs = host.querySelector('.lp-seg')!.querySelectorAll('span');
+			expect(tabs).toHaveLength(5);
 			tabs[mode === 'week' ? 1 : 0]!.click();
 			bundle.flushSync();
+			expect(host.querySelector('.lp-tdo')).toBeTruthy();
 			tabs[mode === 'week' ? 0 : 1]!.click();
 			bundle.flushSync();
 			expect(host.querySelector('.lp-tdo-group')!.textContent).not.toContain('Fix export margins');
@@ -1069,7 +1072,7 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		});
 		bundle.flushSync();
 
-		// 1. 顶栏 5 个分段顺序：周 · 月 · 年 · 五年 · 项目
+		// 1. 顶栏 5 个分段顺序：周 · 月 · 年 · 五年 · 项目（Todo 在「更多」菜单里）
 		const segLabels = host.querySelector('.lp-seg')!.querySelectorAll('span').map((el) => el.textContent);
 		expect(segLabels).toEqual(['周', '月', '年', '五年', '项目']);
 
@@ -1101,15 +1104,23 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		bundle.flushSync();
 		expect(host.querySelector('.lp-yr-year')?.textContent).toBe('2026');
 
-		// 4. 年视图「更多」菜单不显示「打开周记」，保留导出、新手引导、手账设置
+		// 4. 年视图「更多」菜单：Todo（带勾）在第一项，其余是低频全局操作（导出、新手引导、手账设置），每项都有图标
 		host.querySelector('[aria-label="更多"]')!.click();
-		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', '导出…', '新手引导', '手账设置']);
+		expect(Menu.latest.items.map((i) => [i.title, i.icon, i.checked])).toEqual([
+			['Todo', 'list-todo', false], ['导出…', 'download', false], ['新手引导', 'compass', false], ['手账设置', 'settings-2', false],
+		]);
 		Menu.latest.items[0]!.click!();
 		bundle.flushSync();
 		expect(host.querySelectorAll('.lp-w100-row')).toHaveLength(100);
 		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'year', null, true);
-		host.querySelector('.lp-seg')!.querySelectorAll('span')[4]!.click();
+		const seg = () => host.querySelector('.lp-seg')!.querySelectorAll('span');
+		expect(seg().filter((el) => el.className.includes('is-active')).map((el) => el.textContent)).toEqual(['年']);
+		host.querySelector('[aria-label="更多"]')!.click();
+		expect(Menu.latest.items[0]!.checked).toBe(true);
+		// Todo 打开时点「项目」：换成项目的 Todo，不离开 Todo
+		seg()[4]!.click();
 		bundle.flushSync();
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'projects', null, true);
 		expect(host.querySelector('.lp-tdo-main')).toBeTruthy();
 		host.querySelector('.lp-seg')!.querySelectorAll('span')[3]!.click();
 		bundle.flushSync();
@@ -1168,6 +1179,7 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		expect(enRendered).not.toMatch(CJK);
 		enHost.querySelector('button.lp-seg-menu')!.click();
 		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Week', 'Month', 'Year', '5 Years', 'Projects']);
+		expect(enHost.querySelector('.lp-seg')!.querySelectorAll('span').map((el) => el.textContent)).toEqual(['Week', 'Month', 'Year', '5 Years', 'Projects']);
 		enHost.querySelector('[aria-label="More"]')!.click();
 		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', 'Export…', 'Tour', 'Planner settings']);
 

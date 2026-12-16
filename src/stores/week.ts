@@ -11,6 +11,8 @@ import { listHabits } from '../data/habits';
 import { readWeeklyNote, weeklyNoteLocation, type WeeklyNoteState } from '../data/periodicNotes';
 import { addDays, lunarShort, todayYmd, weekDays, weekNumber, weekday } from '../domain/dates';
 import { dateRange, displayCategoryName, t } from '../i18n';
+import { externalOn, type ExternalEvent } from '../data/caldav/external';
+import { externalEvents } from './external';
 
 export interface WeekDay {
 	date: string; wd: number; n: number; cls: string; lunar: string; today: boolean;
@@ -27,13 +29,17 @@ export interface WeekDay {
 	daySchedules: Schedule[];
 	/** schedGrid 里 id 对应的日程 */
 	schedMap: Map<string, Schedule>;
+	/** 外部日历的日程（只读，不在笔记里） */
+	external: ExternalEvent[];
 }
 
 export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { weekStart?: 0 | 1 }) {
 	const s = plugin.settings;
 	const firstDay = options?.weekStart ?? s.weekStart;
 	const today = todayYmd();
-	const days: WeekDay[] = weekDays(anchor, firstDay).map((date) => {
+	const weekDates = weekDays(anchor, firstDay);
+	const ext = externalEvents(plugin, weekDates[0]!, weekDates[6]!);
+	const days: WeekDay[] = weekDates.map((date) => {
 		const wd = weekday(date);
 		return {
 			date, wd,
@@ -47,6 +53,7 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 			dailyPath: plugin.index.dailyPath(date),
 			schedules: plugin.index.schedulesOn(date),
 			spans: [], spanGrid: [], schedGrid: [], daySchedules: [], schedMap: new Map(),
+			external: ext.length ? externalOn(ext, date) : [],
 		};
 	});
 	const first = days[0]!.date;

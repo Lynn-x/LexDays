@@ -14,6 +14,7 @@
 	import { getLang, t, words, yearMonth } from '../../i18n';
 	import { demoFocusEntries } from '../../tour/demo';
 	import { icon, openPath } from '../shared';
+	import { categoryTone } from '../../domain/category';
 	import Word from '../Word.svelte';
 	import DayCell from './DayCell.svelte';
 	import Month from './Month.svelte';
@@ -112,8 +113,9 @@
 	const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 	const flipIn = $derived({ x: dir * 48, duration: dir && !reduceMotion ? 220 : 0, easing: cubicOut, opacity: 0 });
 	const SEGS: [Mode, string][] = [['week', '周'], ['month', '月'], ['year', '年'], ['five', '五年'], ['projects', '项目']];
-	const currentSegLabel = $derived(SEGS.find(([k]) => k === mode)?.[1] ?? SEGS[0]![1]);
+	const currentSegLabel = $derived(t(SEGS.find(([k]) => k === mode)?.[1] ?? SEGS[0]![1]));
 
+	// 顶栏页签：Todo 打开时点 周 / 月 / 年 / 项目 换成对应范围的 Todo（年是愿望清单），点五年才离开 Todo（见 go）
 	function openModeMenu(e: MouseEvent) {
 		const menu = new Menu();
 		for (const [k, label] of SEGS) {
@@ -199,25 +201,25 @@
 	const midMonth = $derived(week.month);
 	const midYear = $derived(week.year);
 
+	/** 「更多」只放 Todo 开关和低频的全局操作，每项都有图标：打开周记 / 月记在页面上，八格 / 时间轴在顶栏切换钮上。
+	 *  顶栏太窄、切换钮被收起时，八格 / 时间轴才回到菜单里 */
+	let weekSwitcher = $state<HTMLElement | null>(null);
 	function more(e: MouseEvent) {
 		const menu = new Menu();
-		menu.addItem((i) => i.setTitle(t('Todo')).setChecked(todo).onClick(() => {
-			show({ mode: mode === 'five' ? 'week' : mode, todo: !todo });
-		}));
-		if (!todo && mode !== 'year') {
-			menu.addItem((i) => i.setTitle(t('打开周记')).setIcon('calendar-range').onClick(() => void plugin.actions.openWeekly(week.mid)));
-		}
-		if (!todo && mode === 'week') {
-			menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t('Todo')).setIcon('list-todo').setChecked(todo)
+			.onClick(() => show({ mode: mode === 'five' ? 'week' : mode, todo: !todo })));
+		menu.addSeparator();
+		if (!todo && mode === 'week' && weekSwitcher?.offsetParent == null) {
 			for (const [style, ic, label] of WEEK_STYLES) {
 				menu.addItem((i) => i.setTitle(t(label)).setIcon(ic).setChecked(displayedWeekStyle === style).onClick(() => void setWeekStyle(style)));
 			}
 			menu.addSeparator();
 		}
-		if (!todo && mode === 'month') menu.addItem((i) => i.setTitle(t('打开月记')).setIcon('calendar-days').onClick(() => void plugin.actions.openMonthly(anchor.slice(0, 8) + '01')));
-		if (!todo || mode === 'year') menu.addItem((i) => i.setTitle(t('导出…')).setIcon('download').onClick(() => { openExportModal(plugin, getExportContext()); }));
-		menu.addSeparator();
-		menu.addItem((i) => i.setTitle(t('新手引导')).onClick(() => void plugin.startTour()));
+		if (!todo || mode === 'year') {
+			menu.addItem((i) => i.setTitle(t('导出…')).setIcon('download').onClick(() => { openExportModal(plugin, getExportContext()); }));
+			menu.addSeparator();
+		}
+		menu.addItem((i) => i.setTitle(t('新手引导')).setIcon('compass').onClick(() => void plugin.startTour()));
 		menu.addItem((i) => i.setTitle(t('手账设置')).setIcon('settings-2').onClick(() => plugin.openSettings()));
 		menu.showAtMouseEvent(e);
 	}
@@ -269,7 +271,7 @@
 		{/if}
 		<div class="lp-actions">
 			<button type="button" class="lp-seg-menu" aria-haspopup="menu" onclick={openModeMenu}>
-				<span>{t(currentSegLabel)}</span>
+				<span>{currentSegLabel}</span>
 				<span class="lp-seg-menu-ic" use:icon={'chevron-down'} aria-hidden="true"></span>
 			</button>
 			<div class="lp-seg" data-lp-tour="view-mode">
@@ -279,7 +281,7 @@
 				{/each}
 			</div>
 			{#if !todo && mode === 'week'}
-				<div class="lp-wstyle" data-lp-tour="week-style" role="radiogroup" aria-label={t('周视图')}>
+				<div class="lp-wstyle" data-lp-tour="week-style" role="radiogroup" aria-label={t('周视图')} bind:this={weekSwitcher}>
 					{#each WEEK_STYLES as [style, ic, label] (style)}
 						<button
 							type="button"
@@ -357,7 +359,7 @@
 					{#if stalled.length > 0}
 						<div class="lp-pj-stalled" role="list">
 							{#each stalled.slice(0, 2) as item (item.project.path)}
-								<div class="lp-pj-stalled-row lp-pc-{item.category?.color ?? 'gray'}" class:is-over={item.overdue > 0} role="button" tabindex="0"
+								<div class="lp-pj-stalled-row lp-pc-{categoryTone(item.category)}" class:is-over={item.overdue > 0} role="button" tabindex="0"
 									onclick={() => void plugin.openProject(item.project.path)}
 									onkeydown={(e) => e.key === 'Enter' && void plugin.openProject(item.project.path)}>
 									<span class="lp-pj-dot"></span>

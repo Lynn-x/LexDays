@@ -42,7 +42,9 @@ body {
    阶梯要在这几个元素上重新声明一遍，calc 才会按这里的倍数重新算；下面的角色变量同理。 */
 .lp-today { --lp-k: var(--lp-side-zoom, 1); }
 .lp-view { --lp-k: var(--lp-main-zoom, 1); }
-.lp-today, .lp-view, .lp-ptip {
+/* 联想弹层挂在 body 上：默认 1 倍，定位时从输入框所在处抄 --lp-k 过来（placeSuggestPopup） */
+.lp-pj-suggest, .lp-sub-pop { --lp-k: 1; }
+.lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop {
   --lp-fs-1: calc(var(--font-ui-medium) * var(--lp-k));
   --lp-fs-0: calc(var(--lp-fs-1) / var(--lp-r));
   --lp-fs-m1: calc(var(--lp-fs-0) / var(--lp-r));
@@ -86,7 +88,7 @@ body {
   --lp-sticker: 2.8em;     /* 心情简笔画（五年视图） */
   --lp-sticker-sm: 2.15em; /* 心情简笔画紧凑版（月视图日期顶栏右侧） */
 }
-body, .lp-today, .lp-view, .lp-ptip {
+body, .lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop {
   /* 四级字号。同一格里的正文（待办、日程、期间、快速笔记、今日总结、本周重点）跨视图都是 body，
      钟点戳、来源、标签、星期农历这类辅助信息小一档用 meta（12-05 用户：「同一格里面的文本不应当是有大有小」） */
   --lp-t-display: var(--lp-fs-4);      /* 格子日期数字、月视图月份、项目详情的项目名 */
@@ -113,7 +115,7 @@ body, .lp-today, .lp-view, .lp-ptip {
 /* 行首槽：会换行的行，行首的图标、圆点放在和第一行字一样高的槽里居中，换行后仍对第一行的中线 */
 .lp-lead { flex: none; display: inline-flex; align-items: center; justify-content: center; height: calc(var(--lp-lh-body) * 1em); }
 /* lp-tokens:end */
-.lp-view, .lp-today, .lp-tour, .lp-ptip, .lp-dp, .lp-dp-pop {
+.lp-view, .lp-today, .lp-tour, .lp-ptip, .lp-dp, .lp-dp-pop, .lp-sub-pop {
   --lp-red: color-mix(in oklab, var(--color-red) 72%, var(--text-normal));
   --lp-blue: color-mix(in oklab, var(--color-blue) 55%, var(--text-muted));
   --lp-accent: var(--interactive-accent);
@@ -301,11 +303,13 @@ body.planner-accent-red .lp-tabs.is-float { --lp-accent: color-mix(in oklab, var
 .lp-cell > .lp-dh, .lp-cell > .lp-wextra { flex: none; }
 .lp-grid2 > .lp-cell:nth-child(2n+1) { border-left: none; }
 .lp-grid2 > .lp-cell:nth-child(-n+2) { border-top: none; }
-/* 今天只给日期数字上强调色，不铺底色（照苹果日历、Google 日历只标日期；用户 11-26：突出当天的红色太突兀） */
+/* 今天不铺格子底色，只把日期数字放进强调色实心圆（和周时间轴、月视图、侧栏同一种标法；照苹果日历、Google 日历只标日期） */
 .lp-dh { display: flex; align-items: center; gap: var(--lp-sp-2); }
 .lp-dnum { font-family: var(--lp-num); font-size: min(var(--lp-t-display), 16cqi); line-height: var(--lp-lh-tight); font-weight: var(--lp-fw-medium); font-variant-numeric: tabular-nums; }
 .lp-dnum.is-sun { color: var(--lp-sun); } .lp-dnum.is-sat { color: var(--lp-sat); } .lp-dnum.is-today { color: var(--lp-accent); }
 .lp-dh .lp-link { text-decoration: none; color: inherit; }
+.lp-cell .lp-dnum.is-today { position: relative; z-index: 0; margin-inline: var(--lp-sp-2); color: var(--lp-on-accent); }
+.lp-cell .lp-dnum.is-today::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 1.5em; height: 1.5em; transform: translate(-50%, -50%); border-radius: 50%; background: var(--lp-accent); }
 .lp-wd { font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
 .lp-lunar { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
 .lp-todaytag { margin-left: auto; font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
@@ -501,7 +505,10 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-goal .bar i { display: block; height: 100%; border-radius: var(--lp-rd-pill); background: var(--lp-accent); }
 .lp-goal .c { text-align: right; color: var(--lp-ink-2); font-family: var(--lp-num); }
 .lp-goal.is-empty, .lp-goal.is-empty b { color: var(--lp-ink-3); }
-.lp-hab { display: grid; grid-template-columns: 5.4em repeat(30, 1fr) 2em; column-gap: var(--lp-sp-0); align-items: center; height: var(--lp-row-dense); font-size: var(--lp-t-body); color: var(--lp-ink-2); }
+.lp-hab-list { max-height: calc(var(--lp-row-dense) * 5); overflow-y: auto; }
+.lp-export .lp-hab-list { max-height: none; overflow: visible; }
+.lp-hab { display: grid; grid-template-columns: 6.5em repeat(30, 1fr) 2em; column-gap: var(--lp-sp-0); align-items: center; height: var(--lp-row-dense); font-size: var(--lp-t-body); color: var(--lp-ink-2); }
+.lp-hab > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-hab i { width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; justify-self: center; background: var(--background-modifier-border); }
 .lp-hab i.on { background: var(--lp-pc, var(--lp-accent)); }
 .lp-hab i.fu { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
@@ -531,8 +538,8 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-mrow .is-range { background: color-mix(in oklab, var(--lp-accent) 9%, transparent); }
 /* 月历里的待办前面有勾选框（用户 11-26：这种作为待办前面要有一个框）；日程长条没有框 */
 .lp-mt .task-list-item-checkbox { flex: none; margin: 0; }
-.lp-mt > span:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-mt.is-done > span:first-of-type, .lp-mt.is-cancel > span:first-of-type { text-decoration: line-through; }
+.lp-mt > span.lp-ink { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-mt.is-done > span.lp-ink, .lp-mt.is-cancel > span.lp-ink { text-decoration: line-through; }
 .lp-mt .lp-more { flex: none; margin-left: 0; }
 .lp-mt.is-dragging { opacity: .3; }
 .lp-mt.is-ghost { margin-top: var(--lp-sp-0); padding: 0 var(--lp-sp-1); border: 1.5px dashed var(--lp-accent); border-radius: var(--lp-rd-1); background: color-mix(in oklab, var(--lp-accent) 10%, transparent); }
@@ -697,6 +704,8 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 /* 设置页页签（照 LexVoice 设置页：顶上一排文字页签，选中的强调色加下划线，滚动时贴在顶上） */
 .setting-item.lp-settings-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: var(--lp-sp-4); align-items: flex-end;
   padding: var(--lp-sp-3) 0 0; border: 0; border-bottom: var(--border-width) solid var(--background-modifier-border); background: var(--background-primary); }
+/* 设置窗口很窄时（Obsidian 在 400px 以下把设置行改成竖排），页签仍横排、靠左，放不下就换行 */
+.vertical-tab-content .setting-item.lp-settings-tabs { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
 .lp-settings-tabs button { position: relative; height: auto; padding: 0 0 var(--lp-sp-3); border: 0; border-radius: 0; background: transparent; box-shadow: none;
   color: var(--lp-ink-2); font-size: var(--lp-t-ui); cursor: pointer; }
 .lp-settings-tabs button:hover { color: var(--lp-ink-1); background: transparent; }
@@ -710,28 +719,50 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .setting-item.lp-settings-title { border: 0; padding: var(--lp-sp-2) 0 0; font-size: var(--lp-t-heading); font-weight: var(--lp-fw-strong); color: var(--lp-ink-1); }
 .setting-group:has(> .setting-items > .lp-settings-title), .setting-items:has(> .lp-settings-title) { background: none; box-shadow: none; padding: 0; border: 0; }
 
+/* 「安装 Skill」弹窗：要复制的那句话能手动选中，长链接在窄屏上换行 */
+.lp-skill-code { user-select: text; overflow-wrap: anywhere; }
+
 /* ---------- 周视图·时间轴二版（11-27 用户：「太丑了，设计细节也不如我纸质的，纸质是法文格」，照她发的纸质周计划重画） ----------
    两页：左页四天，右页三天加「本周」一栏；栏和栏之间留白不画竖线；每栏栏头一道线；
    每小时一行：钟点小字在左上角，行底实线，行里三道淡线（法文格，四分之一小时一道，正好对上 15 分钟吸附） */
 .lp-tl2 .lp-page { display: flex; }
 .lp-tl2-page { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--lp-sp-4); }
 .lp-tl2-day { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.lp-tl2-head { display: flex; align-items: flex-start; gap: var(--lp-sp-2); min-height: calc(var(--lp-t-display) + var(--lp-sp-2) + var(--border-width)); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); }
+.lp-tl2-head { display: flex; align-items: flex-start; gap: var(--lp-sp-2); min-height: calc(var(--lp-t-display) * 1.6 + var(--lp-sp-3) + var(--border-width)); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); }
 .lp-tl2-head .w { font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); color: var(--lp-ink-2); align-self: flex-end; }
 /* 「全天」：一条一行，行高 --lp-row-brush；七栏一样高（按这周最多那天的条数），下面钟点行才横着对齐 */
 .lp-tl2-allday { flex: none; display: flex; flex-direction: column; gap: 0; padding: var(--lp-sp-1) 0; font-size: var(--lp-t-body);
-  height: calc(var(--lp-ad-n, 1) * var(--lp-row-brush) + var(--lp-sp-2)); min-height: 0; overflow-x: visible; overflow-y: clip; }
+  height: calc(var(--lp-ad-n, 1) * var(--lp-row-brush) + var(--lp-sp-2) + 2 * var(--border-width)); min-height: 0; overflow-x: visible; overflow-y: clip; }
 .lp-tl2-chip { flex: none; display: flex; align-items: center; gap: var(--lp-sp-1); height: var(--lp-row-brush); margin: 0; font-size: var(--lp-t-body); line-height: var(--lp-row-brush); color: var(--lp-ink-1); cursor: pointer; min-width: 0; }
 .lp-tl2-chip .task-list-item-checkbox { flex: none; margin: 0; }
 .lp-tl2-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-tl2-chip.is-done > span, .lp-tl2-chip.is-cancel > span { color: var(--lp-ink-3); text-decoration: line-through; }
-.lp-tl2-body { flex: 1; min-height: 0; position: relative; user-select: none; cursor: cell;
-  --lp-minor: color-mix(in oklab, var(--lp-line) 45%, transparent); }
-.lp-tl2-hour { position: absolute; left: 0; right: 0; border-bottom: var(--border-width) solid var(--lp-line); pointer-events: none;
-  background-image: linear-gradient(var(--lp-minor), var(--lp-minor)), linear-gradient(var(--lp-minor), var(--lp-minor)), linear-gradient(var(--lp-minor), var(--lp-minor));
-  background-size: 100% var(--border-width); background-position: 0 25%, 0 50%, 0 75%; background-repeat: no-repeat; }
-.lp-tl2-hour span { position: absolute; left: 1px; top: 1px; font-family: var(--lp-num); font-size: var(--lp-t-meta); font-variant-numeric: tabular-nums; line-height: var(--lp-lh-tight); color: var(--lp-ink-3); }
-.lp-tl2-now { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--lp-accent); z-index: 2; pointer-events: none; }
+.lp-tl2-body { flex: 1; min-height: 0; position: relative; user-select: none; cursor: cell; }
+/* 横线（Item 172 改成纸本节律，12-16 用户从三套标杆里挑的）：整点一道极轻实线，半点一排淡点，
+   早九点、午十二点、晚六点三道略实（照国誉自我手帐的 24 小时纸）；不再画刻钟线，满屏不起横条纹 */
+.lp-tl2 {
+  --lp-tl-hour: color-mix(in oklab, var(--text-normal) 7%, transparent);
+  --lp-tl-half: color-mix(in oklab, var(--text-normal) 16%, transparent);
+  --lp-tl-beat: color-mix(in oklab, var(--text-normal) 17%, transparent);
+  --lp-tl-col: color-mix(in oklab, var(--text-normal) 5.5%, transparent);
+}
+.lp-tl2-hour { position: absolute; left: 0; right: 0; border-bottom: var(--border-width) solid var(--lp-tl-hour); pointer-events: none;
+  background-image: linear-gradient(to right, var(--lp-tl-half) 1px, transparent 1px);
+  background-size: 4px var(--border-width); background-position: 0 50%; background-repeat: repeat-x; }
+.lp-tl2-hour.is-beat { border-bottom-color: var(--lp-tl-beat); }
+/* 刻度：只有每页第一栏（周一、周五）左边留 1.6em 数字栏，钟点等宽小字压在整点线的左端；其余几栏不重复数字，块占满整栏。
+   整点线向栏距两边各伸一半，和隔壁一栏接成一条；相邻两天之间一道极淡竖线 */
+.lp-tl2-day.has-scale .lp-tl2-hour { left: 1.6em; }
+.lp-tl2-day:not(.has-scale) .lp-tl2-hour { left: calc(var(--lp-sp-4) / -2); }
+.lp-tl2-day:not(.is-last) .lp-tl2-hour { right: calc(var(--lp-sp-4) / -2); }
+.lp-tl2-hour span { position: absolute; right: 100%; top: 0; transform: translateY(-50%); padding-right: var(--lp-sp-1); font-family: var(--lp-num); font-size: var(--lp-t-meta); font-variant-numeric: tabular-nums; line-height: var(--lp-lh-tight); color: var(--lp-ink-3); }
+.lp-tl2-hour.is-beat-at span { color: var(--lp-ink-2); }
+.lp-tl2-day:not(.has-scale, .lp-tl2-week) .lp-tl2-body::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--lp-sp-4) / -2); border-left: var(--border-width) solid var(--lp-tl-col); pointer-events: none; }
+.lp-tl2-day:not(.has-scale) .lp-tl2-ghost { left: .2em; }
+/* 当前时间：今天这一栏一道细红线，左端一枚红底白字的小钟点胶囊（照 Notion Calendar），每分钟跟着走；06:00 前、24:00 后不画 */
+.lp-tl2-now { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--lp-red); z-index: 2; pointer-events: none; }
+.lp-tl2-now-t { position: absolute; left: 0; top: 0; transform: translateY(-50%); padding: 0 var(--lp-sp-1); border-radius: var(--lp-rd-pill); background: var(--lp-red); color: var(--text-on-accent);
+  font-family: var(--lp-num); font-size: var(--lp-t-meta); font-weight: var(--lp-fw-medium); font-variant-numeric: tabular-nums; line-height: var(--lp-lh-body); }
 .lp-tl2-week .lp-tl2-head { border-bottom-color: var(--text-faint); justify-content: space-between; flex-wrap: nowrap; white-space: nowrap; }
 .lp-tl2-week .lp-tl2-head .lp-act { align-self: flex-end; }
 .lp-tl2-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--lp-sp-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
@@ -745,6 +776,29 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-tl2-hab i.fu { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
 .lp-tl2-hab.is-head i { width: auto; height: auto; background: none; font-style: normal; font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
 .lp-tl2-allday > .lp-wspan { margin: 0; flex: none; }
+/* 全天区（Item 172）：一层极淡的横格纸纹托底，上下各一道清楚的细线，和下面按钟点排的时间区分开；
+   托底向栏距两边各伸一半，一页里连成一条装帧带。栏头不再画底线，线由全天区的上沿接住 */
+.lp-tl2-day:where(:not(.lp-tl2-week)) > .lp-tl2-head { border-bottom: none; }
+.lp-tl2-day:where(:not(.lp-tl2-week)) > .lp-tl2-allday { border-block: var(--border-width) solid var(--lp-tl-beat);
+  background: repeating-linear-gradient(0deg, color-mix(in oklab, var(--text-normal) 2.5%, transparent) 0 1px, transparent 1px 4px),
+    color-mix(in oklab, var(--text-normal) 2%, var(--lp-page, var(--background-primary))); }
+.lp-tl2-day:where(:not(.has-scale, .lp-tl2-week)) > .lp-tl2-allday { margin-left: calc(var(--lp-sp-4) / -2); padding-left: calc(var(--lp-sp-4) / 2); }
+.lp-tl2-day:where(:not(.is-last, .lp-tl2-week)) > .lp-tl2-allday { margin-right: calc(var(--lp-sp-4) / -2); padding-right: calc(var(--lp-sp-4) / 2); }
+/* 栏头（Item 172）：日期数字和「星期 农历」紧挨着左对齐成一组；今天的数字放进实心主题色圆里（白字），栏头本身不铺底色，直接落在纸面上。
+   圆的直径 1.6 倍数字字号，两位数（10–31）左右各留约 .2em；栏头高度 = 圆 + 上下各 sp-1 内边距 + 一点余量 */
+.lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head { align-items: center; padding: var(--lp-sp-1); border-radius: var(--lp-rd-2); }
+.lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > div { order: 0; margin-left: 0; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--lp-sp-1); }
+.lp-tl2-day > .lp-tl2-head .lp-dnum.is-today { position: relative; z-index: 0; margin-inline: var(--lp-sp-1); color: var(--lp-on-accent); }
+.lp-tl2-day > .lp-tl2-head .lp-dnum.is-today::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 1.6em; height: 1.6em; transform: translate(-50%, -50%); border-radius: 50%; background: var(--lp-accent); }
+.lp-tl2-day.is-today > .lp-tl2-head .lp-wd { color: var(--lp-accent); }
+/* 本周已过去的日子退后一档，指上去恢复；今天和以后成为主角（照 Notion Calendar）。
+   栏头、全天条整体变淡；时间轴上的块不整块变透明（那样会透出整点线、节律线）：块的分类色换成中性灰（--lp-pc），
+   三套块样式都按自己的比例把灰调进纸面色，底照旧不透明；里面的字、圆点、图标去饱和、降对比。指上去或选中恢复分类色 */
+.lp-tl2-day.is-past :is(.lp-tl2-head, .lp-tl2-chip, .lp-pj-deadline) { opacity: .65; transition: opacity .15s ease; }
+.lp-tl2-day.is-past:not(:hover) .lp-tl2-b:not(.is-picked, .is-resizing) { --lp-pc: var(--text-muted); --hl-k: .5; }
+.lp-tl2-day.is-past .lp-tl2-b > :is(.lp-tl2-in, input) { filter: grayscale(1) opacity(.75); }
+.lp-tl2-day.is-past:hover :is(.lp-tl2-head, .lp-tl2-chip, .lp-pj-deadline) { opacity: 1; }
+.lp-tl2-day.is-past:hover .lp-tl2-b > :is(.lp-tl2-in, input), .lp-tl2-day.is-past .lp-tl2-b:is(.is-picked, .is-resizing) > :is(.lp-tl2-in, input) { filter: none; }
 
 /* ---------- 五年视图二版（11-27 用户发的 Analogue Keeper 五年日记内页）----------
    一页两天；栏头月份、日期加粗，下面一道线；五段等高，段首细线、年份小字加粗、星期小字；字写在段里，没有框 */
@@ -911,57 +965,86 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-sb-mix: 21%; }
 .lp-tl2-b.lp-sbar:hover, .lp-tl2-b.lp-sbar.is-picked, .lp-tl2-b.lp-sbar.is-resizing { --lp-sb-mix: 18%; }
 :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar:hover:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar.is-picked:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-sbar.is-resizing:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-sb-mix: 27%; }
-.lp-tl2-b.lp-sbar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+.lp-tl2-b.lp-sbar::before { content: ""; position: absolute; inset: 1px 0; z-index: -1; pointer-events: none;
   border: var(--border-width) solid color-mix(in oklab, var(--lp-pc, var(--text-muted)) 38%, var(--lp-page, var(--background-primary))); border-radius: var(--lp-rd-1);
   background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) var(--lp-sb-mix), var(--lp-page, var(--background-primary))); }
 /* 过了的日程不整块变透明（那样又透出格线），只把里面的字调淡 */
 .lp-tl2-b.lp-sbar.is-done .lp-tl2-in { opacity: var(--lp-dim); }
 .lp-tl2-b.lp-sbar.is-done .t { text-decoration: line-through; }
-.lp-tl2-b.lp-sbar .lp-tl2-in { display: flex; flex-direction: column; padding: var(--lp-sp-0) var(--lp-sp-2); }
+.lp-tl2-b.lp-sbar .lp-tl2-in { display: flex; flex-direction: column; padding: var(--lp-sp-1) var(--lp-sp-2); }
 .lp-sb-head { flex: none; display: flex; align-items: center; gap: var(--lp-sp-1); min-width: 0; }
 .lp-sb-dot { flex: none; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--text-muted)); }
 .lp-tl2-b.lp-sbar b.lp-sb-time { display: block; min-width: 0; font-size: var(--lp-t-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-tl2-b.lp-sbar .t { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+.lp-tl2-b.lp-sbar .t { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; font-weight: var(--lp-fw-strong); }
 .lp-sb-meta { flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--lp-sp-1); height: calc(var(--lp-lh-body) * 1em); overflow: hidden; font-size: var(--lp-t-meta); }
+/* 时间轴日程块里这一行：名字排完后下面还有地方，就放到两行；最少一行，不压名字的行数。
+   它自己当尺寸容器，按分到的高度决定项目名排一行还是两行，不会露半行字 */
+.lp-tl2-b.lp-sbar .lp-sb-meta { flex: 0 1 calc(var(--lp-lh-body) * 2em); height: auto; min-height: calc(var(--lp-lh-body) * 1em); align-content: flex-start; container: lp-meta / size; }
 /* 块够高时，底部一行写完整的项目名：项目色小圆点 + 名字，点了进项目（12-05 用户：「钟点区空间充足，恢复在块底部直接展示完整所属项目名称」）；
    矮了放不下这一行，就收成右上角的项目圆点（见文件末尾「项目圆点」） */
 .lp-sb-proj { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--lp-sp-1); min-width: 0; max-width: 100%; font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--lp-ink-2); cursor: pointer; }
 .lp-sb-proj::before { content: ""; flex: none; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--text-muted)); }
 .lp-sb-proj > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-sb-proj:hover, .lp-sb-proj:focus-visible { color: var(--lp-ink-1); outline: none; }
-.lp-tl2-b.lp-sbar .lp-sb-meta .lp-tag { margin: 0; color: var(--lp-ink-3); background: none;
+.lp-tl2-b .lp-sb-meta .lp-tag { margin: 0; color: var(--lp-ink-3); background: none;
   border-color: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 26%, var(--lp-page, var(--background-primary))); }
 .lp-tl2-b.lp-sbar input[type='text'].lp-pending { flex: none; padding: 0; }
 /* 分档的阈值，单位是块自己的字号（body）。容器查询的条件里不能用变量，所以把算式写在这里：
-   上下内边距 2 × sp-0 = .33em；钟点一行 = meta(.8em) × 1.3 = 1.04em；名字一行 = 1.3em；项目标签一行 = meta(.8em) × 1.5 = 1.2em。
-   钟点 + 一行名字 = 2.67em，不到这个高度只留一行名字；再加项目标签一行 = 3.87em，不到就不显示这一行；
-   钟点 + 两行名字 = 3.97em，往后每多 1.3em 名字多一行；放不下的整行省略，不切半行字。 */
-@container lp-blk (max-height: 2.67em) {
+   上下内边距 2 × sp-1 = .67em（12-16 用户：字离荧光笔框太近，原来 2 × sp-0 = .33em，字的上下沿几乎贴着笔触边）；
+   钟点一行 = meta(.8em) × 1.3 = 1.04em；名字一行 = 1.3em；项目标签一行 = meta(.8em) × 1.5 = 1.2em。
+   钟点 + 一行名字 = 3.01em，不到这个高度只留一行名字；再加项目标签一行 = 4.21em，不到就不显示这一行；
+   钟点 + 两行名字 = 4.31em，往后每多 1.3em 名字多一行；放不下的整行省略，不切半行字。
+   时间轴上的待办内边距没变，仍用 2.67em / 3.87em 那一套（见「时间轴上的待办」）。 */
+@container lp-blk (max-height: 3.01em) {
   .lp-tl2-b.lp-sbar .lp-tl2-in { flex-direction: row; align-items: center; gap: var(--lp-sp-1); padding-block: 0; }
   .lp-tl2-b.lp-sbar b.lp-sb-time { display: none; }
   .lp-tl2-b.lp-sbar .t { flex: 1 1 auto; display: block; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
   .lp-tl2-b.lp-sbar.is-resizing b.lp-sb-time { display: block; }
   .lp-tl2-b.lp-sbar.is-resizing .t { display: none; }
 }
-@container lp-blk (max-height: 3.87em) { .lp-sb-meta, .lp-tl2-b .lp-sb-proj { display: none; } }
-@container lp-blk (min-height: 3.98em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 2; } }
-@container lp-blk (min-height: 5.28em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 2; } .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 3; } }
-@container lp-blk (min-height: 6.58em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 3; } .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 4; } }
-@container lp-blk (min-height: 7.88em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 4; } .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 5; } }
-@container lp-blk (min-height: 9.18em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 5; } .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 6; } }
+@container lp-blk (max-height: 4.21em) { .lp-tl2-b.lp-sbar .lp-sb-meta, .lp-tl2-b.lp-sbar .lp-sb-proj { display: none; } }
+@container lp-blk (max-height: 3.87em) { .lp-tl2-b.lp-tl2-task .lp-sb-meta, .lp-tl2-b.lp-tl2-task .lp-sb-proj { display: none; } }
+/* 没有项目标签行（.t 在最后）：3.01em 起每多 1.3em 多一行；有这一行：4.21em 起每多 1.3em 多一行（12-15 用户：并排的窄块下面空着，名字却只排一行） */
+@container lp-blk (min-height: 4.32em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 2; } }
+@container lp-blk (min-height: 5.52em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 2; } }
+@container lp-blk (min-height: 5.62em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 3; } }
+@container lp-blk (min-height: 6.82em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 3; } }
+@container lp-blk (min-height: 6.92em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 4; } }
+@container lp-blk (min-height: 8.12em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 4; } }
+@container lp-blk (min-height: 8.22em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 5; } }
+@container lp-blk (min-height: 9.42em) { .lp-tl2-b.lp-sbar .t { -webkit-line-clamp: 5; } }
+@container lp-blk (min-height: 9.52em) { .lp-tl2-b.lp-sbar .t:last-child { -webkit-line-clamp: 6; } }
+/* 项目标签行分到两行高（2 × 1.5em，按它自己的字号）时，项目名最多排两行；圆点对第一行 */
+@container lp-meta (min-height: 3em) {
+  .lp-tl2-b.lp-sbar .lp-sb-proj { align-items: flex-start; }
+  .lp-tl2-b.lp-sbar .lp-sb-proj::before { margin-top: calc((var(--lp-lh-body) * 1em - var(--lp-dot)) / 2); }
+  .lp-tl2-b.lp-sbar .lp-sb-proj > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* 时间轴上的待办：不加框（11-27 用户：「算了，待办不要加框」），只留圆圈和字，像纸上「✓ 取快递」那样；
    名字一栏，钟点小一档挂在名字下面（「待办的时间可以缩小点下挂」）；选中时照样有外框和上下把手 */
 .lp-tl2-b.lp-tl2-task { padding: var(--lp-sp-0) var(--lp-sp-1) var(--lp-sp-0) var(--lp-sp-0); }
 .lp-tl2-b.lp-tl2-task .lp-tl2-in { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
-/* 圆圈放在钟点数字那一栏（12-05 用户：「待办的圆圈放到时间轴的数字那一列，跟数字对齐」「让它浮在上面就行」）：
-   块的左边本来就留着 1.6em 的数字栏（WeekTimeline 里块的 left），圆圈退到这一栏里、和数字左边对齐，浮在数字和刻度线上面；
-   名字从块的左沿写起，和日程块左沿对齐。圆圈对第一行名字的中线：上内边距 +（一行字高 − 圆圈高）÷ 2 */
-.lp-view .lp-tl2-b.lp-tl2-task > input[type="checkbox"].task-list-item-checkbox { position: absolute; top: calc(var(--lp-sp-0) + (var(--lp-lh-heading) * 1em - var(--lp-box)) / 2); left: -1.6em; margin: 0; }
+/* 圆圈收在块的左沿：Item 172 起只有每页第一栏留钟点数字栏，其余几栏没有那一栏可借（12-05 曾把圆圈放进数字栏）；
+   圆圈对第一行名字的中线：上内边距 +（一行字高 − 圆圈高）÷ 2 */
+.lp-view .lp-tl2-b.lp-tl2-task > input[type="checkbox"].task-list-item-checkbox { position: absolute; top: calc(var(--lp-sp-0) + (var(--lp-lh-heading) * 1em - var(--lp-box)) / 2); left: var(--lp-sp-1); margin: 0; }
 .lp-tl2-tt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
-.lp-tl2-b.lp-tl2-task b.lp-tl2-at { display: block; font-family: var(--lp-num); font-weight: var(--lp-fw-regular); font-size: var(--lp-t-meta); font-variant-numeric: tabular-nums; color: var(--lp-ink-2); }
+/* 钟点只排一行，放不下就省略（和日程的钟点一样）：折成几行会把名字那一行挤矮，切出半个字（Item 154 窄栏验收） */
+.lp-tl2-b.lp-tl2-task b.lp-tl2-at { display: block; min-width: 0; font-family: var(--lp-num); font-weight: var(--lp-fw-regular); font-size: var(--lp-t-meta); font-variant-numeric: tabular-nums; color: var(--lp-ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-tl2-b.lp-tl2-task.is-done .lp-tl2-tt, .lp-tl2-b.lp-tl2-task.is-cancel .lp-tl2-tt { color: var(--lp-ink-3); text-decoration: line-through; }
 .lp-tl2-b.lp-tl2-task input[type='text'].lp-pending { min-width: 0; }
+/* 有起止钟点的待办（14:00 - 16:00 写初稿）：要看得出占了多长，加一层比日程纸片轻一档的浅底和细边（照 Amie、Sunsama 时间轴上的定时待办）；
+   只写了一个钟点的待办不变。颜色取分类色，没分类就是铅笔灰；圆圈仍在钟点数字那一栏，框只从名字左沿画起，不加左侧竖条 */
+.lp-tl2-b.lp-tl2-task.has-span { --lp-ts-mix: 5%; --lp-ts-line: 20%; padding-left: calc(var(--lp-sp-1) * 2 + var(--lp-box)); }
+:is(body, :where(.lp-export)).theme-dark .lp-tl2-b.lp-tl2-task.has-span:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) { --lp-ts-mix: 9%; --lp-ts-line: 28%; }
+.lp-tl2-b.lp-tl2-task.has-span.is-done, .lp-tl2-b.lp-tl2-task.has-span.is-cancel { --lp-ts-mix: 3%; --lp-ts-line: 12%; }
+.lp-tl2-b.lp-tl2-task.has-span::before { content: ""; position: absolute; inset: 1px 0; z-index: -1; pointer-events: none;
+  border: var(--border-width) solid color-mix(in oklab, var(--lp-pc, var(--text-muted)) var(--lp-ts-line), var(--lp-page, var(--background-primary))); border-radius: var(--lp-rd-1);
+  background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) var(--lp-ts-mix), var(--lp-page, var(--background-primary))); }
+/* 并排时第二栏起（is-sublane）：左边贴着的是第一栏的块，不是钟点栏，圆圈收进自己块的左沿，名字往右让出圆圈的宽度 */
+.lp-tl2-b.lp-tl2-task.is-sublane { padding-left: calc(var(--lp-sp-1) * 2 + var(--lp-box)); }
+.lp-view .lp-tl2-b.lp-tl2-task.is-sublane > input[type="checkbox"].task-list-item-checkbox { left: var(--lp-sp-1); }
 /* 同一套分档：名字一行 1.3em、钟点一行 1.04em、上下内边距 .33em；名字 + 钟点 = 2.67em，不到就只留名字 */
 @container lp-blk (max-height: 2.67em) {
   .lp-tl2-b.lp-tl2-task b.lp-tl2-at { display: none; }
@@ -973,10 +1056,132 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 @container lp-blk (min-height: 6.58em) { .lp-tl2-tt { -webkit-line-clamp: 4; } }
 @container lp-blk (min-height: 7.88em) { .lp-tl2-tt { -webkit-line-clamp: 5; } }
 /* 底部有项目名那一行（1.2em）的待办：名字少排一行，把这一行让出来 */
-@container lp-blk (min-height: 3.98em) { .lp-tl2-in:has(> .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 1; } }
-@container lp-blk (min-height: 5.28em) { .lp-tl2-in:has(> .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 2; } }
-@container lp-blk (min-height: 6.58em) { .lp-tl2-in:has(> .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 3; } }
-@container lp-blk (min-height: 7.88em) { .lp-tl2-in:has(> .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 4; } }
+@container lp-blk (min-height: 3.98em) { .lp-tl2-in:has(> .lp-sb-meta, > .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 1; } }
+@container lp-blk (min-height: 5.18em) { .lp-tl2-in:has(> .lp-sb-meta, > .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 2; } }
+@container lp-blk (min-height: 6.48em) { .lp-tl2-in:has(> .lp-sb-meta, > .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 3; } }
+@container lp-blk (min-height: 7.78em) { .lp-tl2-in:has(> .lp-sb-meta, > .lp-sb-proj) .lp-tl2-tt { -webkit-line-clamp: 4; } }
+
+/* ---------- 日程块样式（设置「日程块样式」，Item 154；12-15 用户：「我比较喜欢 F，能不能给 F 上点质感，同时 D、E 作为设置里的可选项」）----------
+   body（导出时还有导出容器）上挂 lp-bs-highlighter / lp-bs-frame / lp-bs-sticky 其中一个，只换时间轴日程块和有起止钟点的待办的「纸面」，
+   分档、折行、项目圆点的占位全部沿用上面的规则。三套共同：去掉钟点前的圆点和项目名前的圆点；并排的窄块不显示标签；
+   矮块只剩一行名字时，空的钟点行不占间距；底色一律不透明（不让刻度线穿过字），没有左侧竖条。
+   深色写法：:is(.theme-dark *) 认 body 或导出容器的深色，浅色导出（.lp-export.theme-light）里退回浅色值。 */
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-sb-dot,
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b .lp-sb-proj::before { display: none; }
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b .lp-sb-meta .lp-tag { border: none; padding: 0; }
+@container lp-blk (max-width: 8em) { :is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b .lp-sb-meta .lp-tag { display: none; } }
+@container lp-blk (max-height: 3.01em) {
+  :is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b.lp-sbar:not(.is-resizing) .lp-sb-head { display: none; }
+}
+/* 悬停、选中、拖动时底色深一档：每套只认 --bs-up 这一个增量 */
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b { --bs-up: 0%; --bs-k: 1; }
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b:is(:hover, .is-picked, .is-resizing) { --bs-up: 5%; }
+/* 已完成、已取消的有起止钟点待办：底色减半，仍不透明 */
+:is(.lp-bs-highlighter, .lp-bs-frame, .lp-bs-sticky) .lp-tl2-b.lp-tl2-task.has-span:is(.is-done, .is-cancel) { --bs-k: .5; }
+
+/* 荧光笔（默认，12-16 用户选「A 清透柔笔触」）：无边、无投影、没有左侧竖条，一笔淡分类色；名字用分类色调深的同色墨。
+   · 纸底：块本身画一层不透明纸面色（上下各让 1px），笔触的水彩深浅（滤镜里不透明度 .8–1）只透出纸色，透不出整点线；
+   · 笔触：::before（0 层）挂 #lp-marker-N 滤镜（按名字固定四种之一，.lp-hv-*），边缘一点随机弧度，上下起收笔一抹淡积墨、左右边一圈淡积色；
+   · 字、圆点、图标在 1 层，不进滤镜，保持清楚。已过的日子把调色比例乘 --hl-k（.5），分类色已换成中性灰。
+   有起止钟点的待办：更轻一档 + 极细虚线框；单个钟点的待办不加框 */
+.lp-bs-highlighter .lp-tl2-b { --f-ink: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 46%, var(--text-normal)); --f-span: 7%;
+  --hl-mix: 22%; --hl-t0: 10%; --hl-t1: 16%; --hl-rim: 8%; }
+.lp-bs-highlighter .lp-tl2-b:is(.theme-dark *):not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
+  --f-ink: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 50%, var(--text-normal)); --f-span: 10%;
+  --hl-mix: 20%; --hl-t0: 8%; --hl-t1: 12%; --hl-rim: 6%; }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar { border-radius: 0;
+  background: linear-gradient(var(--lp-page, var(--background-primary)), var(--lp-page, var(--background-primary))) 0 1px / 100% calc(100% - 2px) no-repeat; }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar > .lp-tl2-in { position: relative; z-index: 1; }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar::before { z-index: 0; inset: 1px .08em; border: none; box-shadow: none;
+  border-radius: var(--lp-rad, .22em .4em .34em .18em / .3em .5em .42em .26em); /* lp-allow: 荧光笔笔触的不规则圆角，和期间同一套 */
+  filter: var(--lp-marker, url(#lp-marker-0));
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--hl-t0) * var(--hl-k, 1)), transparent) 0, transparent .35em,
+      transparent calc(100% - .45em), color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--hl-t1) * var(--hl-k, 1)), transparent) 100%),
+    linear-gradient(90deg, color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--hl-rim) * var(--hl-k, 1)), transparent), transparent 10%,
+      transparent 90%, color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--hl-rim) * var(--hl-k, 1)), transparent)),
+    color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--hl-mix) * var(--hl-k, 1) + var(--bs-up)), var(--lp-page, var(--background-primary))); }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar .t { color: var(--f-ink); }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar b.lp-sb-time { color: color-mix(in oklab, var(--f-ink) 62%, var(--lp-page, var(--background-primary))); }
+.lp-bs-highlighter .lp-tl2-b .lp-sb-proj { color: color-mix(in oklab, var(--f-ink) 86%, var(--lp-page, var(--background-primary))); }
+.lp-bs-highlighter .lp-tl2-b.lp-sbar .lp-sb-meta .lp-tag { color: color-mix(in oklab, var(--f-ink) 74%, var(--lp-page, var(--background-primary))); }
+.lp-bs-highlighter .lp-tl2-b.lp-tl2-task.has-span::before { border-radius: calc(var(--lp-rd-1) / 2 / 2);
+  border: var(--border-width) dashed color-mix(in oklab, var(--lp-pc, var(--text-muted)) 45%, var(--lp-page, var(--background-primary)));
+  background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc((var(--f-span) + var(--bs-up)) * var(--bs-k)), var(--lp-page, var(--background-primary))); }
+.lp-bs-highlighter .lp-tl2-b.lp-tl2-task.has-span:not(.is-done, .is-cancel) .lp-tl2-tt { color: var(--f-ink); }
+.lp-bs-highlighter .lp-tl2-b.lp-tl2-task.has-span b.lp-tl2-at { color: color-mix(in oklab, var(--f-ink) 82%, var(--lp-page, var(--background-primary))); }
+
+/* 彩墨框：小方角（2px）+ 很淡的同色纸面底 + 同色细实框（四边等粗）；名字、钟点、项目都是同色深墨，名字背后逐行一抹淡荧光笔。
+   有起止钟点的待办：同色细虚线框 + 更淡底 */
+.lp-bs-frame .lp-tl2-b { --d-ink: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 46%, var(--text-normal));
+  --d-wash: 6%; --d-line: 62%; --d-hl: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 24%, transparent); }
+.lp-bs-frame .lp-tl2-b:is(.theme-dark *):not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
+  --d-ink: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 58%, var(--text-normal));
+  --d-wash: 9%; --d-line: 58%; --d-hl: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 26%, transparent); }
+.lp-bs-frame .lp-tl2-b.lp-sbar::before { border-radius: calc(var(--lp-rd-1) / 2); box-shadow: none;
+  border: 1.25px solid color-mix(in oklab, var(--lp-pc, var(--text-muted)) var(--d-line), var(--lp-page, var(--background-primary)));
+  background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--d-wash) + var(--bs-up)), var(--lp-page, var(--background-primary))); }
+.lp-bs-frame .lp-tl2-b.lp-sbar b.lp-sb-time { color: color-mix(in oklab, var(--d-ink) 62%, var(--lp-page, var(--background-primary))); }
+/* 荧光笔一行一笔，只盖字的下半截；名字盒子收到内容宽，笔就只画到字尾 */
+.lp-bs-frame .lp-tl2-b.lp-sbar .t { align-self: flex-start; max-width: 100%; color: var(--d-ink);
+  background: linear-gradient(transparent 38%, var(--d-hl) 38%, var(--d-hl) 92%, transparent 92%) 0 0 / 100% calc(var(--lp-lh-heading) * 1em) repeat-y; }
+.lp-bs-frame .lp-tl2-b .lp-sb-proj { color: color-mix(in oklab, var(--d-ink) 80%, var(--lp-page, var(--background-primary))); }
+.lp-bs-frame .lp-tl2-b.lp-sbar .lp-sb-meta .lp-tag { color: color-mix(in oklab, var(--d-ink) 70%, var(--lp-page, var(--background-primary))); }
+.lp-bs-frame .lp-tl2-b.lp-tl2-task.has-span::before { border-radius: calc(var(--lp-rd-1) / 2);
+  border: 1.25px dashed color-mix(in oklab, var(--lp-pc, var(--text-muted)) 55%, var(--lp-page, var(--background-primary)));
+  background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc((3% + var(--bs-up)) * var(--bs-k)), var(--lp-page, var(--background-primary))); }
+.lp-bs-frame .lp-tl2-b.lp-tl2-task.has-span:not(.is-done, .is-cancel) .lp-tl2-tt { color: var(--d-ink); }
+.lp-bs-frame .lp-tl2-b.lp-tl2-task.has-span b.lp-tl2-at { color: color-mix(in oklab, var(--d-ink) 80%, var(--lp-page, var(--background-primary))); }
+@container lp-blk (max-height: 3.01em) { .lp-bs-frame .lp-tl2-b.lp-sbar .t { align-self: center; flex: 0 1 auto; } }
+
+/* 格纹便签：无边框，极淡分类色底上叠一层细格（纯渐变，导出也是矢量）；小方角 + 底边一层很轻的纸片落影（主题的投影色）。
+   名字一级墨不染色，钟点二级、项目三级。有起止钟点的待办：无格纹、无投影、细虚线、更淡底 */
+.lp-bs-sticky .lp-tl2-b { --e-wash: 10%; --e-grid: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 11%, transparent); --e-shade: 55%; }
+.lp-bs-sticky .lp-tl2-b:is(.theme-dark *):not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
+  --e-wash: 14%; --e-grid: color-mix(in oklab, var(--lp-pc, var(--text-muted)) 8%, transparent); --e-shade: 90%; }
+.lp-bs-sticky .lp-tl2-b.lp-sbar::before { border: none; border-radius: calc(var(--lp-rd-1) / 2);
+  background:
+    repeating-linear-gradient(0deg, var(--e-grid) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(90deg, var(--e-grid) 0 1px, transparent 1px 6px),
+    color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc(var(--e-wash) + var(--bs-up)), var(--lp-page, var(--background-primary)));
+  box-shadow: 0 1px 1.5px color-mix(in oklab, var(--background-modifier-box-shadow) var(--e-shade), transparent),
+              0 .5px 0 color-mix(in oklab, var(--background-modifier-box-shadow) var(--e-shade), transparent); }
+.lp-bs-sticky .lp-tl2-b.lp-sbar .t { color: var(--lp-ink-1); }
+.lp-bs-sticky .lp-tl2-b.lp-sbar b.lp-sb-time { color: var(--lp-ink-3); }
+.lp-bs-sticky .lp-tl2-b .lp-sb-proj { color: var(--lp-ink-3); }
+.lp-bs-sticky .lp-tl2-b.lp-tl2-task.has-span::before { border-radius: calc(var(--lp-rd-1) / 2); box-shadow: none;
+  border: var(--border-width) dashed color-mix(in oklab, var(--lp-pc, var(--text-muted)) 38%, var(--lp-page, var(--background-primary)));
+  background: color-mix(in oklab, var(--lp-pc, var(--text-muted)) calc((4% + var(--bs-up)) * var(--bs-k)), var(--lp-page, var(--background-primary))); }
+.lp-bs-sticky .lp-tl2-b.lp-tl2-task.has-span b.lp-tl2-at { color: var(--lp-ink-3); }
+
+/* ---------- 时间轴块的墨水层级（Item 172，三套块样式共用）----------
+   日程块：钟点在最上、最轻；名字半粗深墨；项目和标签紧跟在名字下面，不再推到块底。块上下各让 1px，相邻两块之间露一道缝。
+   所有 45 分钟及以上（> 3.01em）的日程块统一保住钟点行，高度够（> 4.21em）再展开项目和标签行，避免 1 小时块唯独丢钟点。 */
+/* 只写一个钟点的待办：「○ 名字」最多折两行、不截字，下面一行轻灰「钟点 · 项目」；块至少一小时高，名字长了往下长。
+   块按内容长高，所以不当尺寸容器（size 容器的高度不随内容），按块高分档的规则对它不起作用 */
+.lp-tl2-b.lp-tl2-task.is-point { container-type: normal; padding-left: calc(var(--lp-box) + var(--lp-sp-1)); }
+.lp-view .lp-tl2-b.lp-tl2-task.is-point > input[type="checkbox"].task-list-item-checkbox { left: 0; }
+.lp-tl2-b.lp-tl2-task.is-point .lp-tl2-in { height: auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--lp-sp-1); }
+.lp-tl2-b.lp-tl2-task.is-point .lp-tl2-tt { flex: 1 0 100%; -webkit-line-clamp: 2; }
+.lp-tl2-b.lp-tl2-task.is-point b.lp-tl2-at { flex: none; color: var(--lp-ink-3); }
+.lp-tl2-b.lp-tl2-task.is-point b.lp-tl2-at:has(+ .lp-sb-meta)::after,
+.lp-tl2-b.lp-tl2-task.is-point b.lp-tl2-at:has(+ .lp-sb-proj)::after { content: " ·"; }
+.lp-tl2-b.lp-tl2-task.is-point .lp-sb-meta { display: inline-flex; height: auto; }
+.lp-tl2-b.lp-tl2-task.is-point .lp-sb-proj { display: inline-flex; flex: 0 1 auto; color: var(--lp-ink-3); }
+.lp-tl2-b.lp-tl2-task.is-point .lp-sb-proj::before, .lp-tl2-b.lp-tl2-task.is-point .lp-pdot { display: none; }
+
+/* 外部日历的日程（只读，不在笔记里）：时间轴上沿用日程块的纸面、所选颜色和三套块样式，名字前一枚淡淡的小日历图标；
+   八格、月历里和本地日程同一种淡彩条（日历色，不加左边那道竖线），名字后一枚来源胶囊（企微 / 飞书……），
+   行尾日历图标（日历色）占本地日程项目圆点的位置。没有拖动、拉长的手势，鼠标是普通箭头 */
+.lp-ext-ic { display: inline-flex; align-items: center; vertical-align: -.12em; margin-right: var(--lp-sp-1); color: var(--lp-pc, var(--lp-ink-3)); opacity: .75; flex: none; }
+.lp-ext-ic .svg-icon, .lp-ext-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-tl2-b.is-ext, .lp-tl2-chip.lp-tl2-ext, .lp-sched.is-ext { cursor: default; }
+.lp-tl2-chip.lp-tl2-ext > span { color: var(--lp-ink-2); }
+.lp-sched.lp-sbar.is-ext::before { border-left-width: 0; border-radius: var(--lp-rd-1); }
+.lp-sched.lp-sbar.is-ext .t { flex: 0 1 auto; }
+.lp-sched.lp-sbar.is-ext .lp-ext-src { flex: none; margin-left: 0; }
+.lp-sched.lp-sbar.is-ext .lp-ext-ic { width: 1.15em; justify-content: center; margin: 0 calc(var(--lp-sp-1) * -1) 0 auto; opacity: 1; } /* lp-allow: 和本地日程的项目圆点同一格宽 */
+.lp-ext-more { font-size: var(--lp-t-meta); line-height: var(--lp-row-dense); color: var(--lp-ink-3); }
 
 /* 月历的期间：同一支荧光笔 */
 .lp-span.lp-hl { position: relative; isolation: isolate; margin: var(--lp-sp-0) var(--lp-sp-1); padding: 0 .8em; /* lp-allow: 荧光笔里名字到笔头的留白，和笔触一样跟字高走 */ border-radius: 0; background: none; line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
@@ -1187,13 +1392,15 @@ body,
 .lp-pc-purple { --lp-pc: var(--lp-c-purple); }
 .lp-pc-gray   { --lp-pc: var(--text-muted); }
 
-.lp-pc-red, .lp-pc-orange, .lp-pc-yellow, .lp-pc-green, .lp-pc-cyan, .lp-pc-blue, .lp-pc-purple, .lp-pc-gray {
+/* 分类自定义色：类名是 lp-pc-#rrggbb，主色 --lp-pc 由 appearance.ts 按设置注入，派生色和色槽同一套。 */
+.lp-pc-red, .lp-pc-orange, .lp-pc-yellow, .lp-pc-green, .lp-pc-cyan, .lp-pc-blue, .lp-pc-purple, .lp-pc-gray, [class*="lp-pc-#"] {
   --lp-pc-bg: color-mix(in oklab, var(--lp-pc) 13%, transparent);
   --lp-pc-hl: color-mix(in oklab, var(--lp-pc) 38%, transparent);
   --lp-pc-ink: color-mix(in oklab, var(--lp-pc) var(--lp-ink-mix, 62%), var(--text-normal));
 }
 :is(body, :where(.lp-export)).theme-dark .lp-pc-red:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-orange:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-yellow:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-green:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
-:is(body, :where(.lp-export)).theme-dark .lp-pc-cyan:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-blue:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-purple:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-gray:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
+:is(body, :where(.lp-export)).theme-dark .lp-pc-cyan:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-blue:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-purple:not(:where(.lp-export.theme-light, .lp-export.theme-light *)), :is(body, :where(.lp-export)).theme-dark .lp-pc-gray:not(:where(.lp-export.theme-light, .lp-export.theme-light *)),
+:is(body, :where(.lp-export)).theme-dark [class*="lp-pc-#"]:not(:where(.lp-export.theme-light, .lp-export.theme-light *)) {
   --lp-pc-bg: color-mix(in oklab, var(--lp-pc) 21%, transparent);
   --lp-pc-hl: color-mix(in oklab, var(--lp-pc) 30%, transparent);
   --lp-pc-ink: color-mix(in oklab, var(--lp-pc) var(--lp-ink-mix, 54%), var(--text-normal));
@@ -1405,9 +1612,36 @@ body .vertical-tab-content .setting-item.lp-palette-item .lp-palette-grid button
 .lp-cat-del { flex: none; color: var(--lp-ink-3); }
 .lp-cat-del:hover { color: var(--text-error); }
 
+/* 连接页签「添加日历」：七个入口排成两列格子（窄时自动一列），参照滴答清单「日历关联」。
+   每格还是 Obsidian 原生的子页面行（点击、返回箭头不变），只改排布；每格前一个 Lucide 单色图标，按顺序对应
+   connect.ts 的 ADD_ENTRIES（声明式子页面不能带图标，只能这样挂）。 */
+.setting-group.lp-provider-grid > .setting-items {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16em), 1fr)); gap: var(--lp-sp-2);
+  background: none; border: 0; box-shadow: none; padding: 0;
+}
+.setting-group.lp-provider-grid > .setting-items > .setting-item:not(.setting-item-heading) {
+  gap: var(--lp-sp-3); border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--lp-rd-2);
+  background-color: var(--background-secondary); transition: background-color .12s ease, border-color .12s ease;
+}
+.setting-group.lp-provider-grid > .setting-items > .setting-item:not(.setting-item-heading):hover {
+  background-color: var(--background-modifier-hover); border-color: var(--background-modifier-border-hover);
+}
+.setting-group.lp-provider-grid > .setting-items > .setting-item:not(.setting-item-heading)::before {
+  content: ""; position: static; flex: none; width: 1.15em; height: 1.15em; border: 0;
+  background-color: var(--text-muted); -webkit-mask: var(--lp-provider-icon) center / contain no-repeat; mask: var(--lp-provider-icon) center / contain no-repeat;
+}
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(1) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z'/%3E%3C/svg%3E"); } /* Apple iCloud · cloud */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(2) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/%3E%3Crect width='20' height='14' x='2' y='6' rx='2'/%3E%3C/svg%3E"); } /* 企业微信 · briefcase */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(3) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z'/%3E%3Cpath d='m21.854 2.147-10.94 10.939'/%3E%3C/svg%3E"); } /* 飞书 · send */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(4) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.268 21a2 2 0 0 0 3.464 0'/%3E%3Cpath d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/%3E%3C/svg%3E"); } /* 钉钉 · bell */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(5) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E"); } /* 滴答清单 · square-check */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(6) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4'/%3E%3Cpath d='M16 2v4'/%3E%3Crect width='18' height='18' x='3' y='4' rx='2'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E"); } /* 其他 CalDAV · calendar */
+.setting-group.lp-provider-grid > .setting-items > .setting-item:nth-child(7) { --lp-provider-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E"); } /* URL 订阅 · link */
+
 /* 高优先级重置：防止 Obsidian button:not(.clickable-icon) 覆盖分类色点与 8 色选槽圆点 */
 body .lp-cat-list button.lp-cat-dot-btn:not(.clickable-icon),
 body .setting-item.lp-cat-block button.lp-cat-dot-btn,
+body .setting-item.lp-cal-row button.lp-cat-dot-btn,
 body .vertical-tab-content .setting-item.lp-cat-block button.lp-cat-dot-btn {
   appearance: none; -webkit-appearance: none; display: inline-block; flex: none;
   font-size: var(--lp-t-ui); line-height: var(--lp-lh-tight);
@@ -1420,6 +1654,8 @@ body .lp-cat-list button.lp-cat-dot-btn:not(.clickable-icon):hover,
 body .lp-cat-list button.lp-cat-dot-btn:not(.clickable-icon):active,
 body .setting-item.lp-cat-block button.lp-cat-dot-btn:hover,
 body .setting-item.lp-cat-block button.lp-cat-dot-btn:active,
+body .setting-item.lp-cal-row button.lp-cat-dot-btn:hover,
+body .setting-item.lp-cal-row button.lp-cat-dot-btn:active,
 body .vertical-tab-content .setting-item.lp-cat-block button.lp-cat-dot-btn:hover,
 body .vertical-tab-content .setting-item.lp-cat-block button.lp-cat-dot-btn:active {
   transform: scale(1.16);
@@ -1430,6 +1666,8 @@ body .lp-cat-list button.lp-cat-dot-btn[aria-expanded="true"]:not(.clickable-ico
 body .lp-cat-list button.lp-cat-dot-btn:not(.clickable-icon):focus-visible,
 body .setting-item.lp-cat-block button.lp-cat-dot-btn[aria-expanded="true"],
 body .setting-item.lp-cat-block button.lp-cat-dot-btn:focus-visible,
+body .setting-item.lp-cal-row button.lp-cat-dot-btn[aria-expanded="true"],
+body .setting-item.lp-cal-row button.lp-cat-dot-btn:focus-visible,
 body .vertical-tab-content .setting-item.lp-cat-block button.lp-cat-dot-btn[aria-expanded="true"],
 body .vertical-tab-content .setting-item.lp-cat-block button.lp-cat-dot-btn:focus-visible {
   transform: scale(1.08);
@@ -1556,6 +1794,35 @@ body .lp-slot-pop button.lp-slot-btn:not(.clickable-icon):focus-visible {
   outline: none;
 }
 
+/* 选色浮层下半行：自定义颜色（系统取色器 + 色号），和上面的色槽用一条细线分开 */
+.lp-slot-custom {
+  display: flex; align-items: center; gap: var(--lp-sp-2);
+  margin-top: var(--lp-sp-2); padding-top: var(--lp-sp-2);
+  border-top: var(--border-width) solid var(--background-modifier-border);
+}
+body .lp-slot-pop input[type='color'].lp-slot-color {
+  appearance: none; -webkit-appearance: none; flex: none;
+  width: var(--lp-box); height: var(--lp-box); min-width: var(--lp-box); margin: 0; padding: 0;
+  border: var(--border-width) solid var(--background-modifier-border); border-radius: 50%; overflow: hidden;
+  background: transparent; box-shadow: none; cursor: pointer;
+}
+body .lp-slot-pop input[type='color'].lp-slot-color::-webkit-color-swatch-wrapper { padding: 0; }
+body .lp-slot-pop input[type='color'].lp-slot-color::-webkit-color-swatch { border: 0; border-radius: 0; }
+body .lp-slot-pop input[type='color'].lp-slot-color::-moz-color-swatch { border: 0; border-radius: 0; }
+body .lp-slot-pop input[type='text'].lp-slot-hex {
+  flex: 1; min-width: 0; width: 7em; height: auto; min-height: 0; margin: 0;
+  padding: var(--lp-sp-0) var(--lp-sp-1);
+  border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--lp-rd-1);
+  background: var(--background-primary); box-shadow: none; outline: none;
+  font-family: var(--font-monospace); font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--lp-ink-1);
+}
+body .lp-slot-pop input[type='text'].lp-slot-hex:focus { border-color: var(--background-modifier-border-focus); box-shadow: none; }
+body .lp-slot-pop input[type='text'].lp-slot-hex[aria-invalid='true'] { border-color: var(--text-error); }
+
+/* 添加分类不成时的原因，紧贴在添加那一行下面，和输入框文字对齐 */
+.lp-cat-add-msg { align-self: stretch; text-align: start; padding: var(--lp-sp-1) var(--lp-sp-0) 0 calc(var(--lp-box) + var(--lp-sp-2) * 2); font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--text-error); }
+.lp-cat-add-msg:empty { display: none; }
+
 /* ---------- 周标题下方 0.3em 极细时间占比色带（周八格 & 周时间轴共用）---------- */
 .lp-top:has(+ .lp-wshare) { margin-bottom: var(--lp-sp-1); }
 .lp-wshare { flex: none; display: flex; align-items: stretch; gap: var(--lp-sp-0); width: 100%; height: var(--lp-sp-1);
@@ -1566,7 +1833,7 @@ body .lp-slot-pop button.lp-slot-btn:not(.clickable-icon):focus-visible {
 /* ---------- 020–022 自闭环交互：可点大日期、空态直达、收集箱、重复图标、日程/速记/期间原地编辑、触屏 ---------- */
 .lp-empty.is-action { cursor: pointer; }
 .lp-empty.is-action:hover { color: var(--text-accent); }
-.lp-mt > span:first-of-type { cursor: text; }
+.lp-mt > span.lp-ink { cursor: text; }
 
 /* 侧栏收集箱（放习惯下方，默认收起，展开在侧栏内自滚且不露滚动条） */
 .lp-today-scroll > .lp-inbox { flex: none; display: flex; flex-direction: column; min-height: 0; }
@@ -1578,10 +1845,10 @@ body .lp-slot-pop button.lp-slot-btn:not(.clickable-icon):focus-visible {
 .lp-rep .svg-icon, .lp-rep svg { width: var(--lp-ic); height: var(--lp-ic); }
 
 /* 侧栏 / 月历 / 时间轴全天 原地编辑待办 */
-.lp-task input.lp-edit, .lp-mt input.lp-edit, .lp-tl2-chip input.lp-edit {
+.lp-task input.lp-edit, .lp-mt input.lp-edit, .lp-tl2-chip input.lp-edit, .lp-sub-row input.lp-edit {
   flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0;
   background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
-.lp-task input.lp-edit:focus, .lp-mt input.lp-edit:focus, .lp-tl2-chip input.lp-edit:focus { box-shadow: none; }
+.lp-sub-row input.lp-edit:focus, .lp-task input.lp-edit:focus, .lp-mt input.lp-edit:focus, .lp-tl2-chip input.lp-edit:focus { box-shadow: none; }
 .lp-mt.is-editing, .lp-tl2-chip.is-editing { border-bottom: var(--border-width) solid var(--lp-accent); }
 
 /* 快速笔记原地多行编辑 */
@@ -2561,7 +2828,7 @@ body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):focus-visible {
 .lp-pj-flag.is-solid svg { fill: currentColor; }
 .lp-pj-flag.is-clickable { cursor: pointer; transition: opacity .12s ease, transform .12s ease; }
 .lp-pj-flag.is-clickable:hover { opacity: .82; transform: scale(1.1); }
-.lp-mt .lp-pj-flag { margin-right: var(--lp-sp-1); vertical-align: -.12em; }
+.lp-mt .lp-pj-flag { vertical-align: -.12em; }
 .lp-tl2-b.lp-tl2-task .lp-pj-flag { margin-right: var(--lp-sp-1); vertical-align: -.14em; }
 
 /* 截止行（待办上面单独一行，不可勾不可拖，点整行进项目详情；仅超期未完成轻标红） */
@@ -2613,19 +2880,48 @@ body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):focus-visible {
 
 /* ---------- `[[` 项目联想弹层 & SuggestModal 选择项 ---------- */
 .lp-pj-suggest.suggestion-container {
+  --lp-pop-rows: 8;
   position: fixed; z-index: var(--layer-popover, 60);
-  max-height: 16em; overflow-y: auto; scrollbar-width: none;
-  font-size: var(--lp-t-body);
+  box-sizing: border-box;
+  /* 整数行高 + 上下内边距，最后一行不会被切掉半截；滚动按行吸附 */
+  max-height: calc(var(--lp-row) * var(--lp-pop-rows) + var(--lp-sp-1) * 2 + var(--border-width) * 2);
+  padding: var(--lp-sp-1); overflow-y: auto; scrollbar-width: none;
+  scroll-snap-type: y mandatory; scroll-padding: var(--lp-sp-1);
+  font-size: var(--lp-t-body); line-height: var(--lp-lh-body);
+  background: var(--background-primary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--lp-rd-2);
+  box-shadow: var(--shadow-s);
+  transform-origin: top left;
+  animation: lp-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+.lp-pj-suggest.suggestion-container.is-above { transform-origin: bottom left; --lp-pop-from: var(--lp-sp-1); }
 .lp-pj-suggest.suggestion-container::-webkit-scrollbar { display: none; }
+.lp-pj-suggest .suggestion { padding: 0; }
+.lp-pj-suggest .suggestion-item.lp-pj-suggest-item {
+  box-sizing: border-box; height: var(--lp-row); padding: 0 var(--lp-sp-2);
+  font-size: inherit; line-height: var(--lp-lh-body);
+  border-radius: var(--lp-rd-1); scroll-snap-align: start;
+  transition: background-color 80ms ease;
+}
 .lp-pj-suggest .suggestion-item.lp-pj-suggest-item,
 .suggestion-item.lp-pj-pick-item {
   display: flex; align-items: center; gap: var(--lp-sp-2);
+}
+@keyframes lp-pop-in {
+  from { opacity: 0; transform: translateY(var(--lp-pop-from, calc(var(--lp-sp-1) * -1))) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-pj-suggest.suggestion-container { animation: none; }
+  .lp-pj-suggest .suggestion-item.lp-pj-suggest-item { transition: none; }
 }
 .lp-pj-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-ink-1); }
 .lp-pj-pick-state { flex: none; font-size: var(--lp-t-meta); color: var(--lp-ink-3); white-space: nowrap; }
 .lp-pj-pick-none { color: var(--lp-ink-2); }
 .lp-pj-pick-create { color: var(--text-accent); }
+/* `#` 标签联想：分类在前、全库标签在后，两组之间一条细线 */
+.lp-tag-suggest .lp-tag-suggest-first { border-top: var(--border-width) solid var(--lp-line); border-top-left-radius: 0; border-top-right-radius: 0; }
 
 /* ---------- 新手引导（Onboarding Tour：整窗 SVG 聚光灯 + 气泡 + 欢迎/结束卡 + 两段手势示意） ---------- */
 .lp-tour-mount { display: contents; }
@@ -3291,11 +3587,14 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
    矮了放不下那一行才出圆点——在右上角，不占排版的位置；只有一行高的块里竖向居中，名字让出圆点的宽度。
    两个阈值和块里分档用的是同一组（见「日程」一节的算式） */
 .lp-tl2-b .lp-pdot { position: absolute; top: var(--lp-sp-0); right: var(--lp-sp-1); margin: 0; }
-@container lp-blk (min-height: 3.88em) { .lp-tl2-b .lp-pdot { display: none; } }
-@container lp-blk (max-height: 2.67em) {
-  .lp-tl2-b .lp-pdot { top: 50%; translate: 0 -50%; }
-  .lp-tl2-b .lp-tl2-in:has(> .lp-pdot) { padding-right: var(--lp-sp-4); }
-}
+.lp-tl2-b.lp-sbar .lp-pdot { top: var(--lp-sp-1); }
+@container lp-blk (min-height: 3.88em) { .lp-tl2-b.lp-tl2-task .lp-pdot { display: none; } }
+@container lp-blk (min-height: 4.22em) { .lp-tl2-b.lp-sbar .lp-pdot { display: none; } }
+/* 圆点露出来的高度里，名字、钟点一律给圆点让出右边一栏，窄块里省略号也不会被圆点压住 */
+@container lp-blk (max-height: 3.87em) { .lp-tl2-b.lp-tl2-task .lp-tl2-in:has(> .lp-pdot) { padding-right: calc(var(--lp-sp-1) * 2 + 1.15em); /* lp-allow: 圆点落点 1.15em 见方，和 .lp-pdot 同宽 */ } }
+@container lp-blk (max-height: 4.21em) { .lp-tl2-b.lp-sbar .lp-tl2-in:has(> .lp-pdot) { padding-right: calc(var(--lp-sp-1) * 2 + 1.15em); /* lp-allow: 圆点落点 1.15em 见方，和 .lp-pdot 同宽 */ } }
+@container lp-blk (max-height: 2.67em) { .lp-tl2-b.lp-tl2-task .lp-pdot { top: 50%; translate: 0 -50%; } }
+@container lp-blk (max-height: 3.01em) { .lp-tl2-b.lp-sbar .lp-pdot { top: 50%; translate: 0 -50%; } }
 
 /* 圆点的气泡（12-05 用户：只留一个气泡、往上展开、和圆点同色、小巧、只写项目名）：
    挂在 body 上、按视口定位（projectTip.ts），所以要自己带上字号阶梯；--lp-pc 由圆点算好带过来，底色和尖角跟圆点同一个色相。
@@ -3597,8 +3896,15 @@ body .lp-view .lp-tdo .lp-tdo-pj { display: inline-flex; flex: none; gap: var(--
 .lp-tdo-pj::before { content: ''; flex: none; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--text-muted)); }
 .lp-tdo-pj > span { overflow: hidden; text-overflow: ellipsis; }
 body .lp-view .lp-tdo .lp-tdo-more { display: flex; align-items: center; min-height: var(--lp-row); color: var(--lp-ink-3); font-size: var(--lp-t-meta); }
-.lp-tdo-board { display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); overflow: hidden; }
+.lp-tdo-board { position: relative; display: grid; grid-template-columns: minmax(0, var(--lp-todo-split, 62%)) minmax(0, 1fr); overflow: hidden; }
 .lp-tdo-board > * { overflow: auto; scrollbar-width: none; min-height: 0; }
+/* 中间分割线：热区约 0.7em 压在右栏的发丝线上，平时只有那条线；悬停、拖动、键盘聚焦时亮成两倍线宽的主题色 */
+.lp-tdo-board > .lp-tdo-split { position: absolute; z-index: 2; top: 0; bottom: 0; left: var(--lp-todo-split, 62%); width: .7em;
+  transform: translateX(-50%); overflow: visible; cursor: col-resize; touch-action: none; outline: none; }
+.lp-tdo-split::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: calc(2 * var(--border-width));
+  transform: translateX(-50%); background: transparent; transition: background-color .12s ease; }
+.lp-tdo-split:is(:hover, :focus-visible)::after, .lp-tdo-board.is-resizing > .lp-tdo-split::after { background: var(--lp-accent); }
+.lp-tdo-board.is-resizing { cursor: col-resize; user-select: none; }
 .lp-tdo-board .lp-tdo-main { padding-right: var(--lp-sp-6); }
 .lp-tdo-board .lp-task { min-height: calc(var(--lp-row) + var(--lp-sp-1)); }
 .lp-tdo-board .lp-task.is-hover { margin: 0; padding: 0; }
@@ -3631,9 +3937,11 @@ body .lp-view .lp-tdo-filter button[aria-pressed=true] { box-shadow: inset 0 cal
 .lp-tdo-selected { overflow-wrap: anywhere; }
 body .lp-view .lp-tdo-board .lp-tdo-fold { justify-content: flex-start; width: 100%; margin-top: var(--lp-sp-3); min-height: var(--lp-row);
   gap: var(--lp-sp-2); border-top: var(--border-width) solid var(--lp-line); color: var(--lp-ink-3); font-size: var(--lp-t-body); }
-body .lp-view .lp-tdo-board .lp-tdo-project { width: 100%; display: grid; grid-template-columns: var(--lp-dot) minmax(0, 7em) minmax(0, 1fr) 3.4em;
+body .lp-view .lp-tdo-board .lp-tdo-project { width: 100%; display: grid; grid-template-columns: var(--lp-dot) minmax(0, 11em) minmax(3em, 1fr) 3.4em;
   gap: var(--lp-sp-2); align-items: center; text-align: start; overflow-wrap: anywhere; white-space: normal; min-height: calc(var(--lp-row) + var(--lp-sp-1)); font-size: var(--lp-t-body); }
 body .lp-view .lp-tdo-project[aria-pressed=true] { background: var(--background-modifier-hover); }
+/* 项目名一行放完，太长才省略，悬停看全名（12-16：「冬季半马体能计划」被挤成两行） */
+.lp-tdo-project > .lp-tdo-project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-tdo-project > :last-child { text-align: end; font-variant-numeric: tabular-nums; color: var(--lp-ink-2); font-size: var(--lp-t-meta); }
 .lp-tdo-project progress { appearance: none; width: 100%; height: var(--lp-sp-1); border: 0; }
 .lp-tdo-project progress::-webkit-progress-bar { background: var(--lp-line); border-radius: var(--lp-rd-pill); }
@@ -3647,6 +3955,7 @@ body .lp-view .lp-tdo-project[aria-pressed=true] { background: var(--background-
   .lp-tdo-board > * { overflow: visible; }
   .lp-tdo-board .lp-tdo-main { padding-right: 0; }
   .lp-tdo-board .lp-tdo-side { padding-left: 0; border-left: 0; }
+  .lp-tdo-board > .lp-tdo-split { display: none; }
 }
 .lp-tdo-top { flex-wrap: wrap; row-gap: var(--lp-sp-1); }
 .lp-tdo-top > .lp-top-title { flex-basis: max-content; white-space: normal; overflow: visible; }
@@ -3682,3 +3991,43 @@ body .lp-view input.lp-w100-input { flex: 1; min-width: 0; padding: 0; border: 0
 }
 .lp-export[data-lp-export-kind="my100"] .lp-w100-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(25, minmax(0, 1fr)); }
 .lp-export .lp-w100 { height: auto; }
+/* 子任务（Item 173、187）：标题后一枚极轻的微标（完成数/总数），点它原地展开；
+   展开在父待办下面，文字和父待办文字起点对齐，左边一条 1px 细缩进线（不是卡片，不是粗竖条）；全部用 em，跟 --lp-k 缩放 */
+:is(.lp-view, .lp-today) .lp-sub-badge { flex: none; display: inline-flex; align-items: center; min-width: auto;
+  margin-inline-start: var(--lp-sp-1); padding: 0 var(--lp-sp-1); border-radius: var(--lp-rd-pill);
+  font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); font-family: var(--lp-num); font-variant-numeric: tabular-nums;
+  color: var(--lp-ink-2); white-space: nowrap; overflow: visible; text-overflow: clip; vertical-align: baseline; text-decoration: none; }
+:is(.lp-view, .lp-today) .lp-sub-badge.is-all { color: var(--lp-ink-3); }
+:is(.lp-view, .lp-today) .lp-sub-badge.is-clickable { cursor: pointer; }
+:is(.lp-view, .lp-today) .lp-sub-badge.is-clickable:hover,
+:is(.lp-view, .lp-today) .lp-sub-badge.is-open { background-color: var(--background-modifier-hover); color: var(--lp-ink-1); }
+.lp-tl2-tt .lp-sub-badge { margin-inline-start: var(--lp-sp-0); }
+
+.lp-sub { --lp-sub-step: calc(var(--lp-box) + var(--lp-sp-2)); --lp-sub-depth: 0;
+  margin: 0 0 var(--lp-sp-1) calc(var(--lp-box) / 2);
+  padding-inline-start: calc(var(--lp-box) / 2 + var(--lp-sp-2));
+  border-inline-start: var(--border-width) solid var(--lp-line);
+  font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
+.lp-sub-row { display: flex; align-items: center; gap: var(--lp-sp-2); min-height: var(--lp-row-dense);
+  padding-inline-start: calc(var(--lp-sub-depth) * var(--lp-sub-step)); color: var(--lp-ink-1); }
+.lp-sub-row .lp-sub-box { --lp-box: .85em; }
+.lp-sub-tx { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: text; }
+.lp-sub-row.is-done .lp-sub-tx { color: var(--lp-ink-3); text-decoration: line-through; }
+.lp-sub-row .lp-edit { flex: 1; min-width: 0; }
+.lp-sub-del { flex: none; visibility: hidden; color: var(--lp-ink-3); }
+.lp-sub-del svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-sub-row:hover .lp-sub-del, .lp-sub-del:focus-visible { visibility: visible; }
+@media (hover: none) { .lp-sub-del { visibility: visible; } }
+.lp-sub-row.is-new .lp-sub-box { cursor: default; opacity: var(--lp-dim); }
+/* 待办页输入框按 Tab：整条缩进一格，加号变淡 */
+.lp-tdo-composer.is-sub { margin-inline-start: calc(var(--lp-box) + var(--lp-sp-2)); }
+body .lp-view .lp-tdo-composer.is-sub .lp-tdo-plus { opacity: var(--lp-dim); }
+/* 周八格添加待办时按 Tab：输入框缩进到子待办的位置，复选框和子待办一样小一号、变淡 */
+.lp-row.is-sub { margin-inline-start: calc(var(--lp-box) + var(--lp-sp-2)); }
+.lp-row.is-sub .task-list-item-checkbox { --lp-box: .85em; opacity: var(--lp-dim); }
+
+/* 月视图、时间轴右键添加：在点的位置浮出的单行输入气泡（挂在 body 上） */
+.lp-sub-pop { position: fixed; z-index: var(--layer-menu); padding: var(--lp-sp-1); border: var(--border-width) solid var(--lp-line);
+  border-radius: var(--lp-rd-2); background-color: var(--background-primary); box-shadow: var(--shadow-s); }
+body .lp-sub-pop input.lp-sub-pop-in { width: 16em; height: auto; padding: var(--lp-sp-1) var(--lp-sp-2); border: 0; box-shadow: none; background: transparent;
+  font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-1); }

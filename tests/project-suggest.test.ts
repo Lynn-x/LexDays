@@ -12,9 +12,9 @@ import { setLang } from '../src/i18n';
 import {
 	applyLinkSuggestion,
 	extractPendingNewProjects,
-	findLinkTrigger,
 	projectLinkSuggestions,
 } from '../src/views/project/linkSuggest';
+import { findLinkTrigger } from '../src/views/suggestPopup';
 
 const TODAY = '2026-12-04';
 const CATEGORIES = DEFAULT_SETTINGS.categories;

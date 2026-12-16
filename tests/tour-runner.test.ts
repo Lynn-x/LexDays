@@ -122,7 +122,7 @@ describe('新手引导状态机', () => {
 	it('末步完成按钮先展示结束卡，结束卡完成再关闭', async () => {
 		const h = setup(); await goto(h, 11);
 		h.runner.callbacks.onDone(); expect(h.runner.renderState.phase).toBe('done');
-		expect(h.runner.renderState).toMatchObject({ title: '可以开始用了', body: '' }); expect(h.runner.renderState.groups[0]!.items).toHaveLength(2);
+		expect(h.runner.renderState).toMatchObject({ title: '可以开始用了', body: '' }); expect(h.runner.renderState.groups[0]!.items).toHaveLength(4);
 		h.runner.callbacks.onDone(); expect(h.runner.renderState.phase).toBe('idle'); expect(h.host.restore).toHaveBeenCalledOnce();
 	});
 	it('连点下一步使旧进入动作和旧定位结果失效', async () => {

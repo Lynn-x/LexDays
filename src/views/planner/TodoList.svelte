@@ -11,6 +11,8 @@
 	import TaskLine from '../today/TaskLine.svelte';
 	import TodoComposer from './TodoComposer.svelte';
 	import TodoProgress from './TodoProgress.svelte';
+	import { cleanTodoSplit, TODO_SPLIT } from '../../settings/defaults';
+	import { splitter } from './splitDrag';
 
 	let { plugin, mode, anchor, tick }: { plugin: LexDaysPlugin; mode: 'week' | 'month' | 'projects'; anchor: string; tick: number } = $props();
 	const today = $derived.by(() => { void tick; return todayYmd(); });
@@ -22,6 +24,13 @@
 	let openOnly = $state(false);
 	let project = $state<string | null>(null);
 	let moving = $state(false);
+	let split = $state(untrack(() => cleanTodoSplit(plugin.settings.todoSplit)));
+	function commitSplit(value: number) {
+		split = value;
+		if (plugin.settings.todoSplit === value) return;
+		plugin.settings.todoSplit = value;
+		void plugin.saveSettings();
+	}
 	const filtered = $derived(filterTodo(model, project, openOnly));
 	const activeProject = $derived(model.projects.find((p) => p.key === project));
 	const scheduleTo = $derived.by(() => {
@@ -71,7 +80,7 @@
 			</div>
 		</div>
 	{:else}
-		<div class="lp-tdo-body lp-tdo-board">
+		<div class="lp-tdo-body lp-tdo-board" style:--lp-todo-split="{split}%">
 			<section class="lp-tdo-main" aria-label={t('待办')}
 				ondragover={(e) => { if (isDraggingInboxTask()) e.preventDefault(); }}
 				ondrop={(e) => { if (isDraggingInboxTask()) { e.preventDefault(); dropOn(plugin, shortcutDate(mode === 'week' ? 'week' : 'month', anchor, plugin.settings.weekStart, today)); } }}>
@@ -111,13 +120,18 @@
 					{/if}
 				{/if}
 			</section>
+			<!-- 可聚焦的 separator 是 WAI-ARIA 规定的可操作控件（窗格分割线），svelte 的规则只认不可聚焦的那种 -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="lp-tdo-split" role="separator" tabindex="0" aria-orientation="vertical" aria-label={t('调整栏宽')}
+				aria-valuenow={split} aria-valuemin={TODO_SPLIT.min} aria-valuemax={TODO_SPLIT.max}
+				use:splitter={{ value: split, preview: (v) => split = v, commit: commitSplit }}></div>
 			<aside class="lp-tdo-side">
 				{#if mode === 'month' && model.projects.length}
 					<div class="lp-tdo-sec">{t('本月项目')} <span class="lp-tdo-n">{model.done} / {model.total}</span></div>
 					{#each model.projects as p (p.key)}
 						{@const done = p.rows.filter((r) => isDone(r.status)).length}
 						<button type="button" class="lp-tdo-project lp-pc-{p.tone ?? 'gray'}" aria-pressed={project === p.key} onclick={() => selectProject(p.key)}>
-							<span class="lp-pj-dot"></span><span>{p.title}</span>
+							<span class="lp-pj-dot"></span><span class="lp-tdo-project-name" title={p.title}>{p.title}</span>
 							<progress value={done} max={p.rows.length} aria-label={p.title}></progress><span>{done}/{p.rows.length}</span>
 						</button>
 					{/each}

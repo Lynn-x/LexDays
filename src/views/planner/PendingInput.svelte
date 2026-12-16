@@ -4,6 +4,7 @@
 	import type LexDaysPlugin from '../../main';
 	import { cancelPending, commitPending, pending, togglePendingCategory } from '../range.svelte';
 	import { displayCategoryName, t } from '../../i18n';
+	import { categoryTone } from '../../domain/category';
 
 	let { plugin, width }: { plugin: LexDaysPlugin; width?: string } = $props();
 
@@ -61,7 +62,7 @@
 					{@const catLabel = displayCategoryName(cat.name)}
 					<button
 						type="button"
-						class="lp-pending-dot lp-pc-{cat.color}"
+						class="lp-pending-dot lp-pc-{categoryTone(cat)}"
 						class:is-active={active}
 						class:has-label={showLabel}
 						tabindex="-1"

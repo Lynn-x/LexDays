@@ -1,35 +1,18 @@
 // 输入框 `[[` / `【【` 项目联想：支持 <input> 和 <textarea>（侧栏 Composer、周八格、月历、时间轴）。
 // 仅选已有项目或记录待新建项目名（提交保存时才同事务建笔记，取消不落盘）。
 import { TFile } from 'obsidian';
-import { projectCategory, type Category } from '../../domain/category';
+import type { Tone } from '../../domain/colors';
+import { projectCategory, type Category, categoryTone } from '../../domain/category';
 import { cleanProjectName } from '../../domain/project';
 import { linkTargets } from '../../domain/task';
 import type { Project } from '../../data/projects';
 import { t } from '../../i18n';
 import type LexDaysPlugin from '../../main';
-
-export interface LinkTrigger {
-	/** 触发符号 `[[` 或 `【【` 的起始偏移 */
-	start: number;
-	/** 当前光标偏移 */
-	end: number;
-	/** 触发符号到光标之间的查询字 */
-	query: string;
-}
+import { findLinkTrigger, placeSuggestPopup, type LinkTrigger } from '../suggestPopup';
 
 export type LinkSuggestion =
-	| { kind: 'project'; project: Project; color: Category['color'] | 'gray' }
+	| { kind: 'project'; project: Project; color: Tone }
 	| { kind: 'create'; name: string };
-
-const TRIGGER_RE = /(\[\[|【【)([^\]】\r\n]*)$/;
-
-/** 识别光标前未闭合的 `[[` 或中文输入法打出的 `【【` */
-export function findLinkTrigger(value: string, caret: number): LinkTrigger | null {
-	const pos = Math.max(0, Math.min(caret, value.length));
-	const m = TRIGGER_RE.exec(value.slice(0, pos));
-	if (!m) return null;
-	return { start: m.index, end: pos, query: m[2] ?? '' };
-}
 
 /** 联想候选项：进行中在前、暂停在后、已完成不列；打了字且无同名项目时末尾加「新建项目「xxx」」 */
 export function projectLinkSuggestions(
@@ -45,7 +28,7 @@ export function projectLinkSuggestions(
 	const hits: LinkSuggestion[] = visible
 		.filter((p) => !q || p.name.toLowerCase().includes(q) || p.shortName.toLowerCase().includes(q) || p.aliases.some((a) => a.toLowerCase().includes(q)))
 		.slice(0, 12)
-		.map((project) => ({ kind: 'project', project, color: projectCategory(project, categories)?.color ?? 'gray' }));
+		.map((project) => ({ kind: 'project', project, color: categoryTone(projectCategory(project, categories)) }));
 	const clean = cleanProjectName(query);
 	if (clean) {
 		const exact = projects.some((p) => p.name.toLowerCase() === clean.toLowerCase() || p.shortName.toLowerCase() === clean.toLowerCase());
@@ -94,6 +77,8 @@ export interface ProjectSuggestOptions {
 	sourcePath?: string;
 	/** 选中后写回 Svelte 状态与光标，若有新建项目名一并回传 */
 	onApply: (nextValue: string, createdName?: string) => void;
+	/** 弹层对齐的祖先框选择器，见 ../suggestPopup 的 placeSuggestPopup */
+	anchor?: string;
 }
 
 /** Svelte action：把 `[[` / `【【` 项目联想挂到任意 <input> 或 <textarea> */
@@ -113,20 +98,7 @@ export function projectSuggest(node: HTMLInputElement | HTMLTextAreaElement, ini
 	}
 
 	function place() {
-		if (!container) return;
-		const rect = node.getBoundingClientRect();
-		const win = node.ownerDocument.defaultView ?? window;
-		const maxW = Math.min(280, Math.max(200, Math.round(rect.width)));
-		container.setCssStyles({ width: `${maxW}px` });
-		const left = Math.max(8, Math.min(rect.left, win.innerWidth - maxW - 8));
-		container.setCssStyles({ left: `${Math.round(left)}px` });
-		const popH = Math.min(240, container.offsetHeight || 160);
-		const spaceBelow = win.innerHeight - rect.bottom - 8;
-		if (spaceBelow < popH && rect.top > spaceBelow + 24) {
-			container.setCssStyles({ top: `${Math.max(8, Math.round(rect.top - popH - 4))}px` });
-		} else {
-			container.setCssStyles({ top: `${Math.round(rect.bottom + 4)}px` });
-		}
+		if (container) placeSuggestPopup(container, node, opts.anchor);
 	}
 
 	function pick(index: number) {

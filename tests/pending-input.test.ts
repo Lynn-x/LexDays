@@ -1,4 +1,4 @@
-// 拖选新建期间的分类色点：设置「色块点选显示分类名称」关时只有色点，开时每个色点后跟分类名称。
+// 拖选新建期间的分类色点：设置「新建期间时显示分类名」关时只有色点，开时每个色点后跟分类名称。
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => import('./support/obsidian'));
@@ -12,7 +12,7 @@ import type { Component } from 'svelte';
 import { render } from 'svelte/server';
 import LexDaysPlugin from '../src/main';
 import { DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION, type LexDaysSettings } from '../src/settings/defaults';
-import { colorsGroup } from '../src/settings/groups';
+import { colorsGroup } from '../src/settings/colors';
 import { LexDaysSettingTab } from '../src/settings/tab';
 import { vaultHarness } from './support/obsidian';
 import { setLang, t } from '../src/i18n';
@@ -30,7 +30,7 @@ function fixture(patch: Partial<LexDaysSettings> = {}) {
 const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
 beforeEach(() => { vi.clearAllMocks(); cancelPending(); setLang('zh'); });
 
-describe('设置：色块点选显示分类名称', () => {
+describe('设置：新建期间时显示分类名', () => {
 	it.each(['zh', 'en'] as const)('%s 首装和兼容默认都是关', (lang) => {
 		expect(DEFAULT_SETTINGS.showCategoryDotLabel).toBe(false);
 		expect(initialSettings(lang, false).showCategoryDotLabel).toBe(false);
@@ -46,15 +46,14 @@ describe('设置：色块点选显示分类名称', () => {
 			expect(next).toMatchObject({ ...saved, version: SETTINGS_VERSION }); expect(saved).toEqual(before); expect(migrateSettings(next)).toEqual(next);
 		}
 	});
-	it('开关放在「颜色与分类」组的最后，中英文都有标题和说明', () => {
+	it('开关放在「色板与分类」组的最后，名字说清时机，不另配说明', () => {
 		const f = fixture();
 		const items = (colorsGroup(f.plugin) as unknown as { items: { name: string; desc?: string; control?: { type: string; key: string } }[] }).items;
 		const row = items[items.length - 1]!;
-		expect(row).toMatchObject({ name: '色块点选显示分类名称', desc: '拖选新建期间时，在每个分类色点后同时显示对应的分类名称',
-			control: { type: 'toggle', key: 'showCategoryDotLabel' } });
+		expect(row).toMatchObject({ name: '新建期间时显示分类名', control: { type: 'toggle', key: 'showCategoryDotLabel' } });
+		expect(row.desc).toBeUndefined();
 		setLang('en');
-		expect(t(row.name)).toBe('Show category names in dot picker');
-		expect(t(row.desc!)).toBe('Display each category name next to its color dot when creating a span');
+		expect(t(row.name)).toBe('Show category names when creating a span');
 	});
 	it('设置页读写这个开关，保存后重新加载保持', async () => {
 		vi.stubGlobal('activeDocument', {});

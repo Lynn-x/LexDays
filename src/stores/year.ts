@@ -2,7 +2,7 @@ import { TFile } from 'obsidian';
 import type LexDaysPlugin from '../main';
 import type { DayInfo } from '../data/index';
 import { habitFolders, listHabits } from '../data/habits';
-import { projectCategory, parseSpanTag, withSpanCategory } from '../domain/category';
+import { projectCategory, parseSpanTag, withSpanCategory, categoryTone } from '../domain/category';
 import { addDays, todayYmd, type Ymd } from '../domain/dates';
 import { moodSticker } from '../domain/mood';
 import type { StatsTask } from '../domain/project-stats';
@@ -58,7 +58,7 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 		if (!attribution) {
 			const p = plugin.projects.ofTask({ body, path });
 			attribution = { minutes: 0, category: plugin.projects.categoryFor(body, s.categories, path),
-				project: p ? { path: p.path, name: p.name, color: projectCategory(p, s.categories)?.color ?? 'gray' } : undefined };
+				project: p ? { path: p.path, name: p.name, color: categoryTone(projectCategory(p, s.categories)) } : undefined };
 			byText.set(body, attribution);
 			allocations.push(attribution); // Preserve first occurrence order across notes.
 		}

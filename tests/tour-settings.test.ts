@@ -14,7 +14,7 @@ import { TourRunner } from '../src/tour/runner';
 import { createTourHost } from '../src/tour/plugin';
 import { setLang, t } from '../src/i18n';
 import { Platform, Plugin, vaultHarness } from './support/obsidian';
-import { tourItem } from '../src/settings/groups';
+import { tourGroup } from '../src/settings/general';
 import { LexDaysSettingTab } from '../src/settings/tab';
 import { todayYmd, weekDays } from '../src/domain/dates';
 import { TaskIndex } from '../src/data/index';
@@ -103,7 +103,7 @@ describe('新手引导设置、迁移和首装入口', () => {
 		expect(welcome).toHaveBeenCalledOnce(); expect(response === 'start' ? start : stop).toHaveBeenCalledOnce();
 		expect(today).toHaveBeenCalledOnce(); expect(planner).toHaveBeenCalledOnce();
 	});
-	it('通用页签最后一行先关闭设置再开始；中英文入口文案准确', async () => {
+	it('常规页签最后一组先关闭设置再开始；中英文入口文案准确', async () => {
 		const h = setup(); await h.plugin.loadSettings();
 		h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
 		h.plugin.projects = new Projects(h.app);
@@ -111,10 +111,10 @@ describe('新手引导设置、迁移和首装入口', () => {
 		vi.spyOn(h.plugin, 'closeSettings').mockImplementation(() => { sequence.push('close'); });
 		vi.spyOn(h.plugin, 'startTour').mockImplementation(async () => { sequence.push('start'); });
 		const definitions = new LexDaysSettingTab(h.app, h.plugin).getSettingDefinitions();
-		const row = definitions.find((item) => 'name' in item && item.name === '新手引导');
-		expect(definitions.indexOf(row!)).toBe(definitions.findIndex((item) => 'heading' in item && item.heading === '侧栏「今天」') + 1);
+		const at = definitions.findIndex((item) => 'items' in item && (item.items as { name?: string }[] | undefined)?.some((row) => row.name === '新手引导'));
+		expect(at).toBe(definitions.findIndex((item) => 'heading' in item && item.heading === '今日侧栏') + 1);
 		const button = { setButtonText: vi.fn().mockReturnThis(), onClick: vi.fn() };
-		const item = tourItem(h.plugin) as unknown as { render: (setting: unknown) => void };
+		const item = (tourGroup(h.plugin) as unknown as { items: { render: (setting: unknown) => void }[] }).items[0]!;
 		item.render({ addButton: (fn: (value: typeof button) => void) => fn(button) });
 		button.onClick.mock.calls[0]![0](); expect(sequence).toEqual(['close', 'start']);
 		expect(t('新手引导', undefined, 'command')).toBe('新手引导'); setLang('en');

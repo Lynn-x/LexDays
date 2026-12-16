@@ -17,6 +17,7 @@
 	import TaskLine from './TaskLine.svelte';
 	import Composer from './Composer.svelte';
 	import { habitMenu, habitTone, icon, longpress, memoMenu, openLine } from '../shared';
+	import { categoryTone } from '../../domain/category';
 	import { HabitModal } from './HabitModal';
 
 	let { plugin, view: host }: { plugin: LexDaysPlugin; view?: TodayView } = $props();
@@ -178,7 +179,7 @@
 			{#if deadlines.length}
 				<div class="lp-pj-deadlines">
 					{#each deadlines as dl (dl.project.path)}
-						<div class="lp-pj-deadline lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex="0"
+						<div class="lp-pj-deadline lp-pc-{categoryTone(dl.category)}" class:is-over={dl.overdue} role="button" tabindex="0"
 							onclick={() => void plugin.openProject(dl.project.path)}
 							onkeydown={(e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
 							<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>

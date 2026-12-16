@@ -1,16 +1,28 @@
-// 设置页：声明式设置（Obsidian 1.13+，getSettingDefinitions）。每组的清单在 groups.ts，这里只管读写值。
+// 设置页：声明式设置（Obsidian 1.13+，getSettingDefinitions）。五个页签按用户心里的问题排：
+// 常规（手账怎么开）→ 外观（像不像纸本）→ 连接（接进哪些日历和工具）→ 项目 → 存储（笔记存哪、叫什么）。
+// 每个页签的清单在各自的模块里，这里只管页签切换和读写值。
 import { type App, PluginSettingTab, type SettingDefinitionItem, TFolder } from 'obsidian';
 import { t } from '../i18n';
 import type LexDaysPlugin from '../main';
-import { advancedStorageGroup, appearanceGroup, closeSlotPicker, colorsGroup, dailyGroup, fontsGroup, fullCalendarGroup, generalItems, habitsGroup, projectsGroup, sidebarGroup, spansGroup, tourItem, viewsGroup } from './groups';
+import { basicItems, sidebarGroup, tourGroup, viewsGroup } from './general';
+import { fontsGroup, layoutGroup, paperGroup } from './look';
+import { closeSlotPicker, colorsGroup } from './colors';
+import { projectsGroups, storageGroups } from './groups';
 import { cleanProjectWidgets, type BlockKey, type ProjectWidgetKey } from './defaults';
 import { cleanCategories } from '../domain/category';
 import { cleanSharedFolder, sharedHabitFolder } from './sharedFolders';
+import { skillPage } from './skillPage';
+import type { ConnectHost, ConnectState } from './caldavPage';
+import { connectGroups } from './connect';
+import { fullCalendarPage, type FullCalendarState } from './fullCalendarPage';
+import { FullCalendarImporter } from '../data/importers/fullCalendar';
 
 export { DEFAULT_SETTINGS, SCRIPT_FONTS, type BlockKey, type LexDaysSettings, type ScriptFont } from './defaults';
 
-export type SettingsTab = 'planner' | 'look' | 'projects' | 'storage';
-const TABS: [SettingsTab, string][] = [['planner', '通用'], ['look', '外观'], ['projects', '项目'], ['storage', '存储']];
+/** 页签；'planner' 是 1.3 之前「通用」页签的旧名，照旧能打开「常规」 */
+export type SettingsTab = 'general' | 'look' | 'connect' | 'projects' | 'storage' | 'planner';
+type TabId = Exclude<SettingsTab, 'planner'>;
+const TABS: [TabId, string][] = [['general', '常规'], ['look', '外观'], ['connect', '连接'], ['projects', '项目'], ['storage', '存储']];
 
 export class LexDaysSettingTab extends PluginSettingTab {
 	constructor(app: App, private plugin: LexDaysPlugin) {
@@ -18,20 +30,23 @@ export class LexDaysSettingTab extends PluginSettingTab {
 		this.icon = 'book-open';
 	}
 
-	/** 通用、外观、项目、存储：项目文件夹与五项图表开关集中在项目页签。 */
-	private tab: SettingsTab = 'planner';
+	private tab: TabId = 'general';
 	private folderInput: Element | null = null;
 	private readonly updatePreview = () => { this.folderInput = null; this.update(); };
+	/** 连接页签子页面跨重画保留的状态（只在内存里，含正在输入的密码和链接） */
+	private connectState: ConnectState = {};
+	private fullCalendarState: FullCalendarState = {};
 
 	selectTab(tab: SettingsTab): void {
 		closeSlotPicker();
-		this.tab = tab;
+		this.tab = tab === 'planner' ? 'general' : tab;
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const s = () => this.plugin.settings;
-		const on = (tab: SettingsTab, item: SettingDefinitionItem): SettingDefinitionItem => ({ ...item, visible: () => this.tab === tab });
+		const on = (tab: TabId, item: SettingDefinitionItem): SettingDefinitionItem => ({ ...item, visible: this.visibleOn(tab, item) });
 		const io = { app: this.app, get: (k: string) => this.getControlValue(k), set: (k: string, v: unknown) => this.setControlValue(k, v) };
+		const fullCalendar = fullCalendarPage(this.fullCalendarHost());
 		return [
 			{
 				name: 'LexDays',
@@ -48,32 +63,96 @@ export class LexDaysSettingTab extends PluginSettingTab {
 				render: (setting) => {
 					setting.settingEl.empty();
 					setting.settingEl.addClass('lp-settings-tabs');
+					setting.settingEl.setAttr('role', 'tablist');
 					for (const [id, label] of TABS) {
 						const b = setting.settingEl.createEl('button', { text: t(label), cls: this.tab === id ? 'is-active' : '' });
 						b.setAttr('role', 'tab');
 						b.setAttr('aria-selected', String(this.tab === id));
-						b.addEventListener('click', () => { closeSlotPicker(); this.tab = id; this.update(); });
+						b.addEventListener('click', () => { this.selectTab(id); this.update(); });
 					}
 				},
 			},
-			on('planner', { type: 'group', items: generalItems() }),
-			on('planner', viewsGroup()),
-			on('planner', sidebarGroup()),
-			on('planner', tourItem(this.plugin)),
-			on('look', { ...appearanceGroup(io), heading: undefined } as SettingDefinitionItem),
+			on('general', { type: 'group', items: basicItems() }),
+			on('general', viewsGroup()),
+			on('general', sidebarGroup()),
+			on('general', tourGroup(this.plugin)),
+			on('look', layoutGroup()),
+			on('look', paperGroup()),
 			on('look', fontsGroup(s, io)),
 			on('look', colorsGroup(this.plugin, io)),
-			on('storage', dailyGroup(this.app, s)),
-			on('storage', fullCalendarGroup(this.plugin)),
-			on('storage', spansGroup()),
-			...(s().folderLayout === 'shared' && s().habitsInSharedFolder ? [] : [on('storage', habitsGroup())]),
-			on('projects', projectsGroup()),
-			on('storage', advancedStorageGroup()),
+			...connectGroups(this.connectHost(), [skillPage(), fullCalendar]).map((item) => on('connect', item)),
+			...projectsGroups().map((item) => on('projects', item)),
+			...storageGroups(this.app, s).map((item) => on('storage', item)),
 		];
+	}
+
+	/** 只在这个页签显示；分组自己也有显示条件时两者都要满足 */
+	private visibleOn(tab: TabId, item: SettingDefinitionItem): () => boolean {
+		const own = (item as { visible?: boolean | (() => boolean) }).visible;
+		return () => this.tab === tab && (typeof own === 'function' ? own() : own !== false);
 	}
 
 	hide(): void {
 		closeSlotPicker();
+		this.connectState = {};
+		this.fullCalendarState = {};
+	}
+
+	/**
+	 * 回到上一层设置页（删掉或添加完账号、订阅以后），绝不停在已经没了的子页面上：
+	 * 先用设置窗口自己的返回；没有这个接口就点当前子页标题栏的返回按钮；都不行就重画设置列表。
+	 */
+	private back(): void {
+		const setting = (this.app as unknown as { setting?: { closePage?: () => void } }).setting;
+		if (typeof setting?.closePage === 'function') {
+			setting.closePage();
+			return;
+		}
+		const doc = this.containerEl?.ownerDocument;
+		const buttons = doc ? Array.from(doc.querySelectorAll<HTMLElement>('.mod-settings .setting-page-back-button')) : [];
+		const button = buttons[buttons.length - 1];
+		if (button) {
+			button.click();
+			return;
+		}
+		this.update();
+	}
+
+	private connectHost(): ConnectHost {
+		const p = this.plugin;
+		return {
+			settings: () => p.settings.caldav,
+			save: () => p.saveSettings(),
+			update: () => this.update(),
+			back: () => this.back(),
+			getPassword: (account) => p.credentials.accountPassword(account),
+			setPassword: (account, pw) => p.credentials.setAccountPassword(account, pw),
+			forgetPassword: (account) => p.credentials.deleteAccount(account),
+			discover: (account, pw) => p.discoverCalendars(account, pw),
+			removeAccount: (id) => p.removeCalendarAccount(id),
+			testSubscription: (url) => p.testCalendarSubscription(url),
+			addSubscription: (input) => p.addCalendarSubscription(input),
+			hasSubscriptionUrl: (id) => !!p.credentials.subscriptionUrl(id),
+			setSubscriptionUrl: (id, url) => p.credentials.setSubscriptionUrl(id, url),
+			removeSubscription: (id) => p.removeCalendarSubscription(id),
+			syncNow: () => p.caldav.syncNow(),
+			lastSync: () => p.caldavLastSync(),
+			sourceStatus: (id) => p.caldavSourceStatus(id),
+			syncing: () => p.settings.caldav.enabled && p.caldav.syncing,
+			state: this.connectState,
+		};
+	}
+
+	private fullCalendarHost() {
+		const p = this.plugin;
+		const importer = () => new FullCalendarImporter(p.app, p.index, p.actions.writer);
+		return {
+			folder: () => p.settings.fullCalendarFolder,
+			scan: (folder: string) => importer().scan(folder),
+			importPlan: (plan: Parameters<FullCalendarImporter['import']>[0]) => importer().import(plan),
+			update: () => this.update(),
+			state: this.fullCalendarState,
+		};
 	}
 
 	/** 几个特别的键：blocks.*（侧栏显示的块）、showLunar（没设时按语言默认）、weekStart（下拉存字符串） */

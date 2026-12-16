@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { spanDisplayName, withSpanName } from '../../domain/category';
+	import { spanDisplayName, withSpanName, categoryTone } from '../../domain/category';
 	// 周视图的一天（native_views.day）：日期、星期、农历；期间、日程、待办、快速笔记；
 	// 纸上点哪写哪：单击待办/日程/速记原地改，空白右键/长按出菜单（添加待办/新建日程/新建期间/打开日记）。
 	import { tick as nextTick } from 'svelte';
@@ -22,6 +22,10 @@
 		dayMenu, editableTaskText, icon, longpress, memoMenu, schedTone, scheduleMenu, scheduleParts,
 		spanMenu, taskMenu, taskParts, taskTone, toneOf, type MenuTrigger, openProjectOf } from '../shared';
 	import ProjectDot from '../ProjectDot.svelte';
+	import SubBadge from '../SubBadge.svelte';
+	import SubItems from '../SubItems.svelte';
+	import { isSubOpen, startSubAdd, toggleSubOpen } from '../subState';
+	import ExternalSched from './ExternalSched.svelte';
 	import TagPills from '../TagPills.svelte';
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { finishRange, inPending, inRange, pending, range, startPending } from '../range.svelte';
@@ -40,8 +44,8 @@
 	let editKey = $state<string | null>(null);
 	let editValue = $state('');
 	let editNewProjects = new Set<string>();
-	/** 正在输入的新待办：anchor＝接在哪条后面（null＝接在那天日记「## 待办」最后） */
-	let draft = $state<{ anchor: Task | null; value: string } | null>(null);
+	/** 正在输入的新待办：anchor＝接在哪条后面（null＝接在那天日记「## 待办」最后）；sub＝按了 Tab，写成上一条的子待办 */
+	let draft = $state<{ anchor: Task | null; value: string; sub?: boolean } | null>(null);
 	let draftNewProjects = new Set<string>();
 	const deadlines = $derived(plugin.index.sandboxed ? [] : dayDeadlines(plugin, day.date, todayYmd()));
 	let busy = false;
@@ -131,9 +135,10 @@
 		busy = false;
 	}
 
-	/** 新待办怎么落：接在日记里没写 📅 的那条下面；否则写进那天日记「## 待办」最后 */
+	/** 新待办怎么落：接在日记里没写 📅 的那条下面；否则写进那天日记「## 待办」最后；子待办模式写在输入框上面那条待办下面 */
 	async function commitDraft(thenNew: boolean) {
 		if (!draft || busy) return;
+		if (draft.sub) { await commitSubDraft(thenNew); return; }
 		const { anchor, value } = draft;
 		const newProjects = extractPendingNewProjects(value, draftNewProjects);
 		draftNewProjects = new Set();
@@ -160,8 +165,23 @@
 		if (e.key === 'Escape') { e.preventDefault(); editKey = null; }
 	}
 
+	async function commitSubDraft(thenNew: boolean) {
+		const parent = draftParent;
+		if (!draft || !parent) return;
+		const value = draft.value.trim();
+		if (!value) { draft = null; return; }
+		busy = true;
+		const ok = await plugin.actions.addSubtask(parent, value);
+		draft = ok && thenNew ? { anchor: draft.anchor, value: '', sub: true } : null;
+		await nextTick();
+		busy = false;
+	}
+
 	function draftKeydown(e: KeyboardEvent) {
-		if (e.isComposing) return;
+		if (e.isComposing || !draft) return;
+		if (e.key === 'Tab' && !e.shiftKey && !draft.sub && draftParent) { e.preventDefault(); draft.sub = true; return; }
+		if (e.key === 'Tab' && e.shiftKey && draft.sub) { e.preventDefault(); draft.sub = false; return; }
+		if (e.key === 'Backspace' && draft.sub && !draft.value) { e.preventDefault(); draft.sub = false; return; }
 		if (e.key === 'Enter') { e.preventDefault(); void commitDraft(true); }
 		if (e.key === 'Escape') { e.preventDefault(); draft = null; }
 	}
@@ -326,16 +346,18 @@
 	}
 
 	const draftAfter = $derived(draft?.anchor ? day.tasks.findIndex((x) => x.path === draft!.anchor!.path && x.raw === draft!.anchor!.raw) : -1);
+	/** 输入框上面那条待办：按 Tab 时新字写成它的子待办 */
+	const draftParent = $derived(draft ? (draftAfter >= 0 ? day.tasks[draftAfter] : day.tasks[day.tasks.length - 1]) ?? null : null);
 	const hasExtra = $derived(
-		day.daySchedules.length > 0 || day.schedGrid.length > 0 || day.spanGrid.length > 0
+		day.daySchedules.length > 0 || day.schedGrid.length > 0 || day.spanGrid.length > 0 || day.external.length > 0
 		|| (!readonly && (inPending(day.date) || schedDraft !== null)),
 	);
 </script>
 
 {#snippet draftRow()}
-	<div class="lp-row is-editing">
+	<div class="lp-row is-editing" class:is-sub={draft!.sub}>
 		<input type="checkbox" class="task-list-item-checkbox" disabled />
-		<input class="lp-edit lp-ink" type="text" bind:value={draft!.value} use:focusEl
+		<input class="lp-edit lp-ink" type="text" bind:value={draft!.value} use:focusEl placeholder={draft!.sub ? t('子任务') : undefined}
 			use:projectSuggest={{ plugin, sourcePath: day.dailyPath, onApply: (next, created) => { if (draft) draft.value = next; if (created) draftNewProjects.add(created); } }}
 			onkeydown={draftKeydown} onblur={() => void commitDraft(false)} />
 	</div>
@@ -431,6 +453,8 @@
 					</div>
 				{/if}
 			{/each}
+			<!-- 外部日历的日程：只读，和月视图同一种行 -->
+			{#each day.external as ev (ev.key)}<ExternalSched {ev} date={day.date} {readonly} />{/each}
 			{#if !readonly && schedDraft}
 				<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
 					<TimeInput bind:value={schedDraft.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
@@ -452,7 +476,7 @@
 	{/if}
 	<div class="lp-rows">
 		{#each deadlines as dl (dl.project.path)}
-			<div class="lp-pj-deadline lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
+			<div class="lp-pj-deadline lp-pc-{categoryTone(dl.category)}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
 				onclick={readonly ? undefined : (e) => { e.stopPropagation(); void plugin.openProject(dl.project.path); }}
 				onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
 				<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>
@@ -467,8 +491,8 @@
 			<div class="lp-row {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={!readonly && editKey === key(task)}
 				role="listitem" draggable={!readonly && editKey !== key(task)}
 				ondragstart={readonly ? undefined : (e) => startDrag(e, task)} ondragend={readonly ? undefined : endDrag}
-				oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e, { onEdit: () => startEdit(task) })}
-				use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos, { onEdit: () => startEdit(task) })}>
+				oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e, { onAddSub: () => startSubAdd('week', task) })}
+				use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos, { onAddSub: () => startSubAdd('week', task) })}>
 				<input type="checkbox" class="task-list-item-checkbox" checked={done || cancel} data-task={cancel ? '-' : undefined}
 					disabled={readonly || !!busyRows[key(task)]}
 					aria-label={done || cancel ? t('标为没做完') : t('做完')}
@@ -485,9 +509,11 @@
 					<span class="lp-t" role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
 						onclick={readonly ? undefined : () => startEdit(task)} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEdit(task)}
 					>{#if task.time}<span class="lp-time lp-ink">{task.time}</span>{/if}<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+					<SubBadge {task} open={!readonly && isSubOpen('week', task)} onToggle={readonly ? undefined : () => toggleSubOpen('week', task)} />
 					{#if owner}<ProjectDot {plugin} source={task} {readonly} />{:else}<span class="lp-src">{weekSource(task)}</span>{/if}
 				{/if}
 			</div>
+			{#if !readonly && isSubOpen('week', task)}<SubItems {plugin} {task} scope="week" />{/if}
 			{#if !readonly && draft && draftAfter === i}{@render draftRow()}{/if}
 		{/each}
 		{#if !readonly && draft && draftAfter < 0}{@render draftRow()}{/if}

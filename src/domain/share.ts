@@ -1,9 +1,9 @@
-import type { ColorKey } from './colors';
-import type { Category } from './category';
+import type { Tone } from './colors';
+import { categoryTone, type Category } from './category';
 
 export interface WeekShareSegment {
 	id: string | null;
-	color: ColorKey;
+	color: Tone;
 	/** id 为 null 的中性项由 store 本地化为「其他」；分类名原样显示。 */
 	name: string;
 	minutes: number;
@@ -33,7 +33,7 @@ export function categoryShare(totals: ReadonlyMap<string | null, number>, catego
 	if (!total || !categories.some((c) => totals.has(c.id))) return [];
 	const segments: WeekShareSegment[] = [...categories, null].flatMap((category) => {
 		const minutes = totals.get(category?.id ?? null) ?? 0;
-		return minutes ? [{ id: category?.id ?? null, color: category?.color ?? 'gray', name: category?.name ?? '其他', minutes, percent: 0 }] : [];
+		return minutes ? [{ id: category?.id ?? null, color: categoryTone(category), name: category?.name ?? '其他', minutes, percent: 0 }] : [];
 	});
 	// 最大余数法：以 0.1% 为单位分完 1000 份，避免三等份等情形显示 99.9%。
 	const shares = segments.map((seg) => seg.minutes / total * 1000);

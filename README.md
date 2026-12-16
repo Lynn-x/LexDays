@@ -162,7 +162,7 @@ The [LexDays Skill](skills/lexdays/) lets AI tools that support Agent Skills, su
 
 ## Privacy and write safety
 
-LexDays reads and writes Markdown locally. **No network requests, telemetry, cloud uploads or account.** Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
+LexDays reads and writes Markdown locally. **No telemetry, cloud uploads or account.** It goes online only if you add a calendar account or subscription, and then only to those addresses over `https://`. Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
 
 Before changing a note, LexDays checks the affected text. A conflicting edit stops the write. Ordinary checkboxes can be toggled back; other edits offer Undo, which also checks for subsequent changes. Content stays in Markdown when you uninstall. Settings, categories and display preferences are in `.obsidian/plugins/lexdays/data.json`.
 

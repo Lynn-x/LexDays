@@ -1,5 +1,5 @@
 // 项目图表的纯数据接口：只接收已归集的内存记录，不访问笔记或 Obsidian。
-import type { ColorKey } from './colors';
+import type { Tone } from './colors';
 import { addDays, addMonths, diffDays, toDate, weekStart, ymd } from './dates';
 import { stripInlineMarkdown } from './markdown';
 import type { Schedule } from './schedule';
@@ -20,11 +20,11 @@ export interface MilestoneTrack {
 	todayRatio: number;
 	nodes: { text: string; date: string; done: boolean; overdue: boolean; ratio: number }[];
 }
-export interface ShareProject { projectPath: string; name: string; color: ColorKey; activity: readonly ActivityDay[] }
+export interface ShareProject { projectPath: string; name: string; color: Tone; activity: readonly ActivityDay[] }
 export interface ProjectShare {
 	mode: 'hours' | 'tasks';
 	total: number;
-	segments: { projectPath: string; name: string; color: ColorKey; value: number; ratio: number }[];
+	segments: { projectPath: string; name: string; color: Tone; value: number; ratio: number }[];
 }
 
 const validDate = (date: string | undefined): date is string => !!date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(toDate(date)) === date;
@@ -163,7 +163,7 @@ export function projectOverviewFigures(projects: readonly PortfolioProject[], to
 	return { hours: minutes / 60, doneTasks, weekActive };
 }
 
-export interface OverviewTrendSeries { projectPath: string; name: string; color: ColorKey; hours: number[]; doneTasks: number[] }
+export interface OverviewTrendSeries { projectPath: string; name: string; color: Tone; hours: number[]; doneTasks: number[] }
 export interface OverviewTrend {
 	/** 8 个自然周，旧到新；key、label 和 projectTrend().weekly 逐项相同 */
 	weeks: { key: string; label: string }[];

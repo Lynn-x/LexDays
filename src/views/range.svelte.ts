@@ -1,7 +1,7 @@
 // 周视图、月视图里按住拖过几天的选区与原地新建期间（Svelte 5 的 $state 放在 .svelte.ts 里才能跨组件共享）。
 import { addDays } from '../domain/dates';
-import { categoryOf, parseSpanName } from '../domain/category';
-import type { ColorKey } from '../domain/colors';
+import { categoryOf, parseSpanName, categoryTone } from '../domain/category';
+import type { Tone } from '../domain/colors';
 import type LexDaysPlugin from '../main';
 
 export const range = $state<{ start: string | null; end: string | null }>({ start: null, end: null });
@@ -38,22 +38,22 @@ export interface PendingSpan {
 	value: string;
 	categoryId: string | null;
 	/** 随选中分类或名称更新的预览色；前端绑定 lp-pc-${pending.color} 即可。 */
-	readonly color: ColorKey;
+	readonly color: Tone;
 }
 
 let pendingPlugin: LexDaysPlugin | null = null;
 
 export const pending: PendingSpan = $state<PendingSpan>({
 	dates: null, value: '', categoryId: null,
-	get color(): ColorKey {
+	get color(): Tone {
 		if (!pendingPlugin) return 'gray';
 		const categories = pendingPlugin.settings.categories;
 		if (pending.categoryId) {
 			const picked = categoryOf([pending.categoryId], categories);
-			if (picked) return picked.color;
+			if (picked) return categoryTone(picked);
 		}
 		const span = parseSpanName(pending.value.trim());
-		return pendingPlugin.projects.spanCategory(span, categories)?.color ?? 'gray';
+		return categoryTone(pendingPlugin.projects.spanCategory(span, categories));
 	},
 });
 

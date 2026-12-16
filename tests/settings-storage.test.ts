@@ -11,7 +11,12 @@ import LexDaysPlugin from '../src/main';
 import { TaskIndex } from '../src/data/index';
 import { Projects } from '../src/data/projects';
 import { LexDaysSettingTab } from '../src/settings/tab';
-import { advancedStorageGroup, dailyGroup, colorsGroup } from '../src/settings/groups';
+import { storageGroups } from '../src/settings/groups';
+import { colorsGroup } from '../src/settings/colors';
+
+/** 存储页签五组拼成一张清单（顺序照页面自上而下） */
+const dailyGroup = (app: Parameters<typeof storageGroups>[0], settings: Parameters<typeof storageGroups>[1]) =>
+	({ items: (storageGroups(app, settings) as unknown as { items: unknown[] }[]).flatMap((g) => g.items) }) as never;
 import { DEFAULT_SETTINGS, initialSettings, SETTINGS_VERSION } from '../src/settings/defaults';
 import { defaultCategories } from '../src/domain/category';
 import { getLang, setLang } from '../src/i18n';
@@ -213,7 +218,7 @@ describe('设置页存储入口', () => {
 		expect(layout.control).toMatchObject({ key: 'folderLayout', options: lang === 'zh'
 			? { nested: '按月→周→日嵌套（推荐）', flat: '平铺（日记与复盘分开）' }
 			: { nested: 'Month → week → day (recommended)', flat: 'Flat (separate daily notes and reviews)' } });
-		expect(layout.desc).toContain(lang === 'zh' ? '写入或打开时才创建' : 'created only when opened or written to');
+		expect(layout.desc).toContain(lang === 'zh' ? '周四所在的月份' : 'month of its Thursday');
 		const folders = group.items.filter((item) => ['weeklyFolder', 'monthlyFolder'].includes(item.control?.key ?? ''));
 		expect(folders.every((item) => item.visible?.() === false)).toBe(true);
 		settings.folderLayout = 'flat';
@@ -254,7 +259,9 @@ describe('设置页存储入口', () => {
 		await tab.setControlValue('skipHeadings', '');
 		expect(h.plugin.settings.skipHeadings).toEqual([]);
 		expect(h.plugin.index.tasksOn('2026-11-30')).toHaveLength(1);
-		expect(advancedStorageGroup()).toMatchObject({ items: [{ control: { key: 'skipHeadings', type: 'textarea' } }] });
+		const groups = storageGroups(h.app, () => h.plugin.settings) as unknown as { heading: string }[];
+		expect(groups.map((g) => g.heading)).toEqual(['目录结构', '日记', '周记与月记', '习惯与日程', '高级']);
+		expect(groups[4]).toMatchObject({ items: [{ control: { key: 'skipHeadings', type: 'textarea' } }] });
 	});
 	it('中英设置均暴露独立日记模式、模板、月度总结标题，文案不提第三方插件', () => {
 		const h = setup();
@@ -267,16 +274,16 @@ describe('设置页存储入口', () => {
 			const hint = lang === 'zh' ? '留空则与日记同目录' : 'Leave blank to use the daily notes folder';
 			for (const key of ['weeklyFolder', 'monthlyFolder']) {
 				expect(group).toMatchObject({ items: expect.arrayContaining([
-					expect.objectContaining({ desc: hint, control: expect.objectContaining({ key, placeholder: hint }) }),
+					expect.objectContaining({ control: expect.objectContaining({ key, placeholder: hint }) }),
 				]) });
 			}
 		}
 	});
-	it('颜色与分类只有色板、分类和色点名称开关，没有按对象分别配置的四段颜色表', async () => {
+	it('色板与分类只有色板、分类和色点名称开关，没有按对象分别配置的四段颜色表', async () => {
 		const h = setup(); await h.plugin.loadSettings();
 		const group = colorsGroup(h.plugin) as { heading: string; items: { name: string }[] };
-		expect(group.heading).toBe('颜色与分类');
-		expect(group.items.map((i) => i.name)).toEqual(['色板', '分类', '色块点选显示分类名称']);
+		expect(group.heading).toBe('色板与分类');
+		expect(group.items.map((i) => i.name)).toEqual(['色板', '分类', '新建期间时显示分类名']);
 	});
 	it('颜色组 2 块交互：4 张色板卡片、分类色点 8 色浮层、改名 #id 标注、增删分类', async () => {
 		const h = setup(); await h.plugin.loadSettings(); h.plugin.projects = new Projects(h.app); h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
@@ -299,6 +306,8 @@ describe('设置页存储入口', () => {
 				classList: { toggle: (n: string, on?: boolean) => { if (on === undefined ? !classes.has(n) : on) classes.add(n); else classes.delete(n); } },
 				addClass: (...ns: string[]) => { for (const n of ns) classes.add(n); },
 				setAttribute: (k: string, v: string) => { el.attrs[k] = v; },
+				removeAttribute: (k: string) => { delete el.attrs[k]; },
+				setCssProps: (props: Record<string, string>) => { Object.assign(el.style, props); },
 				appendChild: (c: FakeEl) => { el.children.push(c); return c; },
 				prepend: (c: FakeEl) => { el.children.unshift(c); },
 				contains: (n: unknown) => n === el || el.children.some((c) => (c.contains as (x: unknown) => boolean)(n)),
@@ -336,7 +345,7 @@ describe('设置页存储入口', () => {
 
 		// 第 2 块：分类列表 + 8 色浮层 + #id 仅在 name !== id 时显示 + 添加/删除
 		const cSetting = { settingEl: makeEl('div'), nameEl: makeEl('div'), controlEl: makeEl('div') };
-		group.items[1]!.render!(cSetting);
+		group.items.find((i) => i.name === '分类')!.render!(cSetting);
 		const wrap = cSetting.controlEl.children[0]!;
 		const list = wrap.children[0]!;
 		const addRow = wrap.children[1]!;
@@ -377,6 +386,114 @@ describe('设置页存储入口', () => {
 		// 删除分类
 		row1.children[2]!.emit('click');
 		expect((saved.at(-1)?.[1] as { id: string }[]).map((c) => c.id)).toEqual(['工作', '个人']);
+
+		// 添加不成：在添加行下面原地说原因，不存盘、不清空；继续输入就清掉提示
+		const addBtn = addRow.children[2]!;
+		const addMsg = wrap.children[2]!;
+		expect(addMsg.className).toBe('lp-cat-add-msg');
+		const savedCount = saved.length;
+		for (const [raw, msg] of [
+			['111', '分类名不能全是数字（Obsidian 标签不支持纯数字）'],
+			['#生活', '已经有同名分类了'],
+			['学 习', '分类名只能包含文字、数字、下划线或短横线'],
+			['a.b', '分类名只能包含文字、数字、下划线或短横线'],
+		]) {
+			addInput.value = raw!;
+			addBtn.emit('click');
+			expect(addMsg.textContent).toBe(msg);
+			expect(addInput.value).toBe(raw);
+			expect(addInput.attrs['aria-invalid']).toBe('true');
+		}
+		expect(saved).toHaveLength(savedCount);
+		addInput.emit('input');
+		expect(addMsg.textContent).toBe('');
+		expect(addInput.attrs['aria-invalid']).toBeUndefined();
+		// 合法的照常添加，提示保持空
+		addInput.value = 'Reading';
+		addBtn.emit('click');
+		expect(addInput.value).toBe('');
+		expect(addMsg.textContent).toBe('');
+		expect((saved.at(-1)?.[1] as { id: string }[]).at(-1)).toMatchObject({ id: 'Reading', name: 'Reading' });
+	});
+
+	it('分类自定义颜色：浮层下半行取色器 + 色号，回车生效；选回预设色清掉自定义色；色点立刻用新色', async () => {
+		const h = setup(); await h.plugin.loadSettings(); h.plugin.projects = new Projects(h.app); h.plugin.index = new TaskIndex(h.app, () => h.plugin.settings);
+		const saved: [string, unknown][] = [];
+		const io = { app: h.app, get: () => '', set: vi.fn(async (k: string, v: unknown) => { saved.push([k, v]); }) };
+		const group = colorsGroup(h.plugin, io) as { items: { name?: string; render?: (s: unknown) => void }[] };
+		type FakeEl = Record<string, unknown> & { className: string; value: string; type: string; attrs: Record<string, string>; style: Record<string, string>; children: FakeEl[]; emit: (ev: string, e?: Record<string, unknown>) => void };
+		const body: FakeEl[] = [];
+		const makeEl = (tag: string): FakeEl => {
+			const listeners: Record<string, ((e: Record<string, unknown>) => void)[]> = {};
+			const el: FakeEl = {
+				tag, type: '', className: '', textContent: '', title: '', value: '', placeholder: '', attrs: {}, style: {}, children: [],
+				ownerDocument: doc,
+				addClass: () => {},
+				setAttribute: (k: string, v: string) => { el.attrs[k] = v; },
+				removeAttribute: (k: string) => { delete el.attrs[k]; },
+				setCssProps: (props: Record<string, string>) => { Object.assign(el.style, props); },
+				appendChild: (c: FakeEl) => { el.children.push(c); if (el === doc.body) body.push(c); return c; },
+				contains: (n: unknown) => n === el || el.children.some((c) => (c.contains as (x: unknown) => boolean)(n)),
+				remove: () => { const i = body.indexOf(el); if (i >= 0) body.splice(i, 1); },
+				addEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => { (listeners[ev] ??= []).push(fn); },
+				emit: (ev: string, e: Record<string, unknown> = {}) => { for (const fn of listeners[ev] ?? []) fn(e); },
+				focus: vi.fn(),
+			};
+			return withDomHelpers(el, makeEl);
+		};
+		const doc = { body: null as unknown as FakeEl, addEventListener: () => {}, removeEventListener: () => {} };
+		doc.body = makeEl('body');
+		const renderList = () => {
+			const setting = { settingEl: makeEl('div'), nameEl: makeEl('div'), controlEl: makeEl('div') };
+			group.items.find((i) => i.name === '分类')!.render!(setting);
+			return setting.controlEl.children[0]!.children[0]!.children;
+		};
+		const lastCats = () => saved.at(-1)?.[1] as Record<string, unknown>[];
+
+		let rows = renderList();
+		rows[0]!.children[0]!.emit('click', { stopPropagation: vi.fn() });
+		const pop = body[0]!;
+		const [grid, custom] = pop.children;
+		expect(grid!.children).toHaveLength(8);
+		expect(custom!.className).toBe('lp-slot-custom');
+		const [picker, hex] = custom!.children;
+		expect([picker!.type, picker!.className, hex!.type, hex!.className, hex!.placeholder]).toEqual(['color', 'lp-slot-color', 'text', 'lp-slot-hex', '#RRGGBB']);
+		expect(hex!.attrs['aria-label']).toBe('色号');
+		// 不合法：标红、不关、不存
+		hex!.value = 'zzz';
+		hex!.emit('keydown', { key: 'Enter', isComposing: false, preventDefault: vi.fn() });
+		expect(hex!.attrs['aria-invalid']).toBe('true');
+		expect(body).toHaveLength(1);
+		expect(saved).toHaveLength(0);
+		// 粘贴不带 # 的 6 位，取色器跟着变；回车生效并关浮层，色槽保留
+		hex!.value = 'E07A5F';
+		hex!.emit('input');
+		expect(picker!.value).toBe('#e07a5f');
+		expect(hex!.attrs['aria-invalid']).toBeUndefined();
+		hex!.emit('keydown', { key: 'Enter', isComposing: false, preventDefault: vi.fn() });
+		expect(body).toHaveLength(0);
+		expect(lastCats()[0]).toEqual({ id: '工作', name: '工作', color: 'blue', customColor: '#e07a5f' });
+
+		// 设置存回后重画：色点直接用自定义色；浮层里没有预设色是选中的，色号框带出当前色
+		h.plugin.settings.categories = lastCats() as never;
+		rows = renderList();
+		const dot = rows[0]!.children[0]!;
+		expect(dot.className).toBe('lp-cat-dot-btn lp-pc-#e07a5f');
+		expect(dot.style['--lp-pc']).toBe('#e07a5f');
+		expect(dot.attrs['aria-label']).toBe('工作 · #e07a5f');
+		dot.emit('click', { stopPropagation: vi.fn() });
+		const pop2 = body[0]!;
+		expect(pop2.children[0]!.children.some((b) => b.className.includes('is-active'))).toBe(false);
+		expect(pop2.children[1]!.children[1]!.value).toBe('#e07a5f');
+		// 系统取色器选定也生效
+		pop2.children[1]!.children[0]!.value = '#3366cc';
+		pop2.children[1]!.children[0]!.emit('change');
+		expect(lastCats()[0]).toMatchObject({ customColor: '#3366cc' });
+		// 选回预设色：清掉自定义色，回到跟随色板
+		rows = renderList();
+		rows[0]!.children[0]!.emit('click', { stopPropagation: vi.fn() });
+		body[0]!.children[0]!.children[0]!.emit('click', { stopPropagation: vi.fn() }); // 红
+		expect(lastCats()[0]).toEqual({ id: '工作', name: '工作', color: 'red' });
 	});
 	it('新安装默认值和历史默认值各自独立，不互相修改数组/blocks', () => {
 		const fresh = initialSettings('en', false); fresh.skipHeadings.push('x'); fresh.blocks.todo = false;

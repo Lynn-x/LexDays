@@ -7,7 +7,7 @@ vi.mock('../src/views/PlannerView', () => ({ PLANNER_VIEW: 'planner', PlannerVie
 vi.mock('../src/tour/TourOverlay.svelte', () => ({ default: {} }));
 import LexDaysPlugin from '../src/main';
 import { cleanProjectWidgets, DEFAULT_SETTINGS, initialSettings, migrateSettings, PROJECT_WIDGET_KEYS, SETTINGS_VERSION } from '../src/settings/defaults';
-import { projectsGroup } from '../src/settings/groups';
+import { projectsGroups } from '../src/settings/groups';
 import { LexDaysSettingTab } from '../src/settings/tab';
 import { setLang, t } from '../src/i18n';
 import { Plugin, vaultHarness } from './support/obsidian';
@@ -85,20 +85,23 @@ describe('项目设置页签和持久化', () => {
 		await h.plugin.loadSettings();
 		expect(h.plugin.settings.projectWidgets).toEqual({ ...ALL, heatmap: false });
 	});
-	it('新项目文件夹和十个模块开关按自上而下顺序集中于项目页签；卡片热力条改名项目热力条且键名不变；中英文全覆盖', async () => {
+	it('项目页签分三组：项目笔记、总览页显示、卡片与详情；卡片热力条改名项目热力条且键名不变；中英文全覆盖', async () => {
 		const h = await setup();
 		const defs = h.tab.getSettingDefinitions();
-		const group = defs.find((d) => 'heading' in d && d.heading === '项目') as { visible: () => boolean };
+		const group = defs.find((d) => 'heading' in d && d.heading === '项目笔记') as { visible: () => boolean };
 		expect(group.visible()).toBe(false);
 		const buttons: { text: string; click?: () => void }[] = [];
 		const tabs = defs[1] as Extract<SettingDefinitionItem, { render: unknown }>;
-		tabs.render({ settingEl: { empty() {}, addClass() {}, createEl(_tag: string, props: { text: string }) {
+		tabs.render({ settingEl: { empty() {}, addClass() {}, setAttr() {}, createEl(_tag: string, props: { text: string }) {
 			const b = { text: props.text, click: undefined as (() => void) | undefined }; buttons.push(b);
 			return { setAttr() {}, addEventListener(_event: string, callback: () => void) { b.click = callback; } };
 		} } } as never, {} as never);
-		expect(buttons.map((b) => b.text)).toEqual(['通用', '外观', '项目', '存储']);
+		expect(buttons.map((b) => b.text)).toEqual(['常规', '外观', '连接', '项目', '存储']);
 		buttons.find((b) => b.text === '项目')!.click!(); expect(group.visible()).toBe(true);
-		const rows = (projectsGroup() as unknown as { items: { name: string; control: { type: string; key: string } }[] }).items;
+		const groups = projectsGroups() as unknown as { heading: string; items: { name: string; control: { type: string; key: string } }[] }[];
+		expect(groups.map((g) => g.heading)).toEqual(['项目笔记', '总览页显示', '卡片与详情']);
+		expect(groups.map((g) => g.items.length)).toEqual([2, 5, 5]);
+		const rows = groups.flatMap((g) => g.items);
 		expect(rows[0]!.control).toMatchObject({ type: 'folder', key: 'projectFolder' });
 		expect(rows[1]).toMatchObject({ name: '项目笔记默认标签', control: { type: 'text', key: 'projectNoteTags' } });
 		expect(rows.slice(2).map((r) => r.control)).toEqual(KEYS.map((key) => ({ type: 'toggle', key: `projectWidgets.${key}` })));
@@ -106,12 +109,14 @@ describe('项目设置页签和持久化', () => {
 			'关键数字', '跨项目投入趋势', '跨项目投入占比', '近期里程碑', '近期日程',
 			'下一条待办', '项目热力条', '每日投入热力图', '投入趋势', '里程碑刻度线',
 		]);
+		// 名字一看就懂的开关不配说明
+		expect(rows.slice(2).every((r) => !('desc' in r))).toBe(true);
 		setLang('en');
 		expect(t('项目热力条')).toBe('Project activity strip');
 		expect(t('本周活跃')).toBe('Active this week');
 		expect(t('小时')).toBe('h');
 		for (const label of [
-			'项目', '新项目放在', ...rows.slice(1).map((r) => r.name),
+			'项目', '新项目放在', '项目笔记', '总览页显示', '卡片与详情', ...rows.slice(1).map((r) => r.name),
 			'没做完的待办', '本周活跃', '小时', '按周', '按月', '投入时长', '完成待办',
 		]) expect(t(label)).not.toBe(label);
 	});

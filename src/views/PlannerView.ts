@@ -52,6 +52,7 @@ export class PlannerView extends ItemView implements HoverParent {
 				onDate: (d: string, m: PlannerMode, project: string | null, todo: boolean) => this.onDate(d, m, project, todo) },
 		}) as Record<string, unknown> & PlannerExports;
 		this.buildTabs();
+		this.register(this.plugin.attachZoomWheel(this.contentEl, 'mainZoom'));
 		const place = () => this.placeTabs();
 		this.registerEvent(this.app.workspace.on('layout-change', place));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', place));

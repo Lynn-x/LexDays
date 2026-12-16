@@ -7,18 +7,20 @@ import { addDays, todayYmd, weekday } from '../domain/dates';
 import { withUntil, type ScheduleScope } from '../domain/recurringSchedule';
 import { parseRepeat, REPEATS } from '../domain/repeat';
 import { normalizeTimeInput, stepTimeInput } from '../domain/timeline';
-import { displayCategoryName, t } from '../i18n';
+import { calendarSourceName, displayCategoryName, monthDay, shortDateRange, t } from '../i18n';
+import type { ExternalEvent } from '../data/caldav/external';
 import type { Task } from '../data/index';
 import type { Projects } from '../data/projects';
 import { plainLinks } from '../data/projects';
 import { listHabits } from '../data/habits';
 import type { Habit } from '../domain/habit';
-import { categoryOf, displayTags, projectCategory, parseSpanName, type Category, type DisplayTags } from '../domain/category';
+import { categoryOf, displayTags, projectCategory, parseSpanName, type Category, type DisplayTags, categoryTone } from '../domain/category';
 import type { CategoryTarget } from '../data/actions';
 import type LexDaysPlugin from '../main';
 import { DateFieldGroup } from './dateField';
 import { HabitModal } from './today/HabitModal';
 import { ProjectPicker, type ProjectChoice, projectChoices } from './project/ProjectPicker';
+import { subPopup } from './subPopup';
 
 export { projectChoices, type ProjectChoice };
 
@@ -269,26 +271,19 @@ export function taskMenu(
 	plugin: LexDaysPlugin,
 	task: Task,
 	at: MenuTrigger,
-	opts: { onEdit?: () => void; inbox?: boolean } = {},
+	opts: { inbox?: boolean; onAddSub?: () => void } = {},
 ): void {
+	// 页面上点一下就能做的（做完、编辑、查看项目）不进菜单；三组：改属性、子任务和状态、原笔记和删除
 	if (isMouseEvt(at)) at.preventDefault();
 	const pos = posOf(at);
 	const menu = new Menu();
-	const open = task.status === ' ' || task.status === '/';
-	menu.addItem((i) => i.setTitle(open ? t('做完') : t('标为没做完')).setIcon(open ? 'check' : 'rotate-ccw')
-		.onClick(() => void plugin.actions.toggle(task)));
-	menu.addItem((i) => i.setTitle(t('改日期')).setIcon('calendar').onClick(() => openTaskDateModal(plugin, task, 'date')));
-	if (!task.isDaily && task.due) {
-		menu.addItem((i) => i.setTitle(t('去掉日期')).setIcon('calendar-off').onClick(() => void plugin.actions.clearDue(task)));
-	}
+	// 能原地展开的视图（侧栏、待办页、周八格）给 onAddSub；其余在点的位置浮出输入气泡
+	const addSub = () => (opts.onAddSub ? opts.onAddSub() : subPopup(plugin, task, pos));
+	menu.addItem((i) => i.setTitle(t('改日期')).setIcon('calendar').onClick(() => taskDateMenu(plugin, task, pos)));
 	menu.addItem((i) => i.setTitle(t('改时间…')).setIcon('clock').onClick(() => openTaskDateModal(plugin, task, 'time')));
 	addCategoryMenu(menu, plugin, { kind: 'task', task }, plugin.projects.categoryFor(task.body, plugin.settings.categories, task.path), pos);
-	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() => openRepeatMenu(plugin, task.repeat, pos, (rule) => void plugin.actions.setRepeat(task, rule))));
-	if (task.status !== '-') menu.addItem((i) => i.setTitle(t('标为已取消')).setIcon('x').onClick(() => void plugin.actions.cancel(task)));
 	// 一直显示：空库也能在选择框里输名字新建并挂上
 	menu.addItem((i) => i.setTitle(t('归到项目…')).setIcon('folder-kanban').onClick(() => pickTaskProject(plugin, task)));
-	const owner = plugin.projects.ofTask(task);
-	if (owner) menu.addItem((i) => i.setTitle(t('查看项目')).setIcon('folder-open').onClick(() => void plugin.openProject(owner.path)));
 	if (opts.inbox) {
 		menu.addItem((i) => i.setTitle(t('收集箱里隐藏这篇笔记')).setIcon('eye-off').onClick(async () => {
 			if (!plugin.settings.inboxHidden.includes(task.path)) {
@@ -298,11 +293,28 @@ export function taskMenu(
 		}));
 	}
 	menu.addSeparator();
-	if (opts.onEdit) menu.addItem((i) => i.setTitle(t('编辑')).setIcon('pencil').onClick(() => opts.onEdit?.()));
-	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openTask(plugin.app, task)));
+	menu.addItem((i) => i.setTitle(t('添加子任务')).setIcon('list-checks').onClick(addSub));
+	menu.addItem((i) => i.setTitle(t('重复')).setIcon('repeat').onClick(() => openRepeatMenu(plugin, task.repeat, pos, (rule) => void plugin.actions.setRepeat(task, rule))));
+	if (task.status !== '-') menu.addItem((i) => i.setTitle(t('标为已取消')).setIcon('x').onClick(() => void plugin.actions.cancel(task)));
 	menu.addSeparator();
+	menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openTask(plugin.app, task)));
 	menu.addItem((i) => i.setTitle(t('删除')).setIcon('trash-2').setWarning(true).onClick(() => void plugin.actions.deleteTask(task)));
 	showMenu(menu, at);
+}
+
+/** 右键「改日期」的下一级：今天、明天、选日期…，有日期的非日记待办末尾多一条「去掉日期」 */
+function taskDateMenu(plugin: LexDaysPlugin, task: Task, pos: MenuPos): void {
+	const today = todayYmd();
+	const menu = new Menu();
+	const go = (d: string) => void plugin.actions.reschedule(task, d);
+	menu.addItem((i) => i.setTitle(t('今天')).setIcon('calendar-check').onClick(() => go(today)));
+	menu.addItem((i) => i.setTitle(t('明天')).setIcon('sunrise').onClick(() => go(addDays(today, 1))));
+	menu.addItem((i) => i.setTitle(t('选日期…')).setIcon('calendar').onClick(() => openTaskDateModal(plugin, task, 'date')));
+	if (!task.isDaily && task.due) {
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t('去掉日期')).setIcon('calendar-off').onClick(() => void plugin.actions.clearDue(task)));
+	}
+	showMenu(menu, pos);
 }
 
 /** 快速笔记的右键 / 长按：编辑、打开原笔记、删除 */
@@ -403,6 +415,34 @@ export function scheduleMenu(
 	showMenu(menu, at);
 }
 
+/** 外部日历日程的时间：全天 / 09:00 – 10:00 / 12 月 3 日 22:00 – 12 月 4 日 08:00 */
+export function externalWhen(ev: ExternalEvent): string {
+	if (ev.allDay) return ev.endDate ? `${t('全天')} ${shortDateRange(ev.date, ev.endDate)}` : t('全天');
+	if (ev.endDate) return `${monthDay(ev.date)} ${ev.start ?? ''} – ${monthDay(ev.endDate)} ${ev.end ?? ''}`.trim();
+	return ev.end ? `${ev.start ?? ''} – ${ev.end}` : ev.start ?? '';
+}
+
+/** 悬停提示：名字、时间、来自哪个日历 */
+export function externalTip(ev: ExternalEvent): string {
+	return [ev.title, externalWhen(ev), ev.location ?? '', t('来自「{name}」', { name: ev.calendar })].filter(Boolean).join('\n');
+}
+
+/** 外部日程的来源简称：用户自定义的短标签优先；否则按来源给企微 / 飞书 / 钉钉 / iCloud / 日历 / 滴答 / 订阅 */
+export function externalSource(ev: ExternalEvent): string {
+	return ev.sourceLabel ?? calendarSourceName(ev.source) ?? ev.calendar;
+}
+
+/** 外部日历的日程只读：右键只列出名字、时间和来源日历，没有编辑、删除这些项 */
+export function externalMenu(ev: ExternalEvent, at: MenuTrigger): void {
+	if (isMouseEvt(at)) at.preventDefault();
+	const menu = new Menu();
+	menu.addItem((i) => i.setTitle(ev.title).setIcon('calendar').setDisabled(true));
+	menu.addItem((i) => i.setTitle(externalWhen(ev)).setIcon('clock').setDisabled(true));
+	if (ev.location) menu.addItem((i) => i.setTitle(ev.location!).setIcon('map-pin').setDisabled(true));
+	menu.addItem((i) => i.setTitle(t('来自「{name}」', { name: ev.calendar })).setIcon('calendar-range').setDisabled(true));
+	showMenu(menu, at);
+}
+
 /** 从某天起向前后找出同期间的全部连续日期 */
 export function spanDates(plugin: LexDaysPlugin, name: string, date: string): string[] {
 	const want = (plugin.settings.spanPrefix + name).toLowerCase();
@@ -450,7 +490,7 @@ function categoryMenuTitle(doc: Document | null, category: Pick<Category, 'name'
 	const row = doc.body.createSpan();
 	row.className = 'lp-cat-menu-item';
 	const dot = row.createSpan();
-	dot.className = `lp-cat-menu-dot lp-pc-${category.color}`;
+	dot.className = `lp-cat-menu-dot lp-pc-${categoryTone(category)}`;
 	dot.setAttribute('aria-hidden', 'true');
 	const label = row.createSpan();
 	label.className = 'lp-cat-menu-label';
@@ -523,7 +563,7 @@ export function projectMark(plugin: LexDaysPlugin, source: Task | string): { nam
 	const projects = categoryProjects(plugin);
 	const project = typeof source === 'string' ? projects.ofText(source) : projects.ofTask(source);
 	if (!project) return null;
-	return { name: project.shortName, tone: `lp-pc-${projectCategory(project, plugin.settings.categories)?.color ?? 'gray'}` };
+	return { name: project.shortName, tone: `lp-pc-${categoryTone(projectCategory(project, plugin.settings.categories))}` };
 }
 
 /** 点项目圆点：直接进那个项目的详情页；认不到项目就什么都不做，点击照常往下传 */
@@ -644,25 +684,30 @@ export class DateModal extends Modal {
 
 /** 所有外观只取同一分类规则，无分类走铅笔灰；笔触形状与分类无关。 */
 export function toneOf(plugin: LexDaysPlugin, name: string): string {
-	let h = 0;
-	for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
 	const span = parseSpanName(name);
 	const category = categoryProjects(plugin).spanCategory(span, plugin.settings.categories);
-	return `lp-pc-${category?.color ?? 'gray'} lp-hv-${(h >> 3) % 4}`;
+	return `lp-pc-${categoryTone(category)} ${strokeOf(name)}`;
+}
+
+/** 荧光笔的笔触（四种之一）按名字固定，同名每次画出来都一样。 */
+export function strokeOf(name: string): string {
+	let h = 0;
+	for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+	return `lp-hv-${(h >> 3) % 4}`;
 }
 
 export function schedTone(plugin: LexDaysPlugin, title: string, path?: string): string {
-	return `lp-sbar lp-pc-${categoryProjects(plugin).categoryFor(title, plugin.settings.categories, path)?.color ?? 'gray'}`;
+	return `lp-sbar lp-pc-${categoryTone(categoryProjects(plugin).categoryFor(title, plugin.settings.categories, path))}`;
 }
 
 export function taskTone(plugin: LexDaysPlugin, task: Task): string {
-	return `lp-pc-task lp-pc-${categoryProjects(plugin).categoryFor(task.body, plugin.settings.categories, task.path)?.color ?? 'gray'}`;
+	return `lp-pc-task lp-pc-${categoryTone(categoryProjects(plugin).categoryFor(task.body, plugin.settings.categories, task.path))}`;
 }
 
 export function habitTone(plugin: LexDaysPlugin, habit: Pick<Habit, 'tags'>): string {
-	return `lp-pc-${categoryOf(habit.tags, plugin.settings.categories)?.color ?? 'gray'}`;
+	return `lp-pc-${categoryTone(categoryOf(habit.tags, plugin.settings.categories))}`;
 }
 
 export function tagTone(plugin: LexDaysPlugin, tag: string): string {
-	return `lp-pc-${categoryOf([tag], plugin.settings.categories)?.color ?? 'gray'}`;
+	return `lp-pc-${categoryTone(categoryOf([tag], plugin.settings.categories))}`;
 }

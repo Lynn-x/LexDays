@@ -41,8 +41,8 @@ describe('习惯', () => {
 });
 
 describe('设置升级', () => {
-	const colors = { categories: defaultCategories('zh'), colorPalette: 'theme', showCategoryDotLabel: false, inboxExclude: ['习惯'], inboxHidden: [], tourSeen: DEFAULT_SETTINGS.tourSeen,
-		folderLayout: 'flat', monthFolderFormat: 'YYYY年MM月', projectWidgets: DEFAULT_SETTINGS.projectWidgets,
+	const colors = { categories: defaultCategories('zh'), colorPalette: 'theme', scheduleStyle: 'highlighter', todoSplit: 62, showCategoryDotLabel: false, inboxExclude: ['习惯'], inboxHidden: [], tourSeen: DEFAULT_SETTINGS.tourSeen,
+		folderLayout: 'flat', monthFolderFormat: 'YYYY年MM月', projectWidgets: DEFAULT_SETTINGS.projectWidgets, caldav: DEFAULT_SETTINGS.caldav,
 		sharedFolder: 'LexDays', habitsInSharedFolder: false, sharedHabitFolderName: '习惯', previousSharedFolders: [], previousHabitFolders: [] };
 	it('第 1 版存下的外观四项（都是旧默认值）去掉，用新的默认全开', () => {
 		const out = migrateSettings({ language: 'en', paper: false, weekendColor: false, accentRed: false, scriptWords: false, scriptFont: 'herr' });

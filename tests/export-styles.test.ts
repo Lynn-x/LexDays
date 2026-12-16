@@ -82,3 +82,22 @@ describe('third-party styles in isolated exports', () => {
 		expect(stripExternalCssUrls('url("data:image/svg+xml,<svg>(a)</svg>") url(#marker) url(app://x) url(https://x) url(blob:x) url(./x)')).toBe('url("data:image/svg+xml,<svg>(a)</svg>") url("#marker") none none none none');
 	});
 });
+
+describe('日程块样式跟着导出走', () => {
+	it.each([['current', 'theme-dark lp-bs-frame planner-fold', 'lp-export theme-dark lp-bs-frame'], ['current', 'theme-light lp-bs-sticky', 'lp-export theme-light lp-bs-sticky'], ['current', 'theme-dark', 'lp-export theme-dark']] as const)(
+		'%s 导出：body「%s」→ 导出容器「%s」', async (theme, bodyClass, expected) => {
+			let made: { className: string } | null = null;
+			const doc = {
+				body: {
+					className: bodyClass,
+					classList: { contains: (c: string) => bodyClass.split(' ').includes(c) },
+					dataset: { lpPalette: 'mist' },
+					appendChild: () => {},
+				},
+				createElement: () => (made = { className: '', dataset: {} as Record<string, string>, setAttribute: () => {}, remove: () => {} } as unknown as { className: string }),
+			} as unknown as Document;
+			const host = await createExportContainer(doc, theme);
+			expect(made!.className).toBe(expected);
+			host.dispose();
+		});
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { spanDisplayName, withSpanName } from '../../domain/category';
+	import { spanDisplayName, withSpanName, categoryTone } from '../../domain/category';
 	// 月视图（native_views.month_view）：一整页，月历占满宽度；下面一条本月目标和习惯，各占一半。
 	// 点日期开那天日记；单击待办/日程原地改；空白双击新建待办（单击看周延后 250ms）；空白右键/长按出菜单；横拖几天原地写期间。
 	import { onDestroy, tick as nextTick, untrack } from 'svelte';
@@ -27,6 +27,8 @@
 	import TimeInput from '../TimeInput.svelte';
 	import MoodSticker from '../MoodSticker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
+	import SubBadge from '../SubBadge.svelte';
+	import ExternalSched from './ExternalSched.svelte';
 	import TagPills from '../TagPills.svelte';
 
 	let { plugin, view, anchor, tick, onWeek, readonly = false, initialGoals }:
@@ -429,6 +431,9 @@
 									</div>
 								{/if}
 							{/each}
+							<!-- 外部日历的日程：只读，一行一条，多的收成 +n -->
+							{#each d.external as ev (ev.key)}<ExternalSched {ev} date={d.date} {readonly} />{/each}
+							{#if d.extMore}<div class="lp-ext-more">+{d.extMore}</div>{/if}
 							{#if !readonly && schedDraft?.date === d.date}
 								<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, true)} onpointerdown={(e) => e.stopPropagation()}>
 									<TimeInput bind:value={schedDraft.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, true)} />
@@ -442,7 +447,7 @@
 							{/if}
 							{#if d.inMonth}
 								{#each dayDeadlines(plugin, d.date, today) as dl (dl.project.path)}
-									<div class="lp-pj-deadline is-compact lp-pc-{dl.category?.color ?? 'gray'}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
+									<div class="lp-pj-deadline is-compact lp-pc-{categoryTone(dl.category)}" class:is-over={dl.overdue} role="button" tabindex={readonly ? -1 : 0}
 										onclick={readonly ? undefined : (e) => { e.stopPropagation(); cancelWeekTimer(); void plugin.openProject(dl.project.path); }}
 										onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && void plugin.openProject(dl.project.path)}>
 										<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true"></span>
@@ -457,8 +462,8 @@
 								<div class="lp-mt {taskTone(plugin, task)}" class:is-done={done} class:is-cancel={cancel} class:is-editing={!readonly && editTaskKey === tkey(task)}
 									draggable={!readonly && editTaskKey !== tkey(task)} role="listitem"
 									ondragstart={readonly ? undefined : (e) => startDrag(e, task)} ondragend={readonly ? undefined : endDrag}
-									oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e, { onEdit: () => startEditTask(task) })}
-									use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos, { onEdit: () => startEditTask(task) })}>
+									oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e)}
+									use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos)}>
 									<input type="checkbox" class="task-list-item-checkbox" checked={done || cancel} data-task={cancel ? '-' : undefined}
 										disabled={readonly || !!busyRows[tkey(task)]}
 										aria-label={done || cancel ? t('标为没做完') : t('做完')}
@@ -478,6 +483,7 @@
 										<span role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'} class="lp-ink"
 											onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditTask(task); }}
 											onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditTask(task)}>{shown.text}<TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+										<SubBadge {task} />
 										{#if !readonly && i === d.tasks.length - 1 && d.more > 0}<span class="lp-more" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); cancelWeekTimer(); onWeek?.(d.date); }} onkeydown={() => {}}>+{d.more}</span>{/if}
 									{/if}
 								</div>
@@ -618,11 +624,12 @@
 							onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('新建习惯')}</span>
 					{/if}
 				</div>
+				<div class="lp-hab-list">
 				{#each m.habits as h (h.name)}
-					<div class="lp-hab {habitTone(plugin, h)}" role="listitem" style:grid-template-columns={`5em repeat(${h.cells.length}, 1fr) 2em`}
+					<div class="lp-hab {habitTone(plugin, h)}" role="listitem" style:grid-template-columns={`6.5em repeat(${h.cells.length}, 1fr) 2em`}
 						oncontextmenu={readonly ? undefined : (e) => habitMenu(plugin, h, e)}
 						use:longpress={readonly ? null : (pos) => habitMenu(plugin, h, pos)}>
-						<span>{h.name}</span>{#each h.cells as c, i (i)}<i class={c}></i>{/each}<span class="c">{h.count}</span>
+						<span title={h.name}>{h.name}</span>{#each h.cells as c, i (i)}<i class={c}></i>{/each}<span class="c">{h.count}</span>
 					</div>
 				{:else}
 					{#if readonly}
@@ -633,6 +640,7 @@
 							onkeydown={(e) => e.key === 'Enter' && new HabitModal(plugin).open()}>{t('还没有习惯')}</div>
 					{/if}
 				{/each}
+				</div>
 			</div>
 		</div>
 	</div>

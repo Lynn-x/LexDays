@@ -35,6 +35,7 @@ export class TodayView extends ItemView implements HoverParent {
 		this.contentEl.empty();
 		this.contentEl.addClass('lp-today-host');
 		this.component = mount(Today, { target: this.contentEl, props: { plugin: this.plugin, view: this } }) as Record<string, unknown> & { previewComposer: (next: ComposerPreview | null) => void };
+		this.register(this.plugin.attachZoomWheel(this.contentEl, 'sideZoom'));
 	}
 
 	/** 新手引导：输入框摆成某个样子给人看；null＝恢复。只换显示，不写笔记。 */

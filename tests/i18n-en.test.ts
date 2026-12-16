@@ -68,8 +68,9 @@ import TimeInput from '../src/views/TimeInput.svelte';
 import Today from '../src/views/today/Today.svelte';
 import { TodayView } from '../src/views/TodayView';
 import { HabitModal } from '../src/views/today/HabitModal';
-import { FullCalendarImportModal } from '../src/views/FullCalendarImportModal';
-import type { FullCalendarImporter, CalendarImportPlan } from '../src/data/importers/fullCalendar';
+import { fullCalendarPage } from '../src/settings/fullCalendarPage';
+import type { CalendarImportPlan } from '../src/data/importers/fullCalendar';
+import { openPage, type Def } from './support/settings-page';
 import { ExportModal } from '../src/views/ExportModal';
 import ExportStage from '../src/views/export/ExportStage.svelte';
 import { ExportError, EXPORT_VALIDATION } from '../src/domain/exportPages';
@@ -275,8 +276,11 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		const text = JSON.stringify(definitions);
 		expect(text).toContain('Month → week → day, in one parent folder');
 		expect(text).toContain('Example daily note: Planner/');
-		expect(text).toContain('New habit notes will go in Planner/Habits');
-		expect(text).not.toContain('"key":"habitFolder"');
+		expect(text).toContain('New habits go in Planner/Habits');
+		// 习惯也进了总文件夹：「习惯笔记放在」藏起来
+		type Item = { control?: { key: string }; visible?: () => boolean; items?: Item[] };
+		const flat = (items: Item[]): Item[] => items.flatMap((i) => [i, ...flat(i.items ?? [])]);
+		expect(flat(definitions as unknown as Item[]).find((i) => i.control?.key === 'habitFolder')?.visible?.()).toBe(false);
 	});
 	it.each(['zh', 'en'] as const)('retains the %s vault category ID on disk across display-language changes', async (vaultLanguage) => {
 		const f = await fixture();
@@ -348,17 +352,16 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 	});
 	it('Full Calendar preview uses translated counts, safety note and exclusive end boundary', () => {
 		setLang('en');
-		const h = vaultHarness();
 		const plan: CalendarImportPlan = { folder: 'Events', scanned: 6, schedules: 1, spans: 1, tasks: 2, existing: 1, skipped: 1, notes: [], writes: [], sources: new Map(), configuration: '' };
-		const modal = new FullCalendarImportModal(h.app, {} as FullCalendarImporter, plan);
-		modal.open();
-		const text = collectDomStrings(modal.modalEl);
+		const page = openPage(fullCalendarPage({ folder: () => 'Events', scan: vi.fn(), importPlan: vi.fn(), update: vi.fn(), state: { plan } }) as unknown as Def);
+		const text = page.texts;
 		noChinese(text);
 		expect(text.join(' ')).toContain('exclusive');
 		expect(text.join(' ')).toContain('source folder stays unchanged');
 		expect(text.join(' ')).toContain('Already present');
-		expect(collectInputTypes(modal.modalEl)).not.toContain('date');
-		expect(collectInputTypes(modal.modalEl)).not.toContain('time');
+		const inputs = [...page.rows.values()].flatMap((r) => collectInputTypes(r.settingEl));
+		expect(inputs).not.toContain('date');
+		expect(inputs).not.toContain('time');
 	});
 	it.each(['zh', 'en'] as const)('renders every settings group from a %s vault, including storage placeholders and preset categories, without Chinese', async (savedLanguage) => {
 		const f = await fixture();
@@ -393,9 +396,16 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 			return (...args: unknown[]) => { labels.push(JSON.stringify(args)); return element(); };
 		}, set: (_target, _key, value) => { if (typeof value === 'string') labels.push(value); return true; } });
 		const setting = {
-			settingEl: element(), controlEl: element(),
-			addText: (fn: (text: any) => void) => { const text = element(); text.inputEl = element(); fn(text); },
+			settingEl: element(), controlEl: element(), descEl: element(),
+			addText: (fn: (text: any) => void) => {
+				const inputEl = element();
+				const text: any = new Proxy({}, { get: (_target, key) => (key === 'inputEl' ? inputEl
+					: (...args: unknown[]) => { labels.push(JSON.stringify(args)); return text; }) });
+				fn(text);
+			},
 			addButton: (fn: (button: any) => void) => fn(element()),
+			addToggle: (fn: (toggle: any) => void) => fn(element()),
+			addDropdown: (fn: (dropdown: any) => void) => fn(element()),
 		};
 		const visit = (items: any[]) => { for (const item of items) { item.render?.(setting); if (item.items) visit(item.items); } };
 		visit(definitions);
@@ -614,7 +624,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		const task = f.index.tasksOn(TODAY)[0]!;
 		const sched = f.index.schedulesOn(TODAY)[0]!;
 		const memo = f.index.memosOn(TODAY)[0]!;
-		taskMenu(f.plugin, task, { x: 0, y: 0 }, { onEdit: vi.fn(), inbox: true });
+		taskMenu(f.plugin, task, { x: 0, y: 0 }, { inbox: true });
 		const taskItems = [...Menu.latest.items];
 		noChinese(taskItems.map((i) => i.title));
 		// Trigger Repeat submenu and Category submenu from taskMenu
@@ -1016,7 +1026,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 /** Exact deferred-copy UI containers translated via t() at render time. */
 const DEFERRED: Record<string, string[]> = {
 	'domain/exportPages.ts': ['EXPORT_VALIDATION'],
-	'settings/tab.ts': ['TABS'], 'settings/groups.ts': ['PALETTES'],
+	'settings/tab.ts': ['TABS'], 'settings/colors.ts': ['PALETTES'],
 	'views/TodayView.ts': ['BLOCKS'], 'views/shared.ts': ['items'],
 	'views/planner/Planner.svelte': ['SEGS', 'WEEK_STYLES'],
 	'views/planner/Projects.svelte': ['METRICS'],
@@ -1105,7 +1115,9 @@ function scanNativeDateAndLocaleApis(file: string, source: string): string[] {
 					: ts.isIdentifier(node.expression) ? node.expression.text : '';
 				const arg0 = strVal(node.arguments?.[0]);
 				const arg1 = strVal(node.arguments?.[1]);
-				if (method === 'DateTimeFormat' && !(file === 'domain/dates.ts' && arg0 === 'zh-CN-u-ca-chinese')) {
+				// 例外只有两处：农历显示；外部日历的时区换算（domain/ics.ts，固定 en-US 取数字，不显示给用户）
+				if (method === 'DateTimeFormat' && !(file === 'domain/dates.ts' && arg0 === 'zh-CN-u-ca-chinese')
+					&& !(file === 'domain/ics.ts' && arg0 === 'en-US')) {
 					hits.push(`${file}: DateTimeFormat outside explicit Chinese lunar calendar`);
 				}
 				if (method === 'setType' && arg0 && NATIVE_TYPES.test(arg0)) hits.push(`${file}: setType(date/time)`);

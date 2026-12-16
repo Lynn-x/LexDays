@@ -6,7 +6,9 @@ export type ExportTheme = 'current' | 'light';
 /** Frontend mounts its read-only components here, then disposes them before disposing this host. */
 export async function createExportContainer(doc: Document, theme: ExportTheme): Promise<{ element: HTMLElement; dispose: () => void }> {
 	const element = doc.createElement('div');
-	element.className = 'lp-export ' + (theme === 'light' ? 'theme-light' : doc.body.classList.contains('theme-dark') ? 'theme-dark' : 'theme-light');
+	// 日程块样式（body 上的 lp-bs-*）也挂到导出容器上，导出容器自己就带着所选样式
+	const blockStyle = String(doc.body.className ?? '').split(/\s+/).find((c) => c.startsWith('lp-bs-'));
+	element.className = 'lp-export ' + (theme === 'light' ? 'theme-light' : doc.body.classList.contains('theme-dark') ? 'theme-dark' : 'theme-light') + (blockStyle ? ' ' + blockStyle : '');
 	element.dataset.lpPalette = doc.body.dataset.lpPalette ?? 'theme';
 	element.setAttribute('aria-hidden', 'true');
 	doc.body.appendChild(element);

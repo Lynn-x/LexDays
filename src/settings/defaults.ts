@@ -1,6 +1,10 @@
 // 设置的类型和默认值（data.json 只放设置，数据存储调研交接第 4 条）。
 // 外观三项默认全开，和界面稿一致；中缝折痕默认关（11-26 用户：「为什么没有这个效果的」，附图 主题-7-英文界面）。
 import { cleanCategories, defaultCategories, type Category } from '../domain/category';
+import { colorFromHex, colorKey, type ColorKey } from '../domain/colors';
+import { hasUserInfo, isCalDavPreset, type CalDavPreset } from '../data/caldav/client';
+import { caldavAccountId } from '../data/caldav/credentials';
+import { stableHash } from '../domain/ics';
 import { folderDefaults, storageDefaults, type Lang } from '../i18n';
 import { TOUR_VERSION } from '../tour/steps';
 import { sharedFolderSettings, sharedHabitFolder } from './sharedFolders';
@@ -9,6 +13,189 @@ export type ColorPaletteId = 'theme' | 'watercolor' | 'chinese' | 'mist';
 
 export function cleanColorPalette(value: unknown): ColorPaletteId {
 	return value === 'watercolor' || value === 'chinese' || value === 'mist' ? value : 'theme';
+}
+
+/** 时间轴日程块的样式：荧光笔（默认）、彩墨框、格纹便签（Item 154） */
+export type ScheduleStyle = 'highlighter' | 'frame' | 'sticky';
+export const SCHEDULE_STYLES: readonly ScheduleStyle[] = ['highlighter', 'frame', 'sticky'];
+
+export function cleanScheduleStyle(value: unknown): ScheduleStyle {
+	return value === 'frame' || value === 'sticky' ? value : 'highlighter';
+}
+
+/** Todo 周/月双栏左栏占比（%）：拖动中间分割线调整（Item 156）。钳在 32–76，两栏按钮都不被挤掉。 */
+export const TODO_SPLIT = { default: 62, min: 32, max: 76 } as const;
+
+export function cleanTodoSplit(value: unknown): number {
+	if (typeof value !== 'number' || !Number.isFinite(value)) return TODO_SPLIT.default;
+	return Math.round(Math.min(TODO_SPLIT.max, Math.max(TODO_SPLIT.min, value)) * 10) / 10;
+}
+
+/**
+ * 外部日历同步（Item 157 / 167）。data.json 里只存开关、服务器地址、用户名、日历和订阅的元数据；
+ * 密码和订阅链接（链接里常带私密令牌）只在本机钥匙串，绝不进 data.json。
+ */
+export interface CalDavCalendarConfig {
+	url: string;
+	name: string;
+	/** 勾选了才拉取显示 */
+	enabled: boolean;
+	/** 8 色色槽，跟随主题变色；不存服务器给的色值 */
+	color: ColorKey;
+	/** 只读日历不能当推送目标 */
+	readOnly?: boolean;
+}
+export interface CalDavAccountConfig {
+	/** 稳定唯一：acc-<8 位十六进制>；钥匙串里的密码按它存 */
+	id: string;
+	/** 自定义显示名；空着时界面按服务商显示 */
+	name: string;
+	preset: CalDavPreset;
+	/** 只有 custom 用；内置服务商固定走 PRESET_SERVERS */
+	serverUrl: string;
+	username: string;
+	enabled: boolean;
+	/** 上次连接找到的全部日历（含没勾选的） */
+	calendars: CalDavCalendarConfig[];
+	/** 来源胶囊的短标签；空着时按服务商（企微 / 飞书 / 钉钉 / iCloud / 日历） */
+	sourceLabel?: string;
+}
+export type IcsPreset = 'dida365' | 'custom';
+export const ICS_PRESETS: readonly IcsPreset[] = ['dida365', 'custom'];
+/** 只读日历订阅。链接不在这里：按 id 存在本机钥匙串。 */
+export interface IcsSubscriptionConfig {
+	/** 稳定唯一：sub-<8 位十六进制> */
+	id: string;
+	preset: IcsPreset;
+	name: string;
+	/** 来源胶囊的短标签；空着时按类型（滴答 / 订阅） */
+	sourceLabel?: string;
+	color: ColorKey;
+	enabled: boolean;
+}
+export interface CalDavSettings {
+	/** 总开关：关着时不发任何网络请求 */
+	enabled: boolean;
+	accounts: CalDavAccountConfig[];
+	subscriptions: IcsSubscriptionConfig[];
+	/** 推送只有一个目标（哪个账号的哪个日历），多账号也不会重复推送 */
+	pushEnabled: boolean;
+	pushAccountId: string;
+	pushCalendarUrl: string;
+	/** 推送今天往后多少天的日程 */
+	pushHorizonDays: number;
+	syncIntervalMin: number;
+	syncWindowPastDays: number;
+	syncWindowFutureDays: number;
+}
+export const CALDAV_INTERVAL = { default: 15, min: 5, max: 1440 } as const;
+export const CALDAV_WINDOW = { past: 30, future: 90, max: 365 } as const;
+export const EXTERNAL_DEFAULT_COLOR: ColorKey = 'blue';
+
+const ACCOUNT_ID = /^acc-[0-9a-f]{8,16}$/;
+const SUBSCRIPTION_ID = /^sub-[0-9a-f]{8,16}$/;
+
+/** 新账号 / 新订阅的 id：前缀 + 8 位随机十六进制 */
+export function newSourceId(prefix: 'acc' | 'sub'): string {
+	const bytes = new Uint8Array(4);
+	crypto.getRandomValues(bytes);
+	return `${prefix}-${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function isIcsPreset(v: unknown): v is IcsPreset {
+	return ICS_PRESETS.includes(v as IcsPreset);
+}
+
+const textOf = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
+const objOf = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : {});
+const intIn = (x: unknown, def: number, min: number, max: number) =>
+	Math.min(max, Math.max(min, typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : def));
+const label = (x: unknown) => { const v = textOf(x).slice(0, 12); return v ? { sourceLabel: v } : {}; };
+
+function cleanCalendars(raw: unknown): CalDavCalendarConfig[] {
+	const seen = new Set<string>();
+	return (Array.isArray(raw) ? raw as unknown[] : []).flatMap((c) => {
+		const o = objOf(c);
+		const url = textOf(o.url);
+		if (!url || seen.has(url)) return [];
+		seen.add(url);
+		const color = colorKey(o.color) ?? colorFromHex(textOf(o.color)) ?? EXTERNAL_DEFAULT_COLOR;
+		return [{ url, name: textOf(o.name) || url, enabled: o.enabled !== false, color, ...(o.readOnly === true ? { readOnly: true } : {}) }];
+	});
+}
+
+/** 旧版（1.3 之前）单账号：discovered 是全部日历，calendars 是勾选了的 → 新版一个账号、日历带 enabled */
+function legacyAccount(v: Record<string, unknown>): CalDavAccountConfig {
+	const preset = isCalDavPreset(v.preset) ? v.preset : 'icloud';
+	const serverUrl = hasUserInfo(textOf(v.serverUrl)) ? '' : textOf(v.serverUrl);
+	const username = textOf(v.username);
+	const chosen = cleanCalendars(v.calendars);
+	const found = cleanCalendars(v.discovered);
+	const chosenUrls = new Set(chosen.map((c) => c.url));
+	const calendars = [
+		...found.map((c) => ({ ...c, enabled: chosenUrls.has(c.url), color: chosen.find((x) => x.url === c.url)?.color ?? c.color })),
+		...chosen.filter((c) => !found.some((f) => f.url === c.url)),
+	];
+	// id 由旧账号身份算出来，几台设备各自迁移得到同一个 id
+	return { id: `acc-${caldavAccountId({ preset, serverUrl, username }).slice(0, 8)}`, name: '', preset, serverUrl, username, enabled: true, calendars };
+}
+
+function cleanAccounts(raw: unknown): CalDavAccountConfig[] {
+	const seen = new Set<string>();
+	return (Array.isArray(raw) ? raw as unknown[] : []).flatMap((a, i) => {
+		const o = objOf(a);
+		const preset = isCalDavPreset(o.preset) ? o.preset : 'icloud';
+		// 地址里带账号密码的不留（不让凭据躺在 data.json 里）
+		const serverUrl = hasUserInfo(textOf(o.serverUrl)) ? '' : textOf(o.serverUrl);
+		const username = textOf(o.username);
+		let id = textOf(o.id).toLowerCase();
+		if (!ACCOUNT_ID.test(id) || seen.has(id)) id = `acc-${stableHash(`${preset}|${serverUrl}|${username}|${i}`).slice(0, 8)}`;
+		if (seen.has(id)) return [];
+		seen.add(id);
+		return [{ id, name: textOf(o.name), preset, serverUrl, username, enabled: o.enabled !== false, calendars: cleanCalendars(o.calendars), ...label(o.sourceLabel) }];
+	});
+}
+
+/** 只留元数据：混进来的 url、token、password 一律丢掉 */
+function cleanSubscriptions(raw: unknown): IcsSubscriptionConfig[] {
+	const seen = new Set<string>();
+	return (Array.isArray(raw) ? raw as unknown[] : []).flatMap((s) => {
+		const o = objOf(s);
+		const id = textOf(o.id).toLowerCase();
+		if (!SUBSCRIPTION_ID.test(id) || seen.has(id)) return [];
+		seen.add(id);
+		const preset = isIcsPreset(o.preset) ? o.preset : 'custom';
+		const color = colorKey(o.color) ?? EXTERNAL_DEFAULT_COLOR;
+		return [{ id, preset, name: textOf(o.name), ...label(o.sourceLabel), color, enabled: o.enabled !== false }];
+	});
+}
+
+/** 只留认识的键（旧 data.json 没有这一项时补默认；混进来的 password、订阅链接之类一律丢掉）；旧版单账号无损迁移成 accounts[0]。 */
+export function cleanCalDav(value: unknown): CalDavSettings {
+	const v = objOf(value);
+	const legacy = !Array.isArray(v.accounts) && (!!textOf(v.username) || (Array.isArray(v.calendars) && v.calendars.length > 0)
+		|| (Array.isArray(v.discovered) && v.discovered.length > 0));
+	const accounts = legacy ? [legacyAccount(v)] : cleanAccounts(v.accounts);
+	const pushCalendarUrl = textOf(v.pushCalendarUrl);
+	let pushAccountId = textOf(v.pushAccountId).toLowerCase();
+	if (!accounts.some((a) => a.id === pushAccountId)) {
+		// 旧版只有一个账号；新版没写清楚的，按哪个账号有这个日历来认
+		pushAccountId = accounts.find((a) => a.calendars.some((c) => c.url === pushCalendarUrl))?.id ?? (legacy ? accounts[0]!.id : '');
+	}
+	const pushOk = !!pushAccountId && !!pushCalendarUrl;
+	return {
+		enabled: v.enabled === true,
+		accounts,
+		subscriptions: cleanSubscriptions(v.subscriptions),
+		pushEnabled: v.pushEnabled === true && pushOk,
+		pushAccountId: pushOk ? pushAccountId : '',
+		pushCalendarUrl: pushOk ? pushCalendarUrl : '',
+		pushHorizonDays: intIn(v.pushHorizonDays, CALDAV_WINDOW.future, 1, CALDAV_WINDOW.max),
+		// 0 是手动：只在打开 Obsidian 时取一次，其余点「立即同步」
+		syncIntervalMin: v.syncIntervalMin === 0 ? 0 : intIn(v.syncIntervalMin ?? v.intervalMinutes, CALDAV_INTERVAL.default, CALDAV_INTERVAL.min, CALDAV_INTERVAL.max),
+		syncWindowPastDays: intIn(v.syncWindowPastDays, CALDAV_WINDOW.past, 0, CALDAV_WINDOW.max),
+		syncWindowFutureDays: intIn(v.syncWindowFutureDays, CALDAV_WINDOW.future, 1, CALDAV_WINDOW.max),
+	};
 }
 
 export type ScriptFont = 'mrs' | 'herr' | 'corinthia' | 'greatvibes' | 'local';
@@ -73,6 +260,9 @@ export interface LexDaysSettings extends ReturnType<typeof sharedFolderSettings>
 	/** 期间：日记属性 tags 里带这个前缀的标签，连着几天就在月历上连成一条（期间与日程.md） */
 	spanPrefix: string;
 	colorPalette: ColorPaletteId;
+	scheduleStyle: ScheduleStyle;
+	/** Todo 周/月双栏左栏占比（%），见 TODO_SPLIT */
+	todoSplit: number;
 	categories: Category[];
 	/** 拖选新建期间时，分类色点后面跟不跟分类名称（默认只有色点） */
 	showCategoryDotLabel: boolean;
@@ -104,6 +294,7 @@ export interface LexDaysSettings extends ReturnType<typeof sharedFolderSettings>
 	numberFont: string;
 	/** 「已过期」从哪天算起：装插件那天（PRD 不做清单：不批量迁移旧待办） */
 	overdueSince: string;
+	caldav: CalDavSettings;
 }
 
 export const SETTINGS_VERSION = 13;
@@ -141,6 +332,8 @@ export const DEFAULT_SETTINGS: LexDaysSettings = {
 	monthlyFormat: 'YYYY-MM',
 	monthlyTemplate: '',
 	colorPalette: 'theme',
+	scheduleStyle: 'highlighter',
+	todoSplit: TODO_SPLIT.default,
 	categories: defaultCategories('zh'),
 	showCategoryDotLabel: false,
 	defaultView: 'week',
@@ -159,6 +352,7 @@ export const DEFAULT_SETTINGS: LexDaysSettings = {
 	inkBold: false,
 	numberFont: '',
 	overdueSince: '',
+	caldav: cleanCalDav(undefined),
 };
 
 /** 只在 loadData() 为空时使用；升级仍用旧默认补缺，绝不翻译已有配置。 */
@@ -171,6 +365,7 @@ export function initialSettings(lang: Lang, coreEnabled: boolean): LexDaysSettin
 		tourSeen: 0,
 		blocks: { ...DEFAULT_SETTINGS.blocks }, skipHeadings: [],
 		projectWidgets: { ...DEFAULT_SETTINGS.projectWidgets },
+		caldav: cleanCalDav(undefined),
 		categories: defaultCategories(lang),
 		dailyMode: coreEnabled ? 'core' : 'independent',
 		inboxExclude: defaultInboxExclude(storageDefaults(lang).habitFolder, ''), inboxHidden: [],
@@ -217,6 +412,10 @@ export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh
 	for (const parts of [['color', 'Names'], ['tag', 'Colors'], ['span', 'Colors'], ['schedule', 'Colors']]) delete out[parts.join('')];
 	out.categories = out.categories === undefined ? defaultCategories(out.language === 'zh' || out.language === 'en' ? out.language : lang) : cleanCategories(out.categories);
 	out.colorPalette = cleanColorPalette(out.colorPalette);
+	// 日程块样式：没有这一项或值不认识，按默认的荧光笔。
+	out.scheduleStyle = cleanScheduleStyle(out.scheduleStyle);
+	// Todo 双栏比例：没有这一项或值不对，按默认 62，越界的钳回范围内。
+	out.todoSplit = cleanTodoSplit(out.todoSplit);
 	// 色点后跟分类名称：旧设置没有这一项或值不是 true，一律按关（只有色点）。
 	out.showCategoryDotLabel = out.showCategoryDotLabel === true;
 	// 第 9 版：旧安装补缺视为看过；显式的 0（首装尚未回应）须跨设备保留。
@@ -228,6 +427,8 @@ export function migrateSettings(saved: Record<string, unknown>, lang: Lang = 'zh
 	}
 	// 第 12 版：项目展示模块默认全开，显式关闭保留，非法值/缺项补齐，丢弃未知键。
 	out.projectWidgets = cleanProjectWidgets(out.projectWidgets);
+	// 外部日历：旧设置没有这一项就补默认（关）；只留认识的键。
+	out.caldav = cleanCalDav(out.caldav);
 	const layout = { ...sharedFolderSettings(out, out.language === 'zh' || out.language === 'en' ? out.language : lang), folderLayout };
 	Object.assign(out, layout);
 	for (const key of ['inboxExclude', 'inboxHidden'] as const) {

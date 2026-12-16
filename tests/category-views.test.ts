@@ -54,6 +54,7 @@ describe('各视图共用分类取色', () => {
 		expect(schedTone(f.plugin, '评审 #生活 [[P]]')).toBe('lp-sbar lp-pc-green');
 		expect(schedTone(f.plugin, '评审 [[P]]')).toBe('lp-sbar lp-pc-blue');
 		expect(schedTone(f.plugin, '评审')).toBe('lp-sbar lp-pc-gray');
+		expect(schedTone(f.plugin, '评审', 'P.md')).toBe('lp-sbar lp-pc-blue');
 		expect(toneOf(f.plugin, '个人/出差')).toMatch(/^lp-pc-orange lp-hv-[0-3]$/);
 		expect(toneOf(f.plugin, 'P')).toMatch(/^lp-pc-gray /);
 		expect(habitTone(f.plugin, { tags: ['生活/运动'] })).toBe('lp-pc-green');

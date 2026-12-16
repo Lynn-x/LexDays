@@ -129,9 +129,107 @@ export function blockRange(lines: string[], line: number): [number, number] {
 	return [line, end];
 }
 
+/** 待办下面缩进的子待办（标准 Markdown 缩进的「- [ ] 」），depth 是相对父待办多缩进几层（0＝直属） */
+export interface SubTask { line: number; checked: boolean; text: string; raw: string; depth: number }
+
 export interface FileTask extends ParsedTask {
 	line: number;
 	raw: string;
+	/** 只在有子行时才有，没有子行的老待办对象不变 */
+	subtasks?: SubTask[];
+}
+
+const SUB_TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s\[)(.)(\](?:\s|$))(.*)$/;
+const SUB_ITEM_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/;
+
+/** 父待办块里的子待办（Tab 或空格缩进都认）；别的缩进行只算层次、不列出，围栏代码块里的不算 */
+export function subItems(lines: string[], line: number): SubTask[] {
+	const [, end] = blockRange(lines, line);
+	const subtasks: SubTask[] = [];
+	const levels: number[] = [];
+	let fence = false;
+	for (let i = line + 1; i < end; i++) {
+		const raw = lines[i] ?? '';
+		if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; continue; }
+		if (fence || !raw.trim()) continue;
+		const w = indentWidth(raw);
+		const item = SUB_ITEM_RE.exec(raw);
+		if (item) {
+			while (levels.length && levels[levels.length - 1]! >= w) levels.pop();
+			levels.push(w);
+		}
+		const depth = Math.max(0, (item ? levels.length : levels.length + 1) - 1);
+		const task = SUB_TASK_RE.exec(raw);
+		if (task) subtasks.push({ line: i, checked: task[2]!.toLowerCase() === 'x', text: task[4]!.trim(), raw, depth });
+	}
+	return subtasks;
+}
+
+/** 子行缩进：已有子行沿用第一条直属子行的缩进；没有子行就父缩进加一个 Tab */
+function childIndent(lines: string[], at: number, end: number): string {
+	for (let i = at + 1; i < end; i++) {
+		const l = lines[i] ?? '';
+		if (l.trim()) return /^\s*/.exec(l)![0];
+	}
+	return /^\s*/.exec(lines[at] ?? '')![0] + '\t';
+}
+
+/** 核对父待办和子行都还是读到时那样；子行挪了位置时只在父块里找唯一一行 */
+function locateSub(lines: string[], parentLine: number, parentRaw: string, line: number, raw: string): { at: number; sub: number; end: number } | null {
+	const at = locateLine(lines, parentLine, parentRaw);
+	if (at < 0) return null;
+	const [, end] = blockRange(lines, at);
+	if (line > at && line < end && lines[line] === raw) return { at, sub: line, end };
+	const hits: number[] = [];
+	for (let i = at + 1; i < end; i++) if (lines[i] === raw) hits.push(i);
+	return hits.length === 1 ? { at, sub: hits[0]!, end } : null;
+}
+
+/** 子待办 [ ] ↔ [x]，只动那一个字 */
+export function toggleSubLine(content: string, parentLine: number, parentRaw: string, line: number, raw: string): string | null {
+	const { lines, eol } = splitLines(content);
+	const hit = locateSub(lines, parentLine, parentRaw, line, raw);
+	const m = hit ? SUB_TASK_RE.exec(lines[hit.sub]!) : null;
+	if (!hit || !m) return null;
+	lines[hit.sub] = `${m[1]}${m[2]!.toLowerCase() === 'x' ? ' ' : 'x'}${m[3]}${m[4]}`;
+	return joinLines(lines, eol);
+}
+
+/** 在父待办块末尾加一条子待办 */
+export function addSubLine(content: string, parentLine: number, parentRaw: string, text: string): string | null {
+	text = text.trim();
+	if (!text || /[\r\n]/.test(text)) return null;
+	const { lines, eol } = splitLines(content);
+	const at = locateLine(lines, parentLine, parentRaw);
+	if (at < 0) return null;
+	const [, end] = blockRange(lines, at);
+	const bullet = /^\s*([-*+])\s/.exec(lines[at]!)?.[1] ?? '-';
+	lines.splice(end, 0, `${childIndent(lines, at, end)}${bullet} [ ] ${text}`);
+	return joinLines(lines, eol);
+}
+
+/** 改子行的文字：缩进、列表符号和 [ ]/[x] 原样保留 */
+export function editSubLine(content: string, parentLine: number, parentRaw: string, line: number, raw: string, text: string): string | null {
+	text = text.trim();
+	if (!text || /[\r\n]/.test(text)) return null;
+	const { lines, eol } = splitLines(content);
+	const hit = locateSub(lines, parentLine, parentRaw, line, raw);
+	if (!hit) return null;
+	const cur = lines[hit.sub]!;
+	const task = SUB_TASK_RE.exec(cur);
+	const prefix = task ? `${task[1]}${task[2]}${task[3]!.endsWith(' ') ? task[3] : task[3] + ' '}` : SUB_ITEM_RE.exec(cur)?.[1] ?? /^\s*/.exec(cur)![0];
+	lines[hit.sub] = prefix + text;
+	return joinLines(lines, eol);
+}
+
+/** 删一条子行，连同挂在它下面更深的行 */
+export function removeSubLine(content: string, parentLine: number, parentRaw: string, line: number, raw: string): string | null {
+	const { lines, eol } = splitLines(content);
+	const hit = locateSub(lines, parentLine, parentRaw, line, raw);
+	if (!hit) return null;
+	const [s, e] = blockRange(lines, hit.sub);
+	lines.splice(s, Math.min(e, hit.end) - s);
+	return joinLines(lines, eol);
 }
 
 /** 快速笔记可以是多段列表项：空行后仍有缩进的续行时，一起算进块。 */
@@ -193,7 +291,8 @@ export function parseFileTasks(content: string, skipHeadings: string[] = []): Fi
 		const underTask = stack.some((s) => s.task);
 		stack.push({ w, task: !!p });
 		if (!p || underTask || skip.has(i)) continue;
-		out.push({ ...p, line: i, raw: l });
+		const subtasks = subItems(lines, i);
+		out.push({ ...p, line: i, raw: l, ...(subtasks.length ? { subtasks } : {}) });
 	}
 	return out;
 }

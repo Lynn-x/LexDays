@@ -17,7 +17,7 @@
 	import { categoryMenu, editableTaskText, icon, longpress, openLine, openPath, openTask, scheduleMenu, taskMenu, taskParts, type MenuTrigger } from '../shared';
 	import TagPills from '../TagPills.svelte';
 	import { plainLinks } from '../../data/projects';
-	import { displayTags } from '../../domain/category';
+	import { displayTags, categoryTone } from '../../domain/category';
 
 	let { plugin, detail, today, readonly = false }: { plugin: LexDaysPlugin; detail: ProjectDetailModel; today: string; readonly?: boolean } = $props();
 
@@ -59,7 +59,7 @@
 		trackHover = null;
 	});
 
-	const colorCls = $derived(`lp-pc-${detail.category?.color ?? 'gray'}`);
+	const colorCls = $derived(`lp-pc-${categoryTone(detail.category)}`);
 	const feed = $derived(groupFeed(detail.items, today, { kind, openOnly }));
 	const pastFrom = $derived(addMonths(today, -(monthsBack - 1)).slice(0, 7));
 	const past = $derived(readonly ? feed.past : feed.past.filter((m) => m.ym >= pastFrom));
@@ -466,8 +466,8 @@
 					{@const k = msKey(m)}
 					{@const overdue = isTaskOverdue(m)}
 					<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {colorCls}" class:is-editing={!readonly && editMsKey === k} role="listitem"
-						oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, m, e, { onEdit: () => startEditMilestone(m) })}
-						use:longpress={readonly ? null : (pos) => taskMenu(plugin, m, pos, { onEdit: () => startEditMilestone(m) })}>
+						oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, m, e)}
+						use:longpress={readonly ? null : (pos) => taskMenu(plugin, m, pos)}>
 						<input type="checkbox" class="task-list-item-checkbox" checked={false}
 							disabled={readonly}
 							aria-label={t('做完')}

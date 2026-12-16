@@ -1,7 +1,7 @@
 <script lang="ts">
 	// 侧栏底部常驻输入框（native_views.composer）：回车保存、Shift+回车换行；
 	// 右上角五个表情直连今天日记属性「心情」（点一下即写/再点清掉，无提示；本次写速记动过心情才顺带把表情写进速记前缀）；
-	// 「#」加标签，「记成待办」写进「## 待办」，「记成今日总结」写进「## 今日总结」。
+	// 「#」加标签（敲 # 或点「#」弹出分类和全库标签联想），「记成待办」写进「## 待办」，「记成今日总结」写进「## 今日总结」。
 	import { onMount } from 'svelte';
 	import type LexDaysPlugin from '../../main';
 	import { t } from '../../i18n';
@@ -9,6 +9,7 @@
 	import { todayYmd } from '../../domain/dates';
 	import { MOODS } from '../../domain/mood';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
+	import { openTagSuggest, tagSuggest } from './tagSuggest';
 	import type { ComposerPreview } from '../TodayView';
 
 	let { plugin, mood: dayMood = undefined, onSaved, mode = $bindable<'memo' | 'task' | 'summary'>('memo') }: {
@@ -152,7 +153,12 @@
 		const insert = (before && !/\s$/.test(before) ? ' ' : '') + '#';
 		text = before + insert + text.slice(pos);
 		const caret = pos + insert.length;
-		requestAnimationFrame(() => { area?.focus(); area?.setSelectionRange(caret, caret); });
+		requestAnimationFrame(() => {
+			if (!area) return;
+			area.focus();
+			area.setSelectionRange(caret, caret);
+			openTagSuggest(area);
+		});
 	}
 </script>
 
@@ -174,8 +180,10 @@
 				plugin,
 				enabled: mode !== 'summary',
 				sourcePath: plugin.index.dailyPath(todayYmd()),
+				anchor: '.lp-compose-box',
 				onApply: (next, created) => { text = next; if (created) pendingNewProjects.add(created); },
-			}}></textarea>
+			}}
+			use:tagSuggest={{ plugin, enabled: mode !== 'summary', anchor: '.lp-compose-box', onApply: (next) => { text = next; } }}></textarea>
 		{/if}
 		<div class="lp-compose-bar">
 			<span class="clickable-icon" role="button" tabindex="0" aria-label={t('加标签')} use:icon={'hash'}

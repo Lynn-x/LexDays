@@ -1,0 +1,440 @@
+// 「连接」页签里的日历账号：每个账号一个 Obsidian 原生子页面（type: 'page'），在设置所在的窗口里打开，不用 Modal。
+// 参照 Apple 设置「日历 → 账户」：列表一行一个账号、右侧是状态；点进去改账号、选日历，底部删除账号。
+// 密码只经 host 存进本机钥匙串，绝不写进 data.json。
+import type { Setting, SettingDefinitionItem, SettingGroupItem } from 'obsidian';
+import { CALDAV_PRESETS, CalDavError, hasUserInfo, isCalDavPreset, PRESET_SERVERS, type CalDavErrorCode, type CalDavPreset, type CalendarInfo } from '../data/caldav/client';
+import type { SourceStatus, SyncErrorCode, SyncSummary } from '../data/caldav/sync';
+import { addAccount } from '../data/caldav/sources';
+import { colorFromHex, colorLabel, type ColorKey } from '../domain/colors';
+import { hhmm, todayYmd, ymd } from '../domain/dates';
+import { calendarSourceName, monthDay, t } from '../i18n';
+import { openSlotPicker } from './colors';
+import { EXTERNAL_DEFAULT_COLOR, type CalDavAccountConfig, type CalDavCalendarConfig, type CalDavSettings, type IcsPreset, type IcsSubscriptionConfig } from './defaults';
+
+/** 内置服务商的服务器地址（显示用，不带末尾斜杠）；其他日历服务返回 null，由用户自己填 */
+export function presetServer(preset: CalDavPreset): string | null {
+	return preset === 'custom' ? null : PRESET_SERVERS[preset].replace(/\/$/, '');
+}
+
+/** 服务商下拉的名字：品牌名不翻译中文，英文界面用对应的英文名 */
+export function presetLabel(preset: CalDavPreset): string {
+	switch (preset) {
+		case 'icloud': return 'Apple iCloud';
+		case 'wecom': return t('企业微信');
+		case 'feishu': return t('飞书');
+		case 'dingtalk': return t('钉钉');
+		default: return t('其他日历服务');
+	}
+}
+
+/** 选了服务商以后，「服务商」下面那一句：去哪里拿用户名和密码 */
+export function presetHint(preset: CalDavPreset): string {
+	switch (preset) {
+		case 'icloud': return t('登录 account.apple.com → 登录与安全 → App 专用密码，生成 16 位专用密码；账号填 Apple ID 邮箱');
+		case 'wecom': return t('在企业微信「日程 → 右上角设置 → 同步至其他日历」获取用户名和密码');
+		case 'feishu': return t('在飞书「设置 → 日历 → CalDAV 同步配置」生成专用用户名和密码');
+		case 'dingtalk': return t('在钉钉日历「日历设置 → CalDAV 同步」生成专用用户名和密码');
+		default: return t('支持安卓 DAVx5、坚果云、Fastmail 等；安卓用户也可在企微/飞书/钉钉里开启同步到系统日历');
+	}
+}
+
+/** 设置页给「连接」页签的能力：读写设置、本机钥匙串、找日历、测试订阅、立即同步、返回上一层。测试里换成假的。 */
+export interface ConnectHost {
+	settings: () => CalDavSettings;
+	save: () => Promise<void>;
+	/** 重画设置页（显示 / 隐藏行、刷新列表） */
+	update: () => void;
+	/** 回到上一层（添加完、删除后） */
+	back: () => void;
+	getPassword: (account: CalDavAccountConfig) => string | null;
+	setPassword: (account: CalDavAccountConfig, password: string) => void;
+	/** 清掉这个账号身份（服务商 + 地址 + 用户名）下存的密码 */
+	forgetPassword: (account: CalDavAccountConfig) => void;
+	discover: (account: CalDavAccountConfig, password: string) => Promise<CalendarInfo[]>;
+	removeAccount: (id: string) => Promise<void>;
+	/** 拉一次订阅链接，返回同步范围内的日程条数；失败抛 CalDavError */
+	testSubscription: (url: string) => Promise<number>;
+	addSubscription: (input: { preset: IcsPreset; url: string; name: string }) => Promise<IcsSubscriptionConfig | null>;
+	hasSubscriptionUrl: (id: string) => boolean;
+	setSubscriptionUrl: (id: string, url: string) => void;
+	removeSubscription: (id: string) => Promise<void>;
+	syncNow: () => Promise<SyncSummary>;
+	lastSync: () => SyncSummary | undefined;
+	sourceStatus: (id: string) => SourceStatus | undefined;
+	syncing: () => boolean;
+	/** 跨重画保留的页面状态（只在内存里） */
+	state: ConnectState;
+}
+
+/** 新账号还没连上之前填的内容 */
+export interface AccountDraft {
+	preset: CalDavPreset;
+	name: string;
+	serverUrl: string;
+	username: string;
+	sourceLabel: string;
+}
+
+export interface ConnectState {
+	/** 正在输入、还没保存的密码或链接；键是账号 / 订阅 id，新建的用添加页的 id（add-wecom、add-dida365…） */
+	typed?: Record<string, string>;
+	/** 每个子页面上一次操作的结果，原地显示 */
+	result?: Record<string, { ok: boolean; text: string }>;
+	busy?: Record<string, boolean>;
+	/** 点了一次「删除」、等第二次确认的账号或订阅 */
+	confirm?: string;
+	/** 每家服务商各自的添加页草稿 */
+	drafts?: Partial<Record<CalDavPreset, AccountDraft>>;
+	subDrafts?: Partial<Record<IcsPreset, { name: string }>>;
+}
+
+/** 「添加日历」里每个入口的子页面 id：CalDAV 用 add-<服务商>；订阅用 add-dida365 和 add-ics（不和 add-custom 撞） */
+export const addPageId = (preset: CalDavPreset) => `add-${preset}`;
+export const addSubscriptionPageId = (preset: IcsPreset) => (preset === 'dida365' ? 'add-dida365' : 'add-ics');
+
+/** 添加页的标题：其他日历服务在入口里叫「其他 CalDAV」，和 URL 订阅分开 */
+export function addPageName(preset: CalDavPreset): string {
+	return preset === 'custom' ? t('其他 CalDAV') : presetLabel(preset);
+}
+
+/** 账号密码不对时，按当前服务商说该去哪里核对 */
+function authErrorText(preset: CalDavPreset): string {
+	switch (preset) {
+		case 'icloud': return t('账号或密码不对，请确认使用的是 Apple App 专用密码');
+		case 'wecom': return t('账号或密码不对，请确认在企业微信「日程 → 同步至其他日历」里复制了最新生成的密码');
+		case 'feishu': return t('账号或密码不对，请确认使用的是飞书日历 CalDAV 专用用户名和密码');
+		case 'dingtalk': return t('账号或密码不对，请确认使用的是钉钉日历 CalDAV 专用用户名和密码');
+		default: return t('账号或密码不对，请检查用户名和密码');
+	}
+}
+
+/** 错误代码 → 用户能懂的一句话（认证失败按服务商给提示） */
+export function syncErrorText(code: SyncErrorCode | undefined, preset: CalDavPreset = 'custom'): string {
+	switch (code) {
+		case 'auth': return authErrorText(preset);
+		case 'unreachable': return t('连不上服务器，请检查网络和服务器地址');
+		case 'not-caldav': return t('这个地址不是日历服务器，请检查服务器地址');
+		case 'not-found': return t('找不到这个日历，请重新连接');
+		case 'conflict': return t('有日程刚在别处改过，下次同步会再试');
+		case 'guard': return t('没有读到本地日程，为防误删，这次没有删除手机日历里的日程');
+		case 'insecure-url': return t('只支持 https:// 开头的地址');
+		case 'no-password': return t('还没有保存密码');
+		default: return t('日历服务器暂时出错，稍后会自动重试');
+	}
+}
+
+/** 列表右侧的短状态：出错时只说是什么问题，细节进子页面看 */
+function shortError(code: SyncErrorCode): string {
+	switch (code) {
+		case 'auth': return t('账号或密码不对');
+		case 'no-password': return t('还没有保存密码');
+		case 'unreachable': return t('连不上服务器');
+		default: return t('同步出错');
+	}
+}
+
+function whenText(iso: string): string {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return '';
+	const day = ymd(d);
+	return day === todayYmd() ? hhmm(d) : `${monthDay(day)} ${hhmm(d)}`;
+}
+
+/** 「同步状态」那一行的说明 */
+export function syncStatusText(last: SyncSummary | undefined, syncing: boolean, pushOn: boolean, preset: CalDavPreset = 'custom'): string {
+	if (syncing) return t('同步中…');
+	if (!last) return t('还没有同步过');
+	if (last.skipped === 'no-password') return t('还没有保存密码');
+	const time = whenText(last.at);
+	if (!last.ok) return t('上次同步 {time}：{error}', { time, error: syncErrorText(last.errors[0]?.code, preset) });
+	const sent = last.created + last.updated + last.deleted;
+	return pushOn ? t('上次同步 {time}：取回 {a} 条，推送 {b} 条', { time, a: last.pulled, b: sent })
+		: t('上次同步 {time}：取回 {a} 条', { time, a: last.pulled });
+}
+
+/** 账号在列表和推送下拉里的名字：自定义名，没有就用服务商名 */
+export function accountName(account: Pick<CalDavAccountConfig, 'name' | 'preset'>): string {
+	return account.name.trim() || presetLabel(account.preset);
+}
+
+/** 账号列表右侧的状态：未连接 / 出了什么错 / 已选几个日历、取回几条 */
+export function accountStatus(account: CalDavAccountConfig, status: SourceStatus | undefined): { text: string; warn: boolean } {
+	if (status?.lastError) return { text: shortError(status.lastError), warn: true };
+	if (!account.calendars.length) return { text: t('未连接'), warn: false };
+	const n = account.calendars.filter((c) => c.enabled).length;
+	if (!status) return { text: t('已选 {n} 个日历', { n }), warn: false };
+	return { text: t('已选 {n} 个日历 · {m} 条', { n, m: status.pulled }), warn: false };
+}
+
+/** 连接成功后合并这个账号的日历列表：保留已选的和自选的颜色；第一次连接默认全选。推送目标在这个账号下消失或变只读，就回到不推送。 */
+export function mergeDiscovered(s: CalDavSettings, accountId: string, found: readonly CalendarInfo[]): CalDavSettings {
+	const account = s.accounts.find((a) => a.id === accountId);
+	if (!account) return s;
+	const old = new Map(account.calendars.map((c) => [c.url, c]));
+	const firstTime = !account.calendars.length;
+	const calendars: CalDavCalendarConfig[] = found.map((c) => {
+		const prev = old.get(c.url);
+		const color: ColorKey = prev?.color ?? colorFromHex(c.color ?? '') ?? EXTERNAL_DEFAULT_COLOR;
+		return { url: c.url, name: c.name, enabled: firstTime ? true : !!prev?.enabled, color, ...(c.readOnly ? { readOnly: true } : {}) };
+	});
+	const accounts = s.accounts.map((a) => (a.id === accountId ? { ...a, calendars } : a));
+	const target = s.pushAccountId === accountId ? calendars.find((c) => c.url === s.pushCalendarUrl) : undefined;
+	const pushGone = s.pushAccountId === accountId && (!target || target.readOnly);
+	return { ...s, accounts, ...(pushGone ? { pushEnabled: false, pushAccountId: '', pushCalendarUrl: '' } : {}) };
+}
+
+export function errorCode(e: unknown): CalDavErrorCode {
+	return e instanceof CalDavError ? e.code : 'unreachable';
+}
+
+/** 子页面原地显示的那一句结果 */
+export function showResult(host: ConnectHost, key: string, setting: Setting, ok: boolean, text: string): void {
+	(host.state.result ??= {})[key] = { ok, text };
+	setting.setDesc(text);
+}
+
+/** 8 色色点：点开是选槽浮层（不带自定义取色）；颜色名做无障碍标签 */
+export function colorDot(setting: Setting, color: () => ColorKey, onPick: (color: ColorKey) => void): void {
+	setting.settingEl.addClass('lp-cal-row');
+	const dot = setting.controlEl.createEl('button');
+	dot.type = 'button';
+	dot.className = `lp-cat-dot-btn lp-pc-${color()}`;
+	dot.setAttribute('aria-label', t(colorLabel(color())));
+	dot.setAttribute('aria-haspopup', 'dialog');
+	dot.setAttribute('aria-expanded', 'false');
+	dot.title = t(colorLabel(color()));
+	dot.addEventListener('click', (e) => {
+		e.stopPropagation?.();
+		openSlotPicker(dot, { color: color() }, (pick) => { if ('color' in pick) onPick(pick.color); }, false);
+	});
+}
+
+/** 「删除」按钮：第一次点变成「确认删除」，第二次才删（Apple HIG：破坏性操作要确认，按钮说清结果） */
+export function deleteRow(host: ConnectHost, id: string, label: string, warning: string, remove: () => Promise<void>): SettingGroupItem {
+	return { name: label, render: (setting) => {
+		const armed = host.state.confirm === id;
+		if (armed) setting.setDesc(warning);
+		setting.addButton((button) => {
+			button.setButtonText(armed ? t('确认删除') : t('删除')).setDestructive();
+			button.onClick(async () => {
+				if (host.state.confirm !== id) {
+					host.state.confirm = id;
+					host.update();
+					return;
+				}
+				host.state.confirm = undefined;
+				button.setDisabled(true);
+				await remove();
+				host.back();
+				host.update();
+			});
+		});
+	} };
+}
+
+interface AccountFields {
+	key: string;
+	get: () => AccountDraft;
+	/** 改了服务商、地址或用户名时清掉旧密码，返回 true（密码框要重填） */
+	patch: (next: Partial<AccountDraft>, redraw?: boolean) => boolean | void;
+	/** 连接那一行没有新结果时显示的话：这个账号上次同步的错误 */
+	status?: () => string;
+	/** 从「添加日历」的某一家点进来：服务商已定，只显示那一家的指引，不给下拉 */
+	fixedPreset?: boolean;
+}
+
+/** 账号身份（服务商 + 地址 + 用户名）变没变：变了，旧密码就不能再用 */
+function identityChanged(before: Pick<AccountDraft, 'preset' | 'serverUrl' | 'username'>, next: Partial<AccountDraft>): boolean {
+	return (next.preset !== undefined && next.preset !== before.preset)
+		|| (next.serverUrl !== undefined && next.serverUrl !== before.serverUrl)
+		|| (next.username !== undefined && next.username !== before.username);
+}
+
+/** 账号的几项：服务商、名称、服务器地址（只有其他日历服务）、账号、密码、来源标签、连接按钮。已有账号和新账号共用。 */
+function accountRows(host: ConnectHost, f: AccountFields, connect: (password: string, setting: Setting) => Promise<void>, stored: () => string | null): SettingGroupItem[] {
+	const typed = () => host.state.typed?.[f.key] ?? '';
+	// 改了身份后，当场清空密码框的圆点、在连接那一行请用户重填（不重画，免得打断输入）
+	let passwordInput: { placeholder: string } | null = null;
+	let connectRow: Setting | null = null;
+	const patch = (next: Partial<AccountDraft>, redraw?: boolean) => {
+		if (!f.patch(next, redraw)) return;
+		if (passwordInput) passwordInput.placeholder = '';
+		const text = t('服务器或账号改了，请重新输入密码');
+		(host.state.result ??= {})[f.key] = { ok: false, text };
+		connectRow?.setDesc(text);
+	};
+	const connectLabel = () => (host.state.busy?.[f.key] ? t('正在连接…') : t('连接并获取日历'));
+	return [
+		{ name: t('服务商'), desc: presetHint(f.get().preset), render: (setting) => {
+			if (f.fixedPreset) {
+				setting.controlEl.createSpan({ cls: 'lp-setting-value', text: presetLabel(f.get().preset) });
+				return;
+			}
+			setting.addDropdown((dd) => {
+				for (const p of CALDAV_PRESETS) dd.addOption(p, presetLabel(p));
+				dd.setValue(f.get().preset).onChange((v) => {
+					if (!isCalDavPreset(v)) return;
+					const fixed = presetServer(v);
+					// 内置服务商自动填地址；切回其他日历服务时，清掉内置的地址，留下用户自己填过的
+					const own = CALDAV_PRESETS.some((p) => presetServer(p) === f.get().serverUrl) ? '' : f.get().serverUrl;
+					patch({ preset: v, serverUrl: fixed ?? own }, true);
+				});
+			});
+		} },
+		{ name: t('名称'), render: (setting) => {
+			setting.addText((text) => text.setPlaceholder(presetLabel(f.get().preset)).setValue(f.get().name)
+				.onChange((v) => patch({ name: v.trim() })));
+		} },
+		{ name: t('服务器地址'), desc: t('只支持 https:// 开头的地址'), visible: () => f.get().preset === 'custom', render: (setting) => {
+			setting.addText((text) => text.setPlaceholder('https://dav.example.com').setValue(f.get().serverUrl)
+				.onChange((v) => {
+					// 地址里带账号密码的不存，原地说
+					if (hasUserInfo(v)) { setting.setDesc(t('服务器地址里不要带账号和密码')); return; }
+					setting.setDesc(t('只支持 https:// 开头的地址'));
+					patch({ serverUrl: v.trim() });
+				}));
+		} },
+		{ name: t('账号'), render: (setting) => {
+			setting.addText((text) => text.setPlaceholder(f.get().preset === 'icloud' ? 'name@icloud.com' : '').setValue(f.get().username)
+				.onChange((v) => patch({ username: v.trim() })));
+		} },
+		{ name: t('密码'), desc: t('只保存在本机钥匙串，不写进笔记库'), render: (setting) => {
+			setting.addText((text) => {
+				const input = text.inputEl;
+				input.type = 'password';
+				input.autocomplete = 'off';
+				passwordInput = input;
+				text.setPlaceholder(stored() ? '••••••••' : '').setValue(typed());
+				text.onChange((v) => { (host.state.typed ??= {})[f.key] = v; });
+			});
+		} },
+		{ name: t('来源标签'), desc: t('显示在每条日程旁'), render: (setting) => {
+			setting.addText((text) => text.setPlaceholder(calendarSourceName(f.get().preset) ?? '').setValue(f.get().sourceLabel)
+				.onChange((v) => patch({ sourceLabel: v.trim().slice(0, 12) })));
+		} },
+		{ name: t('连接'), desc: host.state.result?.[f.key]?.text ?? f.status?.() ?? '', render: (setting) => {
+			connectRow = setting;
+			setting.addButton((button) => {
+				button.setButtonText(connectLabel()).setCta().setDisabled(!!host.state.busy?.[f.key]);
+				button.onClick(async () => {
+					const cur = f.get();
+					const password = typed().trim() || stored() || '';
+					if (cur.preset === 'custom' && !cur.serverUrl.trim()) { showResult(host, f.key, setting, false, t('请填写服务器地址')); return; }
+					if (!cur.username.trim()) { showResult(host, f.key, setting, false, t('请先填写账号和密码')); return; }
+					if (!password) { showResult(host, f.key, setting, false, t('请输入密码')); return; }
+					(host.state.busy ??= {})[f.key] = true;
+					button.setDisabled(true);
+					button.setButtonText(connectLabel());
+					try {
+						await connect(password, setting);
+					} catch (e) {
+						showResult(host, f.key, setting, false, syncErrorText(errorCode(e), cur.preset));
+					} finally {
+						host.state.busy[f.key] = false;
+						button.setDisabled(false);
+						button.setButtonText(connectLabel());
+						host.update();
+					}
+				});
+			});
+		} },
+	];
+}
+
+/** 已有账号的子页面：账号 → 日历 → 删除 */
+export function accountPage(host: ConnectHost, account: CalDavAccountConfig): SettingDefinitionItem {
+	const s = host.settings;
+	const id = account.id;
+	const acc = () => s().accounts.find((a) => a.id === id) ?? account;
+	const save = async (redraw = false) => { await host.save(); if (redraw) host.update(); };
+	const fields: AccountFields = {
+		key: id,
+		get: () => ({ ...acc(), sourceLabel: acc().sourceLabel ?? '' }),
+		patch: (next, redraw) => {
+			const { sourceLabel, ...rest } = next;
+			// 身份变了：旧身份下的密码当场清掉，绝不拿去连新服务器
+			const changed = identityChanged(acc(), rest);
+			if (changed) host.forgetPassword({ ...acc() });
+			Object.assign(acc(), rest);
+			if (sourceLabel !== undefined) {
+				if (sourceLabel) acc().sourceLabel = sourceLabel;
+				else delete acc().sourceLabel;
+			}
+			void save(redraw);
+			return changed;
+		},
+		status: () => {
+			const error = host.sourceStatus(id)?.lastError;
+			return error ? syncErrorText(error, acc().preset) : '';
+		},
+	};
+	const connect = async (password: string, setting: Setting) => {
+		const found = await host.discover(acc(), password);
+		host.setPassword(acc(), password);
+		if (host.state.typed) delete host.state.typed[id];
+		Object.assign(s(), mergeDiscovered(s(), id, found));
+		await host.save();
+		showResult(host, id, setting, true, t('找到 {n} 个日历', { n: found.length }));
+		// 连上了就取一次，周、月视图马上能看到
+		void host.syncNow().then(() => host.update(), () => host.update());
+	};
+	const setCalendar = (url: string, next: Partial<CalDavCalendarConfig>) => {
+		acc().calendars = acc().calendars.map((c) => (c.url === url ? { ...c, ...next } : c));
+		return host.save();
+	};
+	const calendarRows: SettingGroupItem[] = account.calendars.map((cal) => ({
+		name: cal.name, render: (setting: Setting) => {
+			const cur = () => acc().calendars.find((c) => c.url === cal.url);
+			colorDot(setting, () => cur()?.color ?? EXTERNAL_DEFAULT_COLOR, (color) => { void setCalendar(cal.url, { color }).then(() => host.update()); });
+			setting.addToggle((toggle) => toggle.setValue(!!cur()?.enabled).onChange((v) => void setCalendar(cal.url, { enabled: v })));
+		},
+	}));
+	const status = () => accountStatus(acc(), host.sourceStatus(id));
+	return {
+		type: 'page',
+		id,
+		name: accountName(account),
+		desc: [account.sourceLabel ?? calendarSourceName(account.preset), account.username].filter(Boolean).join(' · '),
+		displayValue: () => status().text,
+		status: () => (status().warn ? 'warning' : null),
+		items: [
+			{ type: 'group', items: accountRows(host, fields, connect, () => host.getPassword(acc())) },
+			{ type: 'group', heading: t('日历'), visible: () => acc().calendars.length > 0, items: calendarRows },
+			{ type: 'group', items: [deleteRow(host, id, t('删除此账号'), t('本机保存的密码会一起清除'), () => host.removeAccount(id))] },
+		],
+	} as SettingDefinitionItem;
+}
+
+/** 「添加日历」里某一家的子页面：服务商已选好；填好、连上以后才真正加进设置，然后回到列表 */
+export function addAccountPage(host: ConnectHost, preset: CalDavPreset): SettingDefinitionItem {
+	const key = addPageId(preset);
+	const draft = () => ((host.state.drafts ??= {})[preset] ??= { preset, name: '', serverUrl: presetServer(preset) ?? '', username: '', sourceLabel: '' });
+	const fields: AccountFields = {
+		key,
+		get: draft,
+		patch: (next, redraw) => { Object.assign(draft(), next); if (redraw) host.update(); },
+		fixedPreset: true,
+	};
+	const connect = async (password: string) => {
+		const d = draft();
+		const probe: CalDavAccountConfig = { id: key, name: d.name, preset: d.preset, serverUrl: d.serverUrl, username: d.username, enabled: true, calendars: [] };
+		const found = await host.discover(probe, password);
+		const s = host.settings();
+		const account = addAccount(s, d);
+		if (d.sourceLabel) account.sourceLabel = d.sourceLabel;
+		host.setPassword(account, password);
+		Object.assign(s, mergeDiscovered(s, account.id, found));
+		await host.save();
+		if (host.state.drafts) delete host.state.drafts[preset];
+		if (host.state.typed) delete host.state.typed[key];
+		if (host.state.result) delete host.state.result[key];
+		void host.syncNow().then(() => host.update(), () => host.update());
+		host.back();
+	};
+	return {
+		type: 'page',
+		id: key,
+		name: addPageName(preset),
+		items: [{ type: 'group', items: accountRows(host, fields, connect, () => null) }],
+	} as SettingDefinitionItem;
+}

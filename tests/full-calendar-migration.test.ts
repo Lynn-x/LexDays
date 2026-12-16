@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => import('./support/obsidian'));
 vi.mock('../src/data/toast', () => ({ showToast: vi.fn() }));
-import { vaultHarness, MockElement } from './support/obsidian';
+import { vaultHarness } from './support/obsidian';
 import { parseTaskLine, markDone, markOpen, setText, setTime } from '../src/domain/task';
 import { parseScheduleLine, scheduleKey, schedulePath, setScheduleTimes } from '../src/domain/schedule';
 import { ownSummary, summaryOf, parseFileTasks, parseMemos, parseSchedules } from '../src/domain/note';
@@ -14,7 +14,8 @@ import { showToast } from '../src/data/toast';
 import { FullCalendarImporter } from '../src/data/importers/fullCalendar';
 import { dailyDateOf } from '../src/data/dailyNotes';
 import { initialSettings } from '../src/settings/defaults';
-import { FullCalendarImportModal } from '../src/views/FullCalendarImportModal';
+import { fullCalendarPage, type FullCalendarState } from '../src/settings/fullCalendarPage';
+import { all, openPage, type Def } from './support/settings-page';
 import { setLang } from '../src/i18n';
 
 afterEach(() => { setLang('zh'); vi.restoreAllMocks(); vi.clearAllMocks(); });
@@ -248,13 +249,38 @@ describe('preview, read-only source, atomic import and idempotency', () => {
 		h.settings.dailyFolder = 'Events'; await h.index.build();
 		await expect(h.importer.scan('Events')).rejects.toThrow();
 	});
-	it('English modal has zero Chinese and import remains disabled with nothing to write', async () => {
+	it('English sub-page has zero Chinese and import remains disabled with nothing to write', async () => {
 		setLang('en'); const h = await fixture(); const plan = await h.importer.scan('Events');
-		const modal = new FullCalendarImportModal(h.app, h.importer, plan); modal.open();
-		function strings(el: MockElement): string { return [el.textContent, ...el.children.map(strings)].join(' '); }
-		expect(strings(modal.modalEl as unknown as MockElement)).not.toMatch(/[\u3400-\u9fff]/);
-		expect(strings(modal.modalEl as unknown as MockElement)).toContain('exclusive');
-		expect((modal.contentEl as unknown as MockElement).querySelector('.mod-cta')?.disabled).toBe(true);
+		const page = fullCalendarPage({ folder: () => 'Events', scan: vi.fn(), importPlan: vi.fn(), update: vi.fn(), state: { plan } }) as unknown as Def;
+		const r = openPage(page);
+		expect(r.texts.join(' ')).not.toMatch(/[\u3400-\u9fff]/);
+		expect(r.texts.join(' ')).toContain('exclusive');
+		expect(r.find('Import', 'button').disabled).toBe(true);
+		expect(r.find('Import', 'button').className).toContain('mod-cta');
+	});
+	it('native sub-page: scan → preview counts in place → import writes notes and shows the result in place (no Modal)', async () => {
+		const h = await fixture(); h.add('Events/Sync.md', event('date: 2026-12-15\nallDay: true'));
+		const state: FullCalendarState = {};
+		const update = vi.fn();
+		const host = { folder: () => 'Events', scan: (f: string) => h.importer.scan(f), importPlan: (p: Parameters<typeof h.importer.import>[0]) => h.importer.import(p), update, state };
+		let r = openPage(fullCalendarPage(host) as unknown as Def);
+		expect(r.headings).toEqual([]);
+		expect(r.order).toEqual(['事件文件夹', '扫描并预览']);
+		await r.find('扫描并预览', 'button').click?.();
+		expect(update).toHaveBeenCalled();
+		r = openPage(fullCalendarPage(host) as unknown as Def);
+		expect(r.headings).toEqual(['预览']);
+		expect(state.plan!.scanned).toBeGreaterThan(0);
+		expect(all(r.row('扫描文件').controlEl).map((e) => e.textContent)).toContain(String(state.plan!.scanned));
+		expect(r.row('确认导入').descEl.textContent).toBe('只往对应日期的日记里加，原文件夹不动');
+		await r.find('确认导入', 'button').click?.();
+		expect(h.contents.has('Daily/2026-12-15.md')).toBe(true);
+		r = openPage(fullCalendarPage(host) as unknown as Def);
+		expect(r.headings).toEqual([]);
+		expect(r.row('扫描并预览').descEl.textContent).toMatch(/^已导入 \d+ 条$/);
+		const failing = { ...host, scan: async () => { throw new Error('事件文件夹不存在'); }, state: {} as FullCalendarState };
+		await openPage(fullCalendarPage(failing) as unknown as Def).find('扫描并预览', 'button').click?.();
+		expect(openPage(fullCalendarPage(failing) as unknown as Def).row('扫描并预览').descEl.textContent).toBe('扫描失败：事件文件夹不存在');
 	});
 	it('completed imported recurring seeds stop at the exclusive end rather than spawning forever', async () => {
 		const h = await fixture(); h.add('Events/Sync.md', event('type: recurring\ndaysOfWeek: [T]\nstartRecur: 2026-12-15\nendRecur: 2026-12-16'));

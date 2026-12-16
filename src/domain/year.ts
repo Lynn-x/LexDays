@@ -1,6 +1,6 @@
 import { addDays, daysInMonth, diffDays, toDate, ymd, type Ymd } from './dates';
 import type { Category } from './category';
-import type { ColorKey } from './colors';
+import type { Tone } from './colors';
 import { stripInlineMarkdown } from './markdown';
 import type { StickerKind } from './mood';
 import type { StatsTask } from './project-stats';
@@ -72,7 +72,7 @@ export function doneTasksByMonth(tasks: Iterable<StatsTask>, from: Ymd, to: Ymd)
 	return counts;
 }
 
-export interface YearAllocation { minutes: number; category: Category | null; project?: { path: string; name: string; color: ColorKey } }
+export interface YearAllocation { minutes: number; category: Category | null; project?: { path: string; name: string; color: Tone } }
 
 /** Duration inside the inclusive date window. Work per item is independent of the number of midnights it crosses. */
 export function yearTimedMinutes(from: Ymd, to: Ymd) {
@@ -104,7 +104,7 @@ export function yearTimedMinutes(from: Ymd, to: Ymd) {
 		return minutes > 0 ? minutes : 0;
 	};
 }
-export interface YearShare { mode: 'category' | 'project' | 'none'; totalMinutes: number; segments: { id: string; name: string; color: ColorKey; minutes: number; percent: number }[] }
+export interface YearShare { mode: 'category' | 'project' | 'none'; totalMinutes: number; segments: { id: string; name: string; color: Tone; minutes: number; percent: number }[] }
 export function yearShare(allocations: readonly YearAllocation[], categories: readonly Category[]): YearShare {
 	const ids = new Set(categories.map((c) => c.id));
 	const categoryTotals = new Map<string | null, number>();

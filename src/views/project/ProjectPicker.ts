@@ -1,6 +1,6 @@
 // 项目选择与新建弹窗：右键「归到项目…」、命令「查看项目」「新建项目」共用。
 import { Modal, Setting, SuggestModal } from 'obsidian';
-import { projectCategory } from '../../domain/category';
+import { projectCategory, categoryTone } from '../../domain/category';
 import { cleanProjectName, statusLabel } from '../../domain/project';
 import type { Project } from '../../data/projects';
 import { t } from '../../i18n';
@@ -20,7 +20,7 @@ export function projectChoices(names: string[], query: string): ProjectChoice[] 
 
 function renderChoiceDot(el: HTMLElement, plugin: LexDaysPlugin, project?: Project): void {
 	const cat = projectCategory(project, plugin.settings.categories);
-	el.createSpan({ cls: `lp-pj-dot lp-pc-${cat?.color ?? 'gray'}` });
+	el.createSpan({ cls: `lp-pj-dot lp-pc-${categoryTone(cat)}` });
 }
 
 /** 选项目：Obsidian 原生 SuggestModal；空库时一句提示，输名字回车直接新建并挂上 */

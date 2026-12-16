@@ -18,7 +18,7 @@ import { Projects } from '../src/data/projects';
 import { showToast } from '../src/data/toast';
 import { groupFeed, projectTemplate } from '../src/domain/project';
 import { DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION } from '../src/settings/defaults';
-import { projectsGroup } from '../src/settings/groups';
+import { projectsGroups } from '../src/settings/groups';
 import { setLang, t, yearMonth } from '../src/i18n';
 import { projectDetail, projectsOverview } from '../src/stores/projects';
 import { PlannerView } from '../src/views/PlannerView';
@@ -281,6 +281,49 @@ describe('归到项目：空库也能新建并挂上', () => {
 	});
 });
 
+describe('归到有分类的项目：行内旧分类不再压住项目的颜色', () => {
+	const daily = '日记/2026-12-04.md';
+	const notes = {
+		[daily]: '## 日程\n- 17:45 - 18:45 录制试音样片 #工作 #Claude [[旧项目]]\n## 待办\n- [ ] 剪样片 #工作 #Claude [[旧项目]]\n',
+		'项目/旧项目.md': '---\ntype: 项目\nlexdays-category: 工作\n---\n',
+		'项目/新项目.md': '---\ntype: 项目\nlexdays-category: 个人\n---\n',
+		'项目/无分类.md': '---\ntype: 项目\n---\n',
+	};
+	const color = (f: Awaited<ReturnType<typeof fixture>>, text: string) => f.projects.categoryFor(text, f.settings.categories, daily)?.color ?? null;
+
+	it('日程和待办改到橙色项目：去掉 #工作，#Claude 原样留着，颜色马上变橙；撤销复原', async () => {
+		const f = await fixture(notes);
+		await f.actions.setScheduleProject(f.index.schedulesOn(TODAY)[0]!, daily, '新项目', isProject(f));
+		const undoSchedule = vi.mocked(showToast).mock.calls.at(-1)?.[1];
+		await f.actions.setTaskProject(f.index.tasksOn(TODAY)[0]!, '新项目', isProject(f));
+		expect(f.contents.get(daily)).toBe('## 日程\n- 17:45 - 18:45 录制试音样片 #Claude [[项目/新项目|新项目]]\n## 待办\n- [ ] 剪样片 #Claude [[项目/新项目|新项目]]\n');
+		expect(color(f, f.index.schedulesOn(TODAY)[0]!.title)).toBe('orange');
+		expect(color(f, f.index.tasksOn(TODAY)[0]!.body)).toBe('orange');
+		await undo();
+		expect(undoSchedule).toBeTypeOf('function');
+		await undoSchedule!();
+		expect(f.contents.get(daily)).toBe(notes[daily]);
+	});
+	it('之后再用「分类…」单独指定，照样写回行内、照样优先', async () => {
+		const f = await fixture(notes);
+		await f.actions.setTaskProject(f.index.tasksOn(TODAY)[0]!, '新项目', isProject(f));
+		await f.actions.setCategory({ kind: 'task', task: f.index.tasksOn(TODAY)[0]! }, '生活');
+		expect(f.contents.get(daily)).toContain('- [ ] 剪样片 #Claude [[项目/新项目|新项目]] #生活');
+		expect(color(f, f.index.tasksOn(TODAY)[0]!.body)).toBe('green');
+	});
+	it('改到没有分类的项目、或不归项目：用户自己写的分类标签不动', async () => {
+		const f = await fixture(notes);
+		await f.actions.setScheduleProject(f.index.schedulesOn(TODAY)[0]!, daily, '无分类', isProject(f));
+		await f.actions.setTaskProject(f.index.tasksOn(TODAY)[0]!, null, isProject(f));
+		expect(f.contents.get(daily)).toBe('## 日程\n- 17:45 - 18:45 录制试音样片 #工作 #Claude [[项目/无分类|无分类]]\n## 待办\n- [ ] 剪样片 #工作 #Claude\n');
+	});
+	it('行内分类和新项目同一个：不动', async () => {
+		const f = await fixture({ ...notes, '项目/新项目.md': '---\ntype: 项目\nlexdays-category: 工作\n---\n' });
+		await f.actions.setTaskProject(f.index.tasksOn(TODAY)[0]!, '新项目', isProject(f));
+		expect(f.contents.get(daily)).toContain('- [ ] 剪样片 #工作 #Claude [[项目/新项目|新项目]]');
+	});
+});
+
 describe('owner 的验收场景：每天里安排的事，在项目汇总页按年月看得到', () => {
 	it('今天加一条待办和一条日程并归到项目 → 详情页「2026 年 12 月」下都在；勾掉写回日记那一行，撤销复原', async () => {
 		const home = '项目/00. 青禾主页.md';
@@ -321,7 +364,7 @@ describe('设置、文案、视图入口', () => {
 		expect(saved.version).toBe(10);
 		// 老用户升级：没存过这一项就用默认值补上
 		expect(Object.assign({}, DEFAULT_SETTINGS, migrateSettings({ version: 10, tourSeen: 1, categories: [] }))).toMatchObject({ projectFolder: '项目', tourSeen: 1, categories: [] });
-		expect(projectsGroup()).toMatchObject({ heading: '项目', items: expect.arrayContaining([{ name: '新项目放在', control: { type: 'folder', key: 'projectFolder', placeholder: '项目' } }]) });
+		expect(projectsGroups()[0]).toMatchObject({ heading: '项目笔记', items: expect.arrayContaining([{ name: '新项目放在', control: { type: 'folder', key: 'projectFolder', placeholder: '项目' } }]) });
 	});
 	it('项目页的文案都有英文', () => {
 		const words = ['项目', '所有项目', '打开项目', '新建项目', '查看项目', '新建项目「{n}」', '输入名字，回车新建项目', '项目名', '还没有项目', '已新建项目 {p}',

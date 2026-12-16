@@ -14,7 +14,7 @@ import { TaskIndex } from '../src/data/index';
 import { Projects } from '../src/data/projects';
 import { LexDaysSettingTab } from '../src/settings/tab';
 import { getLanguage, Plugin, vaultHarness } from './support/obsidian';
-import { dailyGroup } from '../src/settings/groups';
+import { storageGroups } from '../src/settings/groups';
 import { initialSettings, migrateSettings } from '../src/settings/defaults';
 import { todayYmd } from '../src/domain/dates';
 import { setLang, type Lang } from '../src/i18n';
@@ -41,7 +41,7 @@ describe('总文件夹', () => {
 	it.each(['zh', 'en'] as const)('%s 默认保持原布局；设置只在选中总文件夹后显示，示例等于实际新建位置', async lang => {
 		const h = await setup(lang);
 		type Row = { name: string; desc?: string; visible?: () => boolean; control?: { key: string; validate?: (v: string) => unknown; options?: Record<string, string> } };
-		const row = (key: string) => (dailyGroup(h.app, () => h.plugin.settings) as { items: Row[] }).items.find(r => r.control?.key === key)!;
+		const row = (key: string) => (storageGroups(h.app, () => h.plugin.settings) as unknown as { items: Row[] }[]).flatMap(g => g.items).find(r => r.control?.key === key)!;
 		expect(initialSettings(lang, true).folderLayout).toBe('nested');
 		expect(migrateSettings({ version: 12, folderLayout: 'flat', habitFolder: 'Custom' }, lang)).toMatchObject({ folderLayout: 'flat', habitFolder: 'Custom', habitsInSharedFolder: false });
 		expect(row('sharedFolder').visible?.()).toBe(false);

@@ -276,6 +276,8 @@ export class TaskIndex extends Events {
 	}
 
 	onDeleted(path: string): void {
+		// 重建进行中：等它读完再删，免得这篇在重建里被读回来
+		if (this.building) { void this.building.then(() => this.onDeleted(path)); return; }
 		this.version++;
 		this.live.schedules.delete(path);
 		if (path === this.rulePath) { this.live.recurring = []; this.notify(); }
@@ -362,6 +364,16 @@ export class TaskIndex extends Events {
 
 	eachTask(fn: (task: Task) => void): void {
 		for (const ts of this.shown.tasks.values()) for (const t of ts) fn(t);
+	}
+
+	/** 推送到外部日历用：真实库里与窗口相交的单次日程和重复规则（不含新手引导的示例）。 */
+	pushSource(range: { from: string; to: string }): { once: Schedule[]; series: RecurringSchedule[] } {
+		const once: Schedule[] = [];
+		for (const list of this.live.schedules.values()) for (const s of list) {
+			if ((s.endDate ?? s.date) >= range.from && s.date <= range.to) once.push(s);
+		}
+		const series = this.live.recurring.filter((row) => !instances(row, range.from, range.to).next().done);
+		return { once, series };
 	}
 
 	eachSchedule(fn: (schedule: Schedule, path: string) => void,

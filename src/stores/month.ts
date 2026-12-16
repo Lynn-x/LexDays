@@ -11,8 +11,12 @@ import { rangesInRow, spanNames, spansInRow, type SpanSeg } from '../domain/span
 import { isMultiDay, scheduleKey, type Schedule } from '../domain/schedule';
 import { isDone } from '../domain/task';
 import { t, words } from '../i18n';
+import { externalOn, type ExternalEvent } from '../data/caldav/external';
+import { externalEvents } from './external';
 
 export const MONTH_CELL_MAX = 4;
+/** 每格最多叠几条外部日程，多的收成「+n」，不撑高格子 */
+export const MONTH_EXTERNAL_MAX = 2;
 
 /** 月目标的完整原行模型；展示限额由前端决定，编辑动作必须传回同一快照。 */
 export async function loadMonthlyGoals(plugin: LexDaysPlugin, anchor: string) {
@@ -26,6 +30,9 @@ export interface MonthDay {
 	schedules: import('../domain/schedule').Schedule[];
 	/** 那天记了心情才有：贴哪枚贴纸、悬停显示的心情名 */
 	mood?: MoodSticker;
+	/** 外部日历的日程（只读）；extMore 是没放下的条数 */
+	external: ExternalEvent[];
+	extMore: number;
 }
 
 export interface MonthSpan extends SpanSeg {
@@ -55,6 +62,7 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 	const last = `${year}-${String(month).padStart(2, '0')}-${String(nDays).padStart(2, '0')}`;
 	const tagsOf = (d: string) => idx.dayInfo(d)?.tags ?? [];
 	const rows: MonthRow[] = [];
+	const ext = externalEvents(plugin, first, last);
 	let start = weekStart(first, s.weekStart);
 	while (start <= last) {
 		const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
@@ -64,6 +72,7 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 			const all = inMonth ? idx.tasksOn(date) : [];
 			const info = inMonth ? idx.dayInfo(date) : undefined;
 			const sticker = moodSticker(info?.mood ?? info?.moodWord);
+			const external = inMonth && ext.length ? externalOn(ext, date) : [];
 			return {
 				date, inMonth,
 				n: Number(date.slice(8)),
@@ -75,6 +84,8 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 				dailyPath: idx.dailyPath(date),
 				schedules: inMonth ? idx.schedulesOn(date).filter((sc) => !isMultiDay(sc)) : [],
 				mood: sticker && info?.mood ? { ...sticker, label: t(sticker.label) } : sticker,
+				external: unlimited ? external : external.slice(0, MONTH_EXTERNAL_MAX),
+				extMore: unlimited ? 0 : Math.max(0, external.length - MONTH_EXTERNAL_MAX),
 			};
 		});
 		const prevSpans = new Set(spanNames(tagsOf(addDays(dates[0]!, -1)), s.spanPrefix));
@@ -95,10 +106,10 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 	}
 	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
 
-	// 习惯：这个月有效的前 3 个（导出只读模式下不截断）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
+	// 习惯：这个月有效的全部习惯（不再截断到 3 个）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
 	const activeHabits = (idx.sandboxed ? [] : listHabits(plugin.app, s))
 		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first));
-	const habits: HabitDots[] = (unlimited ? activeHabits : activeHabits.slice(0, 3))
+	const habits: HabitDots[] = activeHabits
 		.map((h) => {
 			const cells = Array.from({ length: nDays }, (_, i) => {
 				const d = addDays(first, i);

@@ -6,7 +6,7 @@
 	import type LexDaysPlugin from '../../main';
 	import type { Task } from '../../data/index';
 	import { plainLinks } from '../../data/projects';
-	import { displayTags } from '../../domain/category';
+	import { displayTags, categoryTone } from '../../domain/category';
 	import { todayYmd, weekday } from '../../domain/dates';
 	import { stripInlineMarkdown } from '../../domain/markdown';
 	import { statusLabel, type ProjectStatus } from '../../domain/project';
@@ -227,7 +227,7 @@
 	{@const compact = s.project.status !== 'active'}
 	{@const counts = countsText(s)}
 	{@const next = widgets.cardNextTask ? s.next : undefined}
-	<div class="lp-pj-row {tone(s.category?.color)}" class:is-compact={compact} class:is-done={s.project.status === 'done'} role="group" aria-label={s.project.name}
+	<div class="lp-pj-row {tone(categoryTone(s.category))}" class:is-compact={compact} class:is-done={s.project.status === 'done'} role="group" aria-label={s.project.name}
 		oncontextmenu={readonly ? undefined : (e) => cardMenu(s.project.path, s.project.status, e)}
 		use:longpress={readonly ? null : (pos) => cardMenu(s.project.path, s.project.status, pos)}>
 		<div class="lp-pj-row-main">
@@ -244,7 +244,7 @@
 			{/if}
 			{#if !compact && next}
 				{@const parts = taskText(next)}
-				<div class="lp-row lp-pj-item lp-pj-next lp-pc-task {tone(s.category?.color)}"
+				<div class="lp-row lp-pj-item lp-pj-next lp-pc-task {tone(categoryTone(s.category))}"
 					role="presentation"
 					onclick={readonly ? undefined : () => onOpen(s.project.path)}
 					oncontextmenu={readonly ? undefined : (e) => { e.stopPropagation(); taskMenu(plugin, next, e); }}
@@ -412,7 +412,7 @@
 										{@const task = row.node.task}
 										{#if task}
 											{@const parts = taskText(task)}
-											<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {tone(row.category?.color)}" role="listitem"
+											<div class="lp-row lp-pj-item lp-pj-ms-row lp-pc-task {tone(categoryTone(row.category))}" role="listitem"
 												oncontextmenu={readonly ? undefined : (e) => taskMenu(plugin, task, e)} use:longpress={readonly ? null : (pos) => taskMenu(plugin, task, pos)}>
 												<input type="checkbox" class="task-list-item-checkbox" checked={false} disabled={readonly} aria-label={t('做完')}
 													onclick={readonly ? undefined : (e) => { e.preventDefault(); void plugin.actions.toggle(task); }} />
@@ -424,7 +424,7 @@
 												<span class="lp-pj-up-pj" role="presentation" onclick={readonly ? undefined : () => onOpen(row.project.path)}><span class="lp-pj-dot"></span><span>{row.project.shortName}</span></span>
 											</div>
 										{:else}
-											<div class="lp-row lp-pj-item lp-pj-up-due {tone(row.category?.color)}" class:is-over={row.node.overdue} role="listitem"
+											<div class="lp-row lp-pj-item lp-pj-up-due {tone(categoryTone(row.category))}" class:is-over={row.node.overdue} role="listitem"
 												oncontextmenu={readonly ? undefined : (e) => cardMenu(row.project.path, row.project.status, e)}
 												use:longpress={readonly ? null : (pos) => cardMenu(row.project.path, row.project.status, pos)}>
 												<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true" onclick={readonly ? undefined : () => onOpen(row.project.path)}></span>
@@ -455,7 +455,7 @@
 									{#each day.rows as row (scheduleKey(row.schedule))}
 										{@const s = row.schedule}
 										{@const sched = schedDisplay(s.title)}
-										<div class="lp-row lp-pj-item is-sched {tone(row.projects[0]?.category?.color)}" role="listitem"
+										<div class="lp-row lp-pj-item is-sched {tone(categoryTone(row.projects[0]?.category))}" role="listitem"
 											oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e)} use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos)}>
 											<span class="lp-pj-sbar" aria-hidden="true"></span>
 											<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
@@ -464,11 +464,11 @@
 											><span class="lp-pj-stime">{scheduleTime(s)}</span><span class="lp-pj-stitle">{sched.text}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={sched.tags} /></span></span>
 											{#each row.projects as p (p.project.path)}
 												{#if readonly}
-													<span class="lp-pdot {tone(p.category?.color)}"></span>
+													<span class="lp-pdot {tone(categoryTone(p.category))}"></span>
 												{:else}
 													<!-- 和 ProjectDot 同一枚圆点；这里一条日程可能挂几个项目，一个项目一枚 -->
-													<span class="lp-pdot {tone(p.category?.color)}" role="button" tabindex="-1"
-														use:projectTip={{ project: p.project.shortName, tone: tone(p.category?.color) }}
+													<span class="lp-pdot {tone(categoryTone(p.category))}" role="button" tabindex="-1"
+														use:projectTip={{ project: p.project.shortName, tone: tone(categoryTone(p.category)) }}
 														onclick={(e) => { e.stopPropagation(); onOpen(p.project.path); }}
 														onkeydown={(e) => e.key === 'Enter' && onOpen(p.project.path)}></span>
 												{/if}
