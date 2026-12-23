@@ -1,4 +1,4 @@
-// 底部提示带「撤销」（日记模板设计第八节；惯例：Gmail、Material Snackbar）。一次只显示一条，几秒后自己消失。
+// 底部提示带「撤销」（惯例：Gmail、Material Snackbar）。一次只显示一条，几秒后自己消失。
 import { t } from '../i18n';
 
 let current: { el: HTMLElement; timer: number } | null = null;

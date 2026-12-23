@@ -77,6 +77,14 @@ describe('项目设置页签和持久化', () => {
 		expect(stored.projectWidgets).toEqual({ ...Object.fromEntries(KEYS.map((k) => [k, false])), heatmap: true });
 		expect(writes).not.toHaveBeenCalled();
 	});
+	it.each([12, SETTINGS_VERSION])('第 %s 版的项目开关类型错误时保留合法项，不覆盖原件', async (version) => {
+		const raw = { version, projectWidgets: { heatmap: false, trend: 'false' } };
+		const h = await setup(raw);
+		expect(h.plugin.settings.projectWidgets).toEqual({ ...ALL, heatmap: false });
+		await expect(h.plugin.saveSettings()).rejects.toThrow();
+		expect(h.plugin.saveData).not.toHaveBeenCalled();
+		expect((h.plugin as unknown as Plugin).data).toEqual(raw);
+	});
 	it('实际保存也清洗外部传入的坏数据，关闭值与缺项默认跨重载保持', async () => {
 		const h = await setup();
 		h.plugin.settings.projectWidgets = { heatmap: false, trend: 'no', extra: 1 } as never;
@@ -100,24 +108,46 @@ describe('项目设置页签和持久化', () => {
 		buttons.find((b) => b.text === '项目')!.click!(); expect(group.visible()).toBe(true);
 		const groups = projectsGroups() as unknown as { heading: string; items: { name: string; control: { type: string; key: string } }[] }[];
 		expect(groups.map((g) => g.heading)).toEqual(['项目笔记', '总览页显示', '卡片与详情']);
-		expect(groups.map((g) => g.items.length)).toEqual([2, 5, 5]);
+		expect(groups.map((g) => g.items.length)).toEqual([3, 5, 5]);
 		const rows = groups.flatMap((g) => g.items);
 		expect(rows[0]!.control).toMatchObject({ type: 'folder', key: 'projectFolder' });
-		expect(rows[1]).toMatchObject({ name: '项目笔记默认标签', control: { type: 'text', key: 'projectNoteTags' } });
-		expect(rows.slice(2).map((r) => r.control)).toEqual(KEYS.map((key) => ({ type: 'toggle', key: `projectWidgets.${key}` })));
-		expect(rows.slice(2).map((r) => r.name)).toEqual([
+		expect(rows[2]).toMatchObject({ name: '项目笔记默认标签', control: { type: 'text', key: 'projectNoteTags' } });
+		expect(rows.slice(3).map((r) => r.control)).toEqual(KEYS.map((key) => ({ type: 'toggle', key: `projectWidgets.${key}` })));
+		expect(rows.slice(3).map((r) => r.name)).toEqual([
 			'关键数字', '跨项目投入趋势', '跨项目投入占比', '近期里程碑', '近期日程',
 			'下一条待办', '项目热力条', '每日投入热力图', '投入趋势', '里程碑刻度线',
 		]);
 		// 名字一看就懂的开关不配说明
-		expect(rows.slice(2).every((r) => !('desc' in r))).toBe(true);
+		expect(rows.slice(3).every((r) => !('desc' in r))).toBe(true);
 		setLang('en');
 		expect(t('项目热力条')).toBe('Project activity strip');
 		expect(t('本周活跃')).toBe('Active this week');
 		expect(t('小时')).toBe('h');
 		for (const label of [
-			'项目', '新项目放在', '项目笔记', '总览页显示', '卡片与详情', ...rows.slice(1).map((r) => r.name),
-			'没做完的待办', '本周活跃', '小时', '按周', '按月', '投入时长', '完成待办',
+			'项目', '项目放在', '项目笔记', '总览页显示', '卡片与详情', ...rows.map((r) => r.name),
+			'未完成的待办', '本周活跃', '小时', '按周', '按月', '投入时长', '完成待办',
 		]) expect(t(label)).not.toBe(label);
+	});
+	it('项目 → 项目笔记里目录紧接原生开关，默认关闭，保存后保持选择', async () => {
+		const h = await setup();
+		const group = h.tab.getSettingDefinitions().find((d) => 'heading' in d && d.heading === '项目笔记') as unknown as
+			{ visible(): boolean; items: { name: string; control: { key: string } }[] };
+		expect(group.visible()).toBe(false);
+		h.tab.selectTab('storage');
+		expect(group.visible()).toBe(false);
+		expect(JSON.stringify(h.tab.getSettingDefinitions().filter((d) => 'heading' in d && d.heading === '目录结构'))).not.toContain('projectFolder');
+		h.tab.selectTab('projects');
+		expect(group.visible()).toBe(true);
+		const folder = group.items.findIndex((r) => r.control.key === 'projectFolder');
+		expect(group.items.slice(folder, folder + 2)).toEqual([
+			{ name: '项目放在', control: { type: 'folder', key: 'projectFolder', placeholder: '项目' } },
+			{ name: '新建项目时创建同名文件夹', desc: '每个新项目都放在自己的同名文件夹里（如 项目名/项目名.md），方便把项目附件收在一起；已有项目不移动。',
+				control: { type: 'toggle', key: 'createProjectFolder' } },
+		]);
+		expect(h.tab.getControlValue('createProjectFolder')).toBe(false);
+		expect(migrateSettings({ createProjectFolder: 'false' }).createProjectFolder).toBe(false);
+		await h.tab.setControlValue('createProjectFolder', true);
+		await h.plugin.loadSettings();
+		expect(h.tab.getControlValue('createProjectFolder')).toBe(true);
 	});
 });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => import('./support/obsidian'));
 vi.mock('../src/data/toast', () => ({ showToast: vi.fn() }));
 
@@ -22,6 +22,209 @@ function setup(lang: 'zh' | 'en' = 'zh') {
 	const actions = new Actions(h.app, index, () => settings);
 	return { ...h, settings, index, actions };
 }
+
+describe('编辑中重读日记', () => {
+	const date = '2026-12-23', path = '日记/' + date + '.md';
+	const original = '## 今日总结\n原来写的总结\n';
+	it.each(['', '新写的'])('E/P5 编辑时看到空白，后台恢复原文后失焦，输入「%s」不能覆盖它', async value => {
+		const h = setup();
+		const file = h.add(path, original);
+		h.cachedRead.mockRejectedValueOnce(new Error('offline'));
+		await h.index.build();
+		const draft = { date, path, original: '', heading: h.settings.summaryHeading, aliases: '', fallback: false, file: file as never };
+		await h.index.retryFailed();
+		await h.actions.setSummary(date, value, draft);
+		expect(h.contents.get(path)).toBe(original);
+		h.index.dispose();
+	});
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date(date + 'T12:00:00') });
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+	afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+	it('E 总结没读到不能打开编辑，恢复后空白失焦不清空原文', async () => {
+		const h = setup();
+		vi.spyOn(h.rawApp.vault, 'process');
+		h.add(path, original);
+		h.cachedRead.mockRejectedValueOnce(new Error('offline'));
+		await h.index.build();
+		expect(await h.actions.setSummary(date, '')).toBe(false);
+		expect(h.actions.beginSummary(date, '')).toBeNull();
+		await h.index.retryFailed();
+		const draft = h.actions.beginSummary(date, '')!;
+		expect(await h.actions.setSummary(date, '', draft)).toBe(true);
+		expect(h.contents.get(path)).toBe(original);
+		expect(h.rawApp.vault.process).not.toHaveBeenCalled();
+	});
+	it.each(['周格', '五年', '侧栏'])('P5 %s 打开后原文变了，不能把旧草稿写进去', async where => {
+		const h = setup();
+		const file = h.add(path, original);
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '原来写的总结')!;
+		const other = original.replace('原来写的总结', '别处新写的');
+		h.contents.set(path, other);
+		if (where !== '侧栏') await h.index.onChanged(file as never, other, h.cache(file));
+		expect(await h.actions.setSummary(date, '草稿', draft)).toBe(false);
+		expect(h.contents.get(path)).toBe(other);
+		expect(draft.original).toBe('原来写的总结');
+	});
+	it('总结核对具体日记和原段落，改了别的段落仍能保存', async () => {
+		const h = setup();
+		h.add(path, original);
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '原来写的总结')!;
+		h.contents.set(path, original + '## 其他\n外部编辑');
+		expect(await h.actions.setSummary(date, '新总结', draft)).toBe(true);
+		expect(h.contents.get(path)).toContain('外部编辑');
+		const next = h.actions.beginSummary(date, '新总结')!;
+		h.settings.dailyFolder = '另一目录';
+		expect(await h.actions.setSummary(date, '草稿', next)).toBe(false);
+		expect(h.contents.has('另一目录/' + date + '.md')).toBe(false);
+	});
+	it.each(['心情','待办','打卡','同步空总结','同步模板'])('打开时没有日记，随后%s创建日记，允许写空白或模板总结', async how => {
+		const h = setup();
+		h.settings.dailyTemplate = '模板';
+		h.add('模板.md', '## 今日总结\n今天有什么收获？\n');
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '')!;
+		if (how === '心情') await h.actions.setMood(date, 2);
+		if (how === '待办') await h.actions.addTask(date, '买票');
+		if (how === '打卡') await h.actions.toggleHabit('跑步', false);
+		if (how.startsWith('同步')) h.add(path, '## 今日总结\n' + (how === '同步模板' ? '今天有什么收获？\n' : ''));
+		const before = h.contents.get(path)!;
+		expect(await h.actions.setSummary(date, '写好了', draft)).toBe(true);
+		expect(h.contents.get(path)).toBe(how === '同步空总结' ? '## 今日总结\n\n写好了' : before.replace('今天有什么收获？', '写好了'));
+	});
+	it.each(['今日提示', '> 引用', '- ', '{{date}} {{title}}'])('第一次保存总结允许替换本次新建的模板段 %s', async hint => {
+		const h = setup();
+		h.settings.dailyTemplate = '模板';
+		h.add('模板.md', '## 今日总结\n' + hint + '\n\n## 其他\n原文');
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '')!;
+		expect(await h.actions.setSummary(date, '新总结', draft)).toBe(true);
+		expect(h.contents.get(path)).toBe('## 今日总结\n新总结\n\n## 其他\n原文');
+	});
+	it.each([true, false])('侧栏跨零点仍以草稿日期保存，路径和原文不变，更换文件对象 %s', async replace => {
+		const h = setup();
+		const first = h.add(path, original);
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '原来写的总结')!;
+		vi.setSystemTime(new Date('2026-12-24T00:02:00'));
+		if (replace) {
+			await h.rawApp.fileManager.trashFile(first);
+			h.add(path, original);
+		}
+		expect(await h.actions.setSummary(draft.date, '昨天', draft)).toBe(true);
+		expect(h.contents.get(path)).toBe('## 今日总结\n昨天\n');
+		expect(h.contents.size).toBe(1);
+	});
+	it('当天还没读完不能编辑，读到原文后自动放行', async () => {
+		const h = setup();
+		h.add(path, original);
+		let release!: () => void;
+		h.cachedRead.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(original); }));
+		const pending = h.index.build();
+		const draft = h.actions.beginSummary(date, '');
+		release(); await pending;
+		expect(draft).toBeNull();
+		expect(h.actions.beginSummary(date, '原来写的总结')).toEqual({ date, path, original: '原来写的总结' });
+	});
+	it.each([
+		['勾待办', '## 待办\n- [x] 打扫\n' + original],
+		['打卡', '---\n习惯: [跑步]\n---\n' + original],
+		['改心情', '---\n心情: 5\n---\n' + original],
+		['上面插行', '另一行\n' + original],
+		['加日程', original + '## 日程\n- 17:00 见面\n'],
+		['换行符', original.replaceAll('\n', '\r\n')],
+		['追加第二段', original + '\n另外一段\n'],
+	])('只变了别处仍能保存总结，%s', async (_, body) => {
+		const h = setup();
+		h.add(path, original);
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '原来写的总结')!;
+		h.contents.set(path, body);
+		expect(await h.actions.setSummary(date, '这次的', draft)).toBe(true);
+		expect(h.contents.get(path)).toBe(body.replace('原来写的总结', '这次的'));
+	});
+	it.each([true, false])('别人改了总结，反复保存同一份草稿只提示一次，打开时已有日记 %s', async existed => {
+		const h = setup();
+		if (existed) h.add(path, '## 今日总结\n');
+		await h.index.build();
+		const draft = h.actions.beginSummary(date, '')!;
+		if (!existed) h.add(path, original);
+		else h.contents.set(path, original);
+		for (let i = 0; i < 3; i++) expect(await h.actions.setSummary(date, '新输入', draft)).toBe(false);
+		expect(h.contents.get(path)).toBe(original);
+		expect(vi.mocked(showToast).mock.calls.map(c => c[0])).toEqual(['总结已在别处改过，请复制后重新打开']);
+	});
+	it.each([
+		['3', 3], ['"3"', 3], ['"3.0"', 3], ['7', undefined], ['" 开心 "', undefined],
+		['开心', undefined], ['null', undefined], ['""', undefined], ['[3]', 3],
+		['\n  - 3', 3], ['[开心]', undefined], ['[]', undefined], ['["3", "5"]', 3],
+	] as const)('心情 %s 按显示规则取第一项，点击可选中或取消', async (raw, level) => {
+		const h = setup();
+		h.add(path, '---\n心情: ' + raw + '\n---\n正文');
+		await h.index.build();
+		expect(h.index.dayInfo(date)?.mood).toBe(level);
+		expect(await h.actions.setMood(date, 3)).toBe(true);
+		expect(h.index.dayInfo(date)?.mood).toBe(level === 3 ? undefined : 3);
+		expect(await h.actions.setMood(date, 5)).toBe(true);
+		expect(h.index.dayInfo(date)?.mood).toBe(5);
+		expect(h.contents.get(path)).toContain('正文');
+	});
+	it('心情不等上一次写入就选、取消、再选，最后一次生效', async () => {
+		const h = setup();
+		h.add(path, original);
+		await h.index.build();
+		expect(await Promise.all([h.actions.setMood(date, 2), h.actions.setMood(date, 2, 2), h.actions.setMood(date, 5)])).toEqual([true, true, true]);
+		expect(h.index.dayInfo(date)?.mood).toBe(5);
+	});
+	it.each(['"#跑步"', '跑步, 阅读', '[跑步, 阅读]', '["#跑步", 阅读]', '跑步'])('习惯 %s 取消打卡后能再勾，不动旁边的习惯', async raw => {
+		const h = setup();
+		h.add(path, '---\n习惯: ' + raw + '\n---\n正文');
+		await h.index.build();
+		const other = raw.includes('阅读') ? ['阅读'] : [];
+		expect(await h.actions.toggleHabit('跑步', true)).toBe(true);
+		expect(h.index.dayInfo(date)?.habits).toEqual(other);
+		expect(await h.actions.toggleHabit('跑步', false)).toBe(true);
+		expect(h.index.dayInfo(date)?.habits).toEqual([...other, '跑步']);
+	});
+	it.each(['心情','习惯','快速笔记'])('%s 失读时不写，恢复后仅直接选心情以最后一次为准', async kind => {
+		const h = setup();
+		const body = '---\n心情: 3\n习惯: [散步]\n---\n## 快速笔记\n- 09:00 原文\n';
+		h.add(path, body);
+		await h.index.build();
+		const memo = h.index.memosOn(date)[0]!;
+		h.cachedRead.mockRejectedValueOnce(new Error('offline'));
+		await h.index.build();
+		const act = () => kind === '心情' ? h.actions.setMood(date, 4, 3) : kind === '习惯' ? h.actions.toggleHabit('散步', true) : h.actions.editMemo(date, memo, '新内容');
+		expect(await act()).toBe(false);
+		await h.index.retryFailed();
+		const changed = body.replace('心情: 3','心情: 2').replace('[散步]', '[]').replace('原文', '新原文');
+		h.contents.set(path, changed);
+		expect(await act()).toBe(kind === '心情');
+		if (kind === '心情') expect(h.index.dayInfo(date)?.mood).toBe(4);
+		else expect(h.contents.get(path)).toBe(changed);
+		h.index.dispose();
+	});
+	it.each(['weekly', 'monthly'] as const)('%s 重点和目标只允许改仍匹配原文的条目', async kind => {
+		const h = setup(), path = '回顾.md';
+		const entry = { line: 1, text: '原文', raw: '- 原文', checked: false, checkbox: false };
+		const body = (kind === 'weekly' ? h.settings.focusHeading : h.settings.goalsHeading) + '\n- 已改过';
+		h.add(path, body);
+		expect(await h.actions.changePeriodicEntry(kind, path, entry, { text: '替换' })).toBe(false);
+		expect(h.contents.get(path)).toBe(body);
+	});
+	it('快速笔记只带上次点的表情，不把后来改过的心情写回', async () => {
+		const h = setup();
+		h.add(path, '---\n心情: 4\n---\n');
+		await h.index.build();
+		h.contents.set(path, '---\n心情: 3\n---\n');
+		expect(await h.actions.addMemo('看看风景', false, 4)).toBe(true);
+		expect(h.contents.get(path)).toContain('心情: 3');
+		expect(h.contents.get(path)).toContain('看看风景');
+	});
+});
 
 describe('日记存储与索引写回一致', () => {
 	it.each(['zh', 'en'] as const)('空库 %s：路径整洁，默认骨架顺序不随点击顺序改变', async (lang) => {

@@ -176,6 +176,61 @@ export function firstSentence(text: string, max = 60): string {
 	return clipped + '…';
 }
 
+// 代码、链接、注释、转义整块跳过，里面的句号不算句末
+const SKIP_RE = /(`+)[\s\S]*?\1|!?\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|<!--[\s\S]*?-->|\\./y;
+const STOP_RE = /[。！？!?]|\.(?=\s|$)/y;
+
+const DELIM_RE = /\*{1,3}|_{1,3}|~~|==/y;
+
+/** 截下来的一句里还没收尾的格式符号，按后开先关的顺序补上收尾（「**第一句。第二句**」→「**第一句。**」） */
+function closeOpenMarks(text: string): string {
+	const stack: string[] = [];
+	for (let i = 0; i < text.length;) {
+		SKIP_RE.lastIndex = i;
+		const skip = SKIP_RE.exec(text);
+		if (skip) { i += skip[0].length; continue; }
+		DELIM_RE.lastIndex = i;
+		const d = DELIM_RE.exec(text);
+		if (!d) { i++; continue; }
+		const run = d[0];
+		const prev = text[i - 1] ?? ' ';
+		const next = text[i + run.length] ?? ' ';
+		i += run.length;
+		const top = stack[stack.length - 1];
+		if (top === run) { stack.pop(); continue; }
+		// ***：同时收掉里外两层（* 和 **）
+		if (run === '***' && stack.length >= 2 && [stack.at(-1), stack.at(-2)].sort().join() === '*,**') { stack.length -= 2; continue; }
+		// 只有能开头的才算：后面紧跟文字；_ 不在单词中间（foo_bar）
+		if (/\s/.test(next) || (run[0] === '_' && /[\p{L}\p{N}]/u.test(prev))) continue;
+		stack.push(run);
+	}
+	return stack.length ? text.trimEnd() + stack.reverse().join('') : text;
+}
+
+/** 第一句的 Markdown 原文（交给界面按格式画）：句末后面紧跟的收尾符号（「一束花。 **」的 **）一并带上；
+ * 格式跨到后面句子的，在截断处补上收尾，不露出半截符号 */
+export function sourceSentence(text: string): string {
+	const src = text.replace(/\s+/g, ' ').trim();
+	let cut = src.length;
+	for (let i = 0; i < src.length;) {
+		SKIP_RE.lastIndex = i;
+		const skip = SKIP_RE.exec(src);
+		if (skip) { i += skip[0].length; continue; }
+		STOP_RE.lastIndex = i;
+		if (STOP_RE.exec(src)) { cut = i + 1; break; }
+		i++;
+	}
+	let out = src.slice(0, cut);
+	const plainPart = out.replace(new RegExp(SKIP_RE.source, 'g'), '');
+	const tail = /^\s*(\*{1,3}|_{1,3}|~~|==)/.exec(src.slice(cut));
+	if (tail) {
+		const mark = tail[1]!;
+		const count = plainPart.split(mark).length - 1;
+		if (count % 2 === 1) out += tail[0];
+	}
+	return closeOpenMarks(out.trim());
+}
+
 /** Masks non-content without letting headings inside code/comments become sections. */
 function summaryLines(content: string): string[] {
 	let yaml = false, fence = '', fenceSize = 0, comment = '', html = '';
@@ -224,7 +279,7 @@ export function monthSummarySentence(content: string, headings: readonly string[
 			if (/^#{1,6}\s/.test(text)) continue;
 			paragraph.push(text);
 		}
-		return firstSentence(paragraph.join(' '), Infinity);
+		return sourceSentence(paragraph.join(' '));
 	}
 	return '';
 }

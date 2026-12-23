@@ -84,7 +84,8 @@ export function todoModel(plugin: LexDaysPlugin, mode: Dimension, anchor: string
 		const listed = (r: Task) => isOpen(r.status) || retained.has(r);
 		completed = scoped.filter((r) => isDone(r.status) && !retained.has(r));
 		// 刚勾选的行照原排期分组和排序；复选框和进度始终使用索引里的真实状态。
-		const isLate = (r: Task) => current && isOverdue(retained.has(r) ? { date: r.date, status: ' ' } : r, today, plugin.settings.overdueSince);
+		const { overdueSince, linkOverdueSince } = plugin.settings;
+		const isLate = (r: Task) => current && isOverdue(retained.has(r) ? { ...r, status: ' ' } : r, today, overdueSince, linkOverdueSince);
 		const late = (mode === 'week' ? rows : scoped).filter(isLate);
 		if (late.length) groups.push({ key: 'overdue', title: t('已过期'), warn: true, rows: late });
 		const scheduled = scoped.filter((r) => listed(r) && !isLate(r));

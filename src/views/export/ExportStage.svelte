@@ -1,5 +1,6 @@
 <script lang="ts">
 	// 离屏只读导出舞台：按单页描述符复用现有周（八格 / 时间轴）、月、项目总览与项目详情排版，不挂交互动作、不截断长内容。
+	import { travelEnabled } from '../../domain/travel';
 	import { untrack } from 'svelte';
 	import type LexDaysPlugin from '../../main';
 	import type { ExportPage } from '../../domain/exportPages';
@@ -14,6 +15,7 @@
 	import DayCell from '../planner/DayCell.svelte';
 	import WeekTimeline from '../planner/WeekTimeline.svelte';
 	import WeekFocus from '../planner/WeekFocus.svelte';
+	import WeekSummary from '../planner/WeekSummary.svelte';
 	import Month from '../planner/Month.svelte';
 	import type { loadWishes } from '../../data/my100';
 	import Wishes from '../planner/Wishes.svelte';
@@ -21,6 +23,16 @@
 	import Year from '../planner/Year.svelte';
 	import Projects from '../planner/Projects.svelte';
 	import ProjectDetail from '../planner/ProjectDetail.svelte';
+	import TravelView from '../planner/TravelView.svelte';
+	import type { Trip } from '../../domain/travel';
+	import MediaView from '../MediaView.svelte';
+	import { bindExportStickerContainer, provideExportStickerTracker } from '../stickers/exportWait';
+
+	const stickerTracker = provideExportStickerTracker();
+	let stageEl = $state<HTMLElement | null>(null);
+	$effect(() => {
+		bindExportStickerContainer(stageEl, stickerTracker);
+	});
 
 	let {
 		plugin,
@@ -30,6 +42,7 @@
 		initialGoals,
 		initialNotes,
 		initialWishes,
+		initialTrips,
 	}: {
 		plugin: LexDaysPlugin;
 		page: ExportPage;
@@ -38,6 +51,7 @@
 		initialGoals?: SectionEntry[];
 		initialNotes?: YearMonthNote[];
 		initialWishes?: Awaited<ReturnType<typeof loadWishes>>;
+		initialTrips?: Trip[];
 	} = $props();
 
 	const today = $derived(todayYmd());
@@ -58,7 +72,7 @@
 	});
 </script>
 
-<div class="lp-view lp-export-stage">
+<div class="lp-view lp-export-stage" bind:this={stageEl}>
 	{#if page.kind === 'week' && week}
 		<div class="lp-top">
 			<div class="lp-top-title">{week.title}<span class="lp-note-inline">{t('第 {n} 周', { n: week.num })}</span></div>
@@ -83,6 +97,7 @@
 							</div>
 							<div class="lp-label">{t('本周重点')}</div>
 							<WeekFocus {plugin} {weekly} weeklyDate={week.mid} onReload={() => {}} {readonly} />
+							<WeekSummary {plugin} {weekly} weeklyDate={week.mid} {readonly} />
 						</div>
 						<DayCell {plugin} day={week.days[0]!} {readonly} />
 						<DayCell {plugin} day={week.days[3]!} {readonly} />
@@ -117,6 +132,16 @@
 			</div>
 		</div>
 		<Month {plugin} anchor={page.date} tick={0} {readonly} {initialGoals} />
+	{:else if page.kind === 'travel'}
+		{#if travelEnabled(plugin.settings)}
+			<div class="lp-top"><div class="lp-top-title">{t('旅行')}{#if !page.tripPath} {page.date.slice(0, 4)}{/if}</div></div>
+			<div class="lp-travel lp-export-travel">
+				<TravelView {plugin} tick={0} year={page.date.slice(0, 4)} path={page.tripPath ?? null} {readonly} {initialTrips} onOpen={() => {}} />
+			</div>
+		{/if}
+	{:else if page.kind === 'media'}
+		<div class="lp-top"><div class="lp-top-title">{t('书影音')}</div></div>
+		<MediaView {plugin} nav={{ kind: page.mediaKind ?? null, path: page.mediaPath ?? null }} readonly />
 	{:else if page.kind === 'project' && page.projectOverview}
 		<div class="lp-top">
 			<div class="lp-top-title">{t('项目')}</div>

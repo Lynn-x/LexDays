@@ -1,4 +1,4 @@
-// 界面文字的唯一出处（日记模板设计第十三节）。画面里只写中文原文、经 t() 取当前语言；英文只在这里。
+// 界面文字的唯一出处。画面里只写中文原文、经 t() 取当前语言；英文只在这里。
 // 语言只跟随 Obsidian；用户写的内容、已存目录和标题不翻译。
 
 export type Lang = 'zh' | 'en';
@@ -31,8 +31,141 @@ export function showLunarDates(preference: boolean | null): boolean {
 
 /** Stored heading aliases stay fixed in both interface languages. */
 export const MONTHLY_SUMMARY_FALLBACKS = ['月度总结', '月度复盘', '本月总结', '本月复盘', 'Monthly review', 'Monthly summary'] as const;
+export const WEEKLY_SUMMARY_FALLBACKS = ['本周总结', '周总结', '本周复盘', 'Weekly summary', 'Weekly review'] as const;
+
+/** 日程行尾实测标记是持久化的 Markdown 语法，读取始终接受两种语言。 */
+export const ACTUAL_MARK = { zh: '实', en: 'actual' } as const;
 
 const EN: Record<string, string> = {
+	// 旅行
+	'旅行': 'Travel',
+	'打开旅行': 'Open trip',
+	'新建旅行': 'New trip',
+	'新旅行': 'New trip',
+	'关联旅行…': 'Link trip…',
+	'关联哪趟旅行': 'Link to which trip',
+	'旅行文件夹里还没有笔记': 'No notes in the travel folder',
+	'已新建旅行': 'Trip created',
+	'已关联旅行': 'Trip linked',
+	'已保存排版': 'Layout saved',
+	'已添加': 'Added',
+	'旅行笔记放在': 'Travel notes folder',
+	'第 {n} 天': 'Day {n}',
+	'等 {n} 地': '{n} places',
+	'{n} 趟 · {d} 天': '{n} trips · {d} days',
+	'航线图': 'Map',
+	'集章册': 'Stamps',
+	'今年还没有旅行': 'No trips this year',
+	'南海诸岛': 'South China Sea Islands',
+	'找不到这篇旅行笔记': 'Trip note not found',
+	'其他照片': 'Other photos',
+	'当天日记里的照片': 'Photos from daily notes',
+	'写点什么': 'Write something',
+	'补充': 'Add',
+	'拼贴': 'Collage',
+	'放进拼贴': 'Add to collage',
+	'移出拼贴': 'Remove from collage',
+	'排版': 'Arrange',
+	'还原': 'Reset',
+	'没有照片': 'No photos',
+	'全部 {n} 张': 'All {n}',
+	'旅行 {name}': 'Travel {name}',
+	// 照片贴纸
+	'照片': 'Photos',
+	'贴纸': 'Stickers',
+	'添加贴纸': 'Add sticker',
+	'编辑贴纸': 'Edit sticker',
+	'贴纸大小': 'Sticker size',
+	'已更改贴纸大小': 'Sticker size changed',
+	'贴纸未能加载，请稍后重试': 'some stickers could not be loaded. Please try again.',
+	'小': 'Small', '中': 'Medium', '大': 'Large', '默认': 'Default',
+	'样式': 'Style',
+	'上一张': 'Previous photo', '下一张': 'Next photo',
+	'写几个字贴在边上（选填）': 'Add text along the edge (optional)',
+	'修整抠图': 'Refine cutout', '完成修整': 'Done refining',
+	'粗细': 'Brush size',
+	'移出贴纸': 'Remove sticker',
+	'移出贴纸（保留原图）': 'Remove sticker and keep photo',
+	'从当天日记选图': 'Choose from this daily note',
+	'当天没有图片': 'No images in this note',
+	'边缘文字': 'Edge text',
+	'边缘文字（选填）': 'Edge text (optional)',
+	'文字位置': 'Text position',
+	'刀模白边': 'White die-cut',
+	'细白铅笔': 'White pencil',
+	'原图照片': 'Original photo',
+	'默认边缘样式': 'Default edge style',
+	'擦除': 'Erase',
+	'恢复': 'Restore',
+	'保留原图': 'Keep original',
+	'重新抠图': 'Remove background again',
+	'日记里的图片': 'Daily note images',
+	'选择日记中的图片如何显示在周、月、年视图': 'Choose how images appear in week, month and year views',
+	'手动挑图做成贴纸': 'Choose images manually',
+	'自动把日记所有图片做成贴纸': 'Make stickers from all daily note images',
+	'本地抠图模型': 'Background removal model',
+	'贴纸手写字体': 'Sticker handwriting font',
+	'把照片里的主体抠出来做成贴纸。约 {size} MB，从 GitHub 下载。照片只在本机处理，不会上传。': 'Remove backgrounds on this device. Download about {size} MB from GitHub. Photos stay on this device.',
+	'边缘文字使用手写楷体。约 {size} MB，从 GitHub 下载。': 'Use LexDays Kai for edge text. Download about {size} MB from GitHub.',
+	'下载': 'Download',
+	'已下载': 'Downloaded',
+	'未下载': 'Not downloaded',
+	'下载中': 'Downloading',
+	'下载失败': 'Download failed',
+	'等待中': 'Waiting',
+	'文件不完整': 'Files incomplete',
+	'从本地安装': 'Install from files',
+	'移除': 'Remove',
+	'已移除': 'Removed',
+	'已安装': 'Installed',
+	'已移出贴纸': 'Sticker removed',
+	'已添加贴纸': 'Sticker added',
+	'已保存贴纸': 'Sticker saved',
+	'已清理贴纸缓存': 'Sticker cache cleared',
+	'已添加 {n} 张照片': 'Added {n} photos',
+	'没有贴纸': 'No stickers',
+	'无法读取图片': 'Could not read image',
+	'无法读取「{path}」': 'Could not read “{path}”',
+	'无法读取笔记': 'Could not read notes',
+	'有 {n} 篇笔记无法读取': 'Could not read {n} notes',
+	'无法读取这天的日记，暂时无法编辑': 'This daily note could not be read. Editing is paused.',
+	'总结已在别处改过，请复制后重新打开': 'This summary was edited elsewhere. Copy your text and reopen the summary.',
+	'设置有误，笔记暂时只读': 'Settings error. Notes are read-only.',
+	'打开设置': 'Open settings',
+	'重试': 'Retry',
+	'日记没读全，暂时无法修改整段期间': 'Some daily notes could not be read. Changes to this period are paused.',
+	'设置备份失败，原文件未改动。请重新读取。': 'Could not back up settings. The original file is unchanged. Try reloading it.',
+	'无法读取设置，暂时只能查看笔记。原文件已备份。': 'Could not read settings. Notes are read-only for now. The original settings file was backed up.',
+	'设置未能保存，请重试': 'Could not save settings. Please try again.',
+	'无法确认笔记的保存位置，暂时只能查看。请检查设置。': 'Notes are read-only because the save location is unknown. Check your settings.',
+	'无法读取新设置，仍在使用上次的设置。': 'Could not read the new settings. Your previous settings are still in use.',
+	'部分设置无法读取，已用默认值替代。原文件已备份。': 'Unreadable settings were reset to defaults. The original file was backed up.',
+	'请重新读取设置': 'Please reload settings',
+	'重新读取': 'Reload',
+	'恢复默认设置': 'Restore defaults',
+	'请选择拍摄日期': 'Choose the photo date',
+	'已跳过 {n} 张重复照片': 'Skipped {n} duplicate photos',
+	'打开贴纸': 'Open stickers',
+	'随便翻一天': 'Random past day',
+	'翻到了 {date}': 'Jumped to {date}',
+	'还没有过去写过的日记': 'No past daily notes found',
+	'搜索贴纸': 'Search stickers',
+	'选择': 'Select',
+	'添加照片': 'Add photos',
+	'已选 {n} 张': '{n} selected',
+	'下载本地抠图模型（{size} MB）': 'Download background removal model ({size} MB)',
+	'关于': 'About',
+	'开源致谢': 'Open-source licenses',
+	'U²-Net（Apache-2.0）、霞鹜文楷（SIL OFL 1.1）': 'U²-Net (Apache-2.0), LXGW WenKai (SIL OFL 1.1)',
+
+	'开始专注': 'Start focus', '自由专注': 'Focus without a task', '正在专注': 'Focusing', '正计时': 'Stopwatch',
+	'暂停计时': 'Pause timer', '继续计时': 'Resume timer', '放弃': 'Discard', '放弃专注': 'Discard session',
+	'继续': 'Resume', '今日待办': "Today's tasks", '今日日程': "Today's events",
+	'专注完成：{title}（{n} 分钟）': 'Focus complete: {title} ({n} min)',
+	'不足 1 分钟，未记入日程': 'Under a minute. No event added.',
+	'已记入日程': 'Focus time recorded',
+	'请先完成或放弃当前专注': 'Finish or discard the current session first.',
+	'实 {time}': 'Actual {time}', '计划 {plan}（{budget}） · 实际 {actual}（{spent}）': 'Planned {plan} ({budget}) · Actual {actual} ({spent})',
 	'添加本周待办…': 'Add a task this week…', '添加本月待办…': 'Add a task this month…',
 	'随手放进收集箱…': 'Add to inbox…', '待排期': 'Unscheduled', '接下来': 'Up next', '本周内': 'This week',
 	'本月项目': 'Projects this month', '未完成': 'Open', '按项目': 'By project',
@@ -68,6 +201,16 @@ const EN: Record<string, string> = {
 	'图片（PNG）': 'Image (PNG)',
 	'PDF': 'PDF',
 	'导出中…': 'Exporting…',
+	'全年计划本 PDF': 'Full-year planner PDF',
+	'年份': 'Year',
+	'包含已有记录': 'With my entries',
+	'空白计划本（适合打印或手写）': 'Blank planner (for printing or handwriting)',
+	'请输入 {min}–{max} 之间的年份': 'Enter a year from {min} to {max}',
+	'正在生成 {name}（第 {k} / {n} 页）…': 'Generating {name} (page {k} of {n})…',
+	'{y} 全年计划本': '{y} Planner',
+	'{y} 空白计划本': '{y} Blank planner',
+	'上一周': 'Previous week',
+	'下一周': 'Next week',
 	'结束日期早于开始日期': 'End date is before start date',
 	'最多导出 12 个月': 'Export up to 12 months',
 	'请至少选择一种页面': 'Select at least one page type',
@@ -82,7 +225,7 @@ const EN: Record<string, string> = {
 	'页面生成超时': 'page generation timed out',
 	'页面生成失败': 'page generation failed',
 	'图片无法保存': 'the image cannot be saved',
-	'没有可导出的内容': 'there is no content to export',
+	'没有可导出的内容': 'Nothing to export',
 	'无法生成 PDF': 'the PDF cannot be created',
 	'文件无法保存': 'the file cannot be saved',
 	'选择日期时请用 PDF': 'Choose PDF for custom dates',
@@ -135,9 +278,10 @@ const EN: Record<string, string> = {
 	'已新建周记': 'Created weekly note',
 	'打开': 'Open',
 	'默认直接输入回车，按当前时间记入「快速笔记」。': 'Type a note and press Enter to save it under Notes with the current time.',
+	'输入后点 ↑，按当前时间记入「快速笔记」。': 'Type a note and tap ↑ to add it under Notes with the current time.',
 	'输入 # 或 [[ 可直接选分类、标签和项目。': 'Type # or [[ to pick categories, tags, or projects.',
 	'同时显示在周视图对应日期内。': 'Also shown on that date in the week view.',
-	'当前为示例数据，结束后恢复你的笔记。': 'This tour uses sample data. Your notes reappear when it ends.',
+	'使用示例数据，不会改动你的笔记。': 'This tour uses sample data. Your notes will not be changed.',
 	'切换到「记成待办」后输入，添加今日待办。': 'Choose "Make it a task" to add a task for today.',
 	'同时显示在侧栏「今天」与周视图中。': 'Shown under Today in the sidebar and in the week view.',
 	'切换到「记成今日总结」，编写或修改当日总结。': 'Choose "Save as today\'s summary" to write or edit your summary.',
@@ -169,6 +313,9 @@ const EN: Record<string, string> = {
 	'月视图': 'Month view',
 	'跨天期间在月历上连成整条色带。': 'Multi-day spans appear as continuous bars on the month grid.',
 	'单击日期空白处跳回所在周，双击新建待办。': 'Click empty space on a day to open its week; double-click to add a task.',
+	'点日期空白处跳回所在周，长按新建待办或日程。': 'Tap empty space on a day to open its week; long-press to add a task or event.',
+	'长按条目唤出更多操作。': 'Long-press an item for more actions.',
+	'长按待办，选「改时间…」排进时段。': 'Long-press a task and choose Change time… to schedule it.',
 	'按年份纵向对照五年里同一天的今日总结与心情。': 'View summaries and moods for the same date across five years.',
 	'点击格子直接补写，点击年份数字打开原日记。': 'Click a box to write inline; click a year to open that daily note.',
 	'早上顺路买了热拿铁，今天天气真好': 'Grabbed a hot latte; great weather today',
@@ -196,7 +343,7 @@ const EN: Record<string, string> = {
 	'收集箱': 'Inbox', '展开': 'Expand', '收集箱里隐藏这篇笔记': 'Hide this note from inbox',
 	'收集箱不看的文件夹': 'Folders excluded from inbox', '每行一个文件夹；留空表示不排除': 'One folder per line; leave empty to exclude none',
 	'去掉日期': 'Remove date', '改时间…': 'Change time…', '改时间': 'Change time', '打开日记': 'Open daily note', '重复': 'Repeat', '不重复': 'No repeat',
-	'每周': 'Every week', '每月': 'Every month', '已做完，下一条在 {d}': 'Done, next on {d}',
+	'每周': 'Every week', '每月': 'Every month', '每年': 'Every year', '已做完，下一条在 {d}': 'Done, next on {d}',
 	'已做完，重复规则不支持': 'Done, repeat rule is not supported',
 	// 顶行
 	'周': 'Week', '月': 'Month', '年': 'Year', '五年': '5 Years', '今天': 'Today', '返回': 'Back',
@@ -206,10 +353,11 @@ const EN: Record<string, string> = {
 	'周一': 'Mon', '周二': 'Tue', '周三': 'Wed', '周四': 'Thu', '周五': 'Fri', '周六': 'Sat', '周日': 'Sun',
 	// 侧栏和视图
 	'已过期': 'Overdue', '全部改到今天': 'Move all to today', '习惯': 'Habits', '全部习惯': 'All habits',
-	'快速笔记': 'Notes', '心情': 'Mood', '今日总结': "Today's summary", 	'本周重点': 'Focus', '本月目标': 'Goals', '写月度总结': 'Monthly review', '添加待办': 'Add task',
+	'快速笔记': 'Notes', '心情': 'Mood', '今日总结': "Today's summary", '本周重点': 'Focus', '本周总结': 'Weekly summary', '本月目标': 'Goals', '写月度总结': 'Monthly review', '添加待办': 'Add task',
 	'记点什么，回车存进今天的日记': "Write a note; Enter saves to today's daily note",
+	'记点什么，点 ↑ 存进今天的日记': "Write a note; tap ↑ to save to today's daily note",
 	'加标签': 'Add tag', '记成待办': 'Make it a task', '保存': 'Save', '新建': 'New', '已结束': 'Ended', '连续': 'Streak',
-	'全天': 'All day', '五年日记': 'Five years', '待办': 'Tasks',
+	'全天': 'All day', '五年日记': '5 Years', '待办': 'Tasks',
 	'调整栏宽': 'Resize columns',
 	'做完': 'Done', '改期': 'Reschedule', '不做': "Won't do", '打开原笔记': 'Open note',
 	'改日期': 'Change date', '标为已取消': 'Mark as cancelled', '标为没做完': 'Mark as not done',
@@ -223,22 +371,30 @@ const EN: Record<string, string> = {
 	'已把 {n} 条改到今天': 'Moved {n} to today', '已添加待办': 'Task added', '已记下': 'Saved', '已打卡': 'Checked in',
 	'已取消打卡': 'Check-in removed', '已改好': 'Updated', '已建好习惯': 'Habit created',
 	'这一行在笔记里已经变了，没有改动': 'That line changed in the note — nothing was written',
+	'这一行有两个日期链接，请在笔记里修改': 'This line has two date links. Edit it in the note.',
 	'笔记在这之后又改过，没有撤销': 'The note changed since — undo skipped',
 	'无法保存笔记：{e}': 'Could not save the note: {e}',
+	'笔记开头的属性格式有误，请检查后重试': 'Check the format of the properties at the top of the note and try again.',
 	// 习惯弹窗
 	'每两周': 'Every two weeks', '仅这一次': 'This occurrence', '以后全部': 'This and future occurrences',
 	'重复日程文件': 'Recurring events file', '结束日期…': 'End date…',
 	'名称': 'Name', '频率': 'Frequency', '开始日期': 'Start date', '结束日期': 'End date', '不填就是一直坚持': 'Leave blank for no end date',
 	'显示在侧栏': 'Show in sidebar', '「今天」侧栏的习惯里出现这一项': 'Show it under Habits in Today', '建好': 'Create', '取消': 'Cancel',
 	'每天': 'Every day', '工作日': 'Weekdays', '已有同名习惯': 'A habit with this name exists',
+	'每周几次': 'Times a week', '每几天一次': 'Every few days', '次 / 周': 'times / week', '天一次': 'days', '次数': 'Count',
+	'每周 {n} 次': '{n}× a week', '每 {n} 天': 'Every {n} days',
+	'查看打卡记录': 'View check-in stats', '打卡记录': 'Check-in stats', '今年': 'This year', '当前连续': 'Current streak', '最长连续': 'Longest streak',
+	'{n} 周': '{n} wk', '{n} 次打卡': '{n} check-ins', '上一年': 'Previous year', '下一年': 'Next year',
 	// 设置页
 	'通用': 'General', '界面语言': 'Language', '跟随 Obsidian': 'Follow Obsidian',
+	'启动时自动打开手账': 'Open planner on startup',
+	'启动 Obsidian 时，如果还没有手账标签页，就在主窗口自动打开。': 'Open the planner when Obsidian starts unless a planner tab is already open.',
 	'跟随 Obsidian 时，Obsidian 是中文就显示中文，否则显示英文': 'Uses Chinese when Obsidian is set to Chinese; otherwise, English',
 	'显示农历': 'Show lunar dates', '中文界面默认打开': 'On by default in Chinese', '每周从哪天开始': 'Week starts on',
 	'侧栏「今天」': 'Today sidebar', '显示的块': 'Sections', '右键侧栏标签也能改': 'Right-click the sidebar tab to change these settings',
 	'日记在哪、怎么命名': 'Daily note location and format', '跟随 Obsidian 的「日记」核心插件设置': "Follows Obsidian's Daily notes core plugin",
 	'待办写在': 'Tasks go under', '快速笔记写在': 'Notes go under', '格式 - HH:mm 内容': 'Format: - HH:mm text',
-	'周记放在': 'Weekly notes folder', '周记命名': 'Weekly note format', '本周重点写在': 'Focus goes under',
+	'周记放在': 'Weekly notes folder', '周记命名': 'Weekly note format', '本周重点写在': 'Focus goes under', '本周总结写在': 'Weekly summary goes under',
 	'留空则与日记同目录': 'Leave blank to use the daily notes folder',
 	'目录组织方式': 'Folder layout',
 	'按月→周→日，放进一个总文件夹': 'Month → week → day, in one parent folder',
@@ -298,8 +454,16 @@ const EN: Record<string, string> = {
 	'项目': 'Projects', '所有项目': 'All projects', '打开项目': 'Open projects', '新建项目': 'New project', '查看项目': 'Show project',
 	'新建项目「{n}」': 'Create project "{n}"', '输入名字，回车新建项目': 'Type a name and press Enter to create a project',
 	'项目名': 'Project name', '还没有项目': 'No projects yet', '已新建项目 {p}': 'Project {p} created',
+	'项目名不能是日期': 'Project names cannot be dates',
 	'已有同名笔记，没有新建项目': 'A note with this name already exists; no project was created',
-	'新项目放在': 'New projects folder', '进行中': 'Active', '暂停': 'Paused', '已完成': 'Done',
+	'新项目放在': 'New projects folder', '新建项目时创建同名文件夹': 'Create a folder for each new project',
+	'每个新项目都放在自己的同名文件夹里（如 项目名/项目名.md），方便把项目附件收在一起；已有项目不移动。': 'Place each new project in its own folder, such as Name/Name.md, so attachments stay together. Existing projects stay where they are.',
+	'已有同名归档项目，请换个名字或先取消归档': 'An archived project has this name. Choose another name or unarchive it first.',
+	'项目名或文件夹名含有「模板」或「template」，请换个名字': 'The project or folder name contains a template keyword. Choose another name.',
+	'无法还原项目，原笔记在 {path}': 'Could not restore the project. The original note is at {path}.',
+	'取消归档': 'Unarchive', '已取消归档': 'Unarchived',
+	'已有同名文件或文件夹': 'A file or folder with this name already exists',
+	'进行中': 'Active', '暂停': 'Paused', '已完成': 'Done',
 	'写一句目标': 'Describe the goal in one line', '截止': 'Due', '设截止日': 'Set due date',
 	'{d} 截止': 'Due {d}', '{p} 截止': '{p} due', '今天截止': 'Due today', '还有 {n} 天': '{n} days left', '已超期 {n} 天': '{n} days overdue',
 	'里程碑': 'Milestones', '里程碑 {a} / {b}': 'Milestones {a} / {b}', '时间 {p}%': 'Time {p}%',
@@ -322,14 +486,24 @@ const EN: Record<string, string> = {
 	'在企业微信「日程 → 右上角设置 → 同步至其他日历」获取用户名和密码': 'In WeCom, open Calendar → Settings (top right) → Sync to other calendars to get your username and password.',
 	'在飞书「设置 → 日历 → CalDAV 同步配置」生成专用用户名和密码': 'In Feishu, open Settings → Calendar → CalDAV sync to create a username and password for LexDays.',
 	'在钉钉日历「日历设置 → CalDAV 同步」生成专用用户名和密码': 'In DingTalk Calendar, open Calendar settings → CalDAV sync to create a username and password for LexDays.',
-	'登录 account.apple.com → 登录与安全 → App 专用密码，生成 16 位专用密码；账号填 Apple ID 邮箱': 'Sign in at account.apple.com → Sign-In and Security → App-Specific Passwords and create a 16-character password. Use your Apple ID email as the username.',
+	'在 account.apple.com 的「登录和安全」中生成 16 位 App 专用密码': 'At account.apple.com, open Sign-In and Security to generate a 16-character app-specific password.',
+	'邮箱或手机号': 'Email or phone number', 'name@icloud.com 或手机号': 'name@icloud.com or phone number',
+	'App 专用密码': 'App-specific password',
+	'名称（选填）': 'Name (optional)', '来源标签（选填）': 'Source label (optional)',
+	'请输入有效的邮箱或手机号': 'Enter a valid email address or phone number.',
+	'请输入 16 位 App 专用密码': 'Enter your 16-character app-specific password.',
+	'无法连接 iCloud，请检查网络后重试': 'Could not connect to iCloud. Check your internet connection and try again.',
+	'无法读取 iCloud 日历，请重试': 'Could not load iCloud calendars. Try again.',
+	'请求过于频繁，请过一会儿再试': 'Too many requests. Try again later.',
+	'没有找到日历，请先在 iCloud 中创建日历': 'No calendars found. Create a calendar in iCloud first.',
+	'无法保存日历账号，请重试': 'Could not save the calendar account. Try again.',
 	'支持安卓 DAVx5、坚果云、Fastmail 等；安卓用户也可在企微/飞书/钉钉里开启同步到系统日历': 'Works with DAVx5 on Android, Jianguoyun, Fastmail, and similar services. On Android, you can also turn on system calendar sync in WeCom, Feishu, or DingTalk.',
 	'服务器地址': 'Server address', '账号': 'Username', '密码': 'Password',
 	'只保存在这台设备上，不写进笔记库': 'Saved only on this device, never in your vault.',
 	'连接': 'Connect', '连接并获取日历列表': 'Connect and get calendars', '正在连接…': 'Connecting…',
 	'找到 {n} 个日历': 'Found {n} calendars', '请先填写账号和密码': 'Enter your username and password first.',
 	'请填写服务器地址': 'Enter the server address.',
-	'账号或密码不对，请确认使用的是 Apple App 专用密码': 'Wrong username or password. Make sure you are using an Apple app-specific password.',
+	'登录失败。请核对邮箱或手机号（含区号），并使用 Apple 账户生成的 16 位 App 专用密码。请勿使用登录密码或锁屏密码。': 'Sign-in failed. Check your email or phone number, including the country code. Use the 16-character app-specific password from your Apple Account. Your login password and device passcode won’t work.',
 	'账号或密码不对，请确认在企业微信「日程 → 同步至其他日历」里复制了最新生成的密码': 'Wrong username or password. In WeCom, open Calendar → Sync to other calendars and copy the newest password.',
 	'账号或密码不对，请确认使用的是飞书日历 CalDAV 专用用户名和密码': 'Wrong username or password. Make sure you are using the CalDAV username and password from Feishu Calendar.',
 	'账号或密码不对，请确认使用的是钉钉日历 CalDAV 专用用户名和密码': 'Wrong username or password. Make sure you are using the CalDAV username and password from DingTalk Calendar.',
@@ -340,11 +514,11 @@ const EN: Record<string, string> = {
 	'有日程刚在别处改过，下次同步会再试': 'An event was just changed somewhere else. It will be tried again at the next sync.',
 	'没有读到本地日程，为防误删，这次没有删除手机日历里的日程': 'No planner events were found, so nothing was deleted from your phone calendar this time.',
 	'只支持 https:// 开头的地址': 'Only https:// addresses are supported.',
-	'日历服务器暂时出错，稍后会自动重试': 'The calendar server had a problem. LexDays will try again later.',
+	'日历服务器暂时不可用，请过一会儿再试': 'The calendar server is temporarily unavailable. Try again later.',
 	'显示的日历': 'Calendars to show', '推送到手机日历': 'Add to phone calendar', '推送日程到': 'Add events to',
 	'不推送（只看外部日历）': "Don't add (view calendars only)",
 	'建议在手机日历里新建一个叫 LexDays 的日历，插件只管理自己同步过去的日程，不会动你原有的日程': 'Create a calendar named LexDays on your phone first. LexDays only manages the events it adds there and never changes your other events.',
-	'同步': 'Sync', '同步间隔': 'Sync every', '{n} 分钟': '{n} minutes', '同步状态': 'Status',
+	'同步': 'Sync', '同步间隔': 'Sync interval', '{n} 分钟': '{n} minutes', '同步状态': 'Status',
 	'立即同步': 'Sync now', '同步中…': 'Syncing…', '还没有同步过': 'Not synced yet', '还没有保存密码': 'No password saved yet',
 	'上次同步 {time}：取回 {a} 条': 'Last synced {time}: {a} received', '上次同步 {time}：取回 {a} 条，推送 {b} 条': 'Last synced {time}: {a} received, {b} sent',
 	'上次同步 {time}：{error}': 'Last synced {time}: {error}',
@@ -390,6 +564,49 @@ const EN: Record<string, string> = {
 	'服务器地址里不要带账号和密码': 'Don’t put a username or password in the server address.', '{n} 条': '{n} events',
 	'添加子任务': 'Add subtask', '子任务': 'Subtask', '已添加子任务': 'Subtask added',
 	'子任务 {d}/{n}': 'Subtasks {d}/{n}',
+	// 书影音（Item 189）
+	'书影音': 'Media', '书': 'Books', '影视': 'Film & TV', '音乐': 'Music', '打开书影音': 'Open media',
+	'在读': 'Reading', '读过': 'Read', '想读': 'Want to read',
+	'在看': 'Watching', '看过': 'Watched', '想看': 'Want to watch',
+	'在听': 'Listening', '听过': 'Listened', '想听': 'Want to listen',
+	'读完': 'Finished', '看完': 'Finished', '听完': 'Finished',
+	'开始读': 'Started', '开始看': 'Started', '开始听': 'Started',
+	'记一句…': 'Jot a line…', '《{title}》今日笔记': 'Today’s note on {title}', '写笔记《{title}》': 'Write a note on {title}',
+	'《{title}》，{n} 条记录，查看详情': '{title}, {n} entries, show details', '《{title}》': '{title}',
+	'评分 {n} 星': 'Rated {n} of 5', '{n} 星': '{n} stars', '显示全部': 'Show all', '{n} 条记录': '{n} entries',
+	'记录': 'Logged', '笔记': 'Notes', '本': 'books', '部': 'titles', '张': 'albums', '天': 'days', '条': 'entries',
+	'还没有书影音笔记': 'No media notes yet', '这篇笔记已经不在了': 'This note no longer exists', '还没有记录': 'No entries yet',
+	'状态，{s}': 'Status, {s}', '完成日期': 'Finish date', '短评': 'Review', '划线': 'Highlights', '简介': 'Summary',
+	'{from} – {to} · 记录 {n} 天': '{from} – {to} · {n} days logged', '书影音 {name}': 'Media {name}',
+	// 书影音 V5：总览筛选、单页、外观设置里的书架样式
+	'未开始': 'Not started', '年度记录热力图': 'Yearly log heatmap', '写一句短评': 'Write a one-line review',
+	'{d} 读完': 'Finished {d}', '{d} 看完': 'Finished {d}', '{d} 听完': 'Finished {d}',
+	'{d} 开始读': 'Started {d}', '{d} 开始看': 'Started {d}', '{d} 开始听': 'Started {d}',
+	'书影音书架样式': 'Media shelf style', '选择书影音总览页的陈列外观': 'Choose how covers are displayed on the Media page',
+	'半透硫酸纸插袋': 'Translucent vellum pocket', '水彩雾面亚克力': 'Frosted watercolor acrylic',
+	'纸色细搁条': 'Minimal paper ledge', '立体亚克力陈列架': '3D acrylic display shelf',
+	// 功能模块（可整个关掉）
+	'功能模块': 'Modules', '旅行手账': 'Travel journal', '书影音手账': 'Media journal',
+	'在手账右侧显示「旅行」书口签，并支持把跨天期间关联到旅行笔记': 'Show the Travel tab on the planner edge and link multi-day periods to trip notes',
+	'汇总日记里提到的书、影视和音乐': 'Bring together the books, films, TV shows, and music mentioned in your daily notes',
+	'采集书影音': 'Add media', '书名、影视、专辑或链接': 'Title, film, album or link',
+	'搜索中…': 'Searching…', '没有找到相关结果': 'No results found', '无法连接，请检查网络后重试': 'Could not connect. Check your internet connection and try again.',
+	'只支持豆瓣和小宇宙的链接': 'Only Douban and Xiaoyuzhou links are supported', '无法读取这个链接，请稍后重试或输入名字搜索': 'Could not open this link. Try again later or search by name.',
+	'手动新建《{title}》': 'Create “{title}” manually', '播客': 'Podcast', '状态': 'Status', '评分': 'Rating', '未评分': 'No rating', '添加到书影音': 'Add',
+	'已采集《{title}》到 {path}': 'Added {title} to {path}', '书影音里已有《{title}》': '{title} is already in your media',
+	'书影音放在': 'Media folder', '日历上显示读完的书影音': 'Show finished media on the calendar',
+	'豆瓣读书': 'Douban Books', '豆瓣电影': 'Douban Movies', '豆瓣音乐': 'Douban Music', '小宇宙单集': 'Xiaoyuzhou Episode', '书影音剪藏模板': 'Media clipper templates', '用于 Obsidian Web Clipper': 'For Obsidian Web Clipper', '导出模板包': 'Export templates',
+	// 全站一致性（C1）：照片与贴纸一组、存储路径统一叫「某某放在」、完整短语的按钮名
+	'照片与贴纸': 'Photos & stickers', '自动': 'Automatic',
+	'手动：只显示手动添加或「照片」小节里的图片；自动：每天日记的第一张图片自动显示在日历上': 'Manual: only images you add or ones under the Photos heading; Automatic: the first image in each daily note appears on the calendar',
+	'在读完、看完、听完当天，在周、月、年视图贴一张小封面': 'Adds a small cover on the day you finish a book, film, or album, in the week, month, and year views',
+	'旅行与书影音': 'Trips and media', '旅行放在': 'Trips folder', '习惯放在': 'Habits folder', '项目放在': 'Projects folder',
+	'总结的其他标题': 'Other summary headings', '这些标题下的列表不当成待办；每行一个': 'Lists under these headings are not treated as tasks. One per line.',
+	'平铺（日记、周记、月记分开放）': 'Flat (daily, weekly, and monthly notes in separate folders)',
+	'name@icloud.com 或 +86 手机号': 'name@icloud.com or +86 phone number',
+	'保存短评': 'Save review', '编辑短评': 'Edit review', '收起划线': 'Hide highlights', '展开划线': 'Show highlights', '收起简介': 'Hide summary', '展开简介': 'Show summary',
+	'标为未完成': 'Mark as not done', '已完成 {n}': '{n} done', '未完成 {n}': '{n} open', '只看未完成的': 'Open only', '未完成的待办': 'Open tasks',
+	'已导出 {n} 个模板到 {path}。打开 Web Clipper 设置，进入任一模板，点右上角「导入」选择这些文件': 'Exported {n} templates to {path}. Open Web Clipper settings, go to any template, and click Import in the top right to add these files.', '无法导出：{e}': 'Couldn’t export: {e}',
 };
 
 /** 中文原文就是键：从同一份词条导出双语字典，避免维护第二份键清单。 */
@@ -430,28 +647,50 @@ export function folderDefaults(l: Lang) {
 export const recurringFileNames = { zh: '重复日程.md', en: 'Recurring Events.md' };
 export function storageDefaults(l: Lang) {
 	return l === 'zh' ? {
-		dailyFolder: '日记', weeklyFolder: '周记', monthlyFolder: '月记', habitFolder: '习惯', projectFolder: '项目',
+		dailyFolder: '日记', weeklyFolder: '周记', monthlyFolder: '月记', habitFolder: '习惯', projectFolder: '项目', travelFolder: '旅行', mediaFolder: '书影音',
 		tasksHeading: '## 待办', notesHeading: '## 快速笔记', summaryHeading: '## 今日总结',
-		focusHeading: '## 本周重点', goalsHeading: '## 本月目标', monthlySummaryHeading: '## 月度总结',
+		focusHeading: '## 本周重点', weeklySummaryHeading: '## 本周总结', goalsHeading: '## 本月目标', monthlySummaryHeading: '## 月度总结',
 		scheduleHeading: '## 日程', spanPrefix: '期间/',
 	} : {
-		dailyFolder: 'Daily', weeklyFolder: 'Weekly', monthlyFolder: 'Monthly', habitFolder: 'Habits', projectFolder: 'Projects',
+		dailyFolder: 'Daily', weeklyFolder: 'Weekly', monthlyFolder: 'Monthly', habitFolder: 'Habits', projectFolder: 'Projects', travelFolder: 'Travel', mediaFolder: 'Media',
 		tasksHeading: '## Tasks', notesHeading: '## Notes', summaryHeading: '## Summary',
-		focusHeading: '## Focus', goalsHeading: '## Goals', monthlySummaryHeading: '## Monthly review',
+		focusHeading: '## Focus', weeklySummaryHeading: '## Weekly summary', goalsHeading: '## Goals', monthlySummaryHeading: '## Monthly review',
 		scheduleHeading: '## Events', spanPrefix: 'span/',
 	};
 }
 
 /** 同一句中文在某处要换个英文说法：命令面板里的「新手引导」 */
-const EN_IN: Record<'command', Record<string, string>> = {
-	command: { '新手引导': 'Take the tour' },
+/** 采集书影音时写进笔记的子文件夹、属性名和标题；和 src/domain/media.ts 的识别规则一致 */
+export const mediaNoteNames = {
+	zh: {
+		folders: { book: '书', screen: '影视', music: '音乐' }, author: '作者', director: '导演', artist: '音乐人', host: '主播', creator: '创作者', cast: '主演',
+		year: '年份', cover: '封面', status: '状态', rating: '评分', score: '豆瓣评分', start: '开始日期', finish: '完成日期', review: '短评', intro: '简介', highlights: '划线',
+	},
+	en: {
+		folders: { book: 'Books', screen: 'Films', music: 'Music' }, author: 'author', director: 'director', artist: 'artist', host: 'host', creator: 'creator', cast: 'cast',
+		year: 'year', cover: 'cover', status: 'status', rating: 'rating', score: 'douban_score', start: 'start', finish: 'finish', review: 'review', intro: 'description', highlights: 'Highlights',
+	},
+} as const;
+
+type Context = 'command' | 'filter' | 'one';
+const EN_IN: Record<Context, Record<string, string>> = {
+	command: { '新手引导': 'Take the tour', '暂停': 'Pause' },
+	/** 筛选条里的类别名：英文用复数 */
+	filter: { '日程': 'Events', '待办': 'Tasks', '里程碑': 'Milestones' },
+	/** 数量正好是 1 时的英文单数；中文不分单复数 */
+	one: { '分类': 'Category', '本': 'book', '部': 'title', '张': 'album', '天': 'day', '条': 'entry', '{n} 次': '{n} event', '{n} 条记录': '{n} entry', '{n} 天': '{n} d' },
 };
 
 /** 取当前语言的界面文字；没收录的原样返回（方便发现漏了哪句）。{n} 之类按 vars 替换 */
-export function t(zh: string, vars?: Record<string, string | number>, context?: 'command'): string {
+export function t(zh: string, vars?: Record<string, string | number>, context?: Context): string {
 	let s = lang === 'zh' ? zh : (context ? EN_IN[context][zh] : undefined) ?? EN[zh] ?? zh;
 	if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
 	return s;
+}
+
+/** 带数量的文字配 t() 用：t('{n} 条记录', { n }, one(n))，英文在 n 为 1 时取单数（1 entry / 2 entries） */
+export function one(n: number): 'one' | undefined {
+	return n === 1 ? 'one' : undefined;
 }
 
 export function shortDateRange(start: string, end: string): string {
@@ -489,6 +728,12 @@ export function todayMonth(month: number, lunar: string): string {
 	return lang === 'zh' ? `${month} 月${lunar ? ' · 农历' + lunar : ''}` : words.monthEn(month);
 }
 
+/** 一天的完整写法：「2025 年 8 月 14 日」/「2025-08-14」 */
+export function longDate(d: string): string {
+	if (lang !== 'zh') return d;
+	return `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日`;
+}
+
 /** 周区间也用于五年翻页：同月省略第二个月，跨年两端均写年份。 */
 export function dateRange(a: string, b: string): string {
 	const [y1, m1, d1] = a.split('-').map(Number) as [number, number, number];
@@ -501,6 +746,18 @@ export function dateRange(a: string, b: string): string {
 	if (y1 !== y2) return `${words.monthEnShort(m1)} ${d1}, ${y1} – ${words.monthEnShort(m2)} ${d2}, ${y2}`;
 	if (m1 !== m2) return `${words.monthEnShort(m1)} ${d1} – ${words.monthEnShort(m2)} ${d2}, ${y1}`;
 	return `${words.monthEnShort(m1)} ${d1} – ${d2}, ${y1}`;
+}
+
+/** 手机顶行用的短日期（不带年、不加空格，窄屏一行放得下）：「12月21–27日」「12月28日–1月3日」「12月22日」/「Dec 21–27」「Dec 28 – Jan 3」「Dec 22」 */
+export function compactRange(a: string, b: string = a): string {
+	const [, m1, d1] = a.split('-').map(Number) as [number, number, number];
+	const [, m2, d2] = b.split('-').map(Number) as [number, number, number];
+	if (lang === 'zh') {
+		if (a === b) return `${m1}月${d1}日`;
+		return m1 === m2 ? `${m1}月${d1}–${d2}日` : `${m1}月${d1}日–${m2}月${d2}日`;
+	}
+	if (a === b) return `${words.monthEnShort(m1)} ${d1}`;
+	return m1 === m2 ? `${words.monthEnShort(m1)} ${d1}–${d2}` : `${words.monthEnShort(m1)} ${d1} – ${words.monthEnShort(m2)} ${d2}`;
 }
 
 /** 时间线的年月标题：「2026 年 12 月」/「December 2026」；ym = 'YYYY-MM' */

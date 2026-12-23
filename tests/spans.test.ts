@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rangeCells, rangesInRow, spanNames, spansInRow, spanTag, spanCells } from '../src/domain/spans';
+import { pendingSegment, pendingSpanWidth, rangeCells, rangesInRow, spanNames, spansInRow, spanTag, spanCells, WEEK_GRID_LAYOUT, WEEK_TIMELINE_LAYOUT } from '../src/domain/spans';
 import { ownSummary, summaryOf } from '../src/domain/note';
 
 describe('期间', () => {
@@ -98,11 +98,18 @@ describe('写今日总结', () => {
 	});
 	it('显示用的几行：分点去掉符号，下一级和普通行分得出', () => {
 		expect(summaryLines('- 一\n  * 细项\n总述\n1. 第一')).toEqual([
-			{ text: '一', bullet: true, sub: false }, { text: '细项', bullet: true, sub: true },
-			{ text: '总述', bullet: false, sub: false }, { text: '1. 第一', bullet: false, sub: false },
+			{ text: '一', bullet: true, quote: false, sub: false, level: 0, gap: false },
+			{ text: '细项', bullet: true, quote: false, sub: true, level: 1, gap: false },
+			{ text: '总述', bullet: false, quote: false, sub: false, level: 0, gap: false },
+			{ text: '第一', bullet: false, ordered: '1.', quote: false, sub: false, level: 0, gap: false },
 		]);
+		expect(summaryLines('> 引一句\n\n另起一段\n- 顶\n    - 二级\n        - 三级').map((l) => [l.text, l.quote, l.gap, l.level])).toEqual([
+			['引一句', true, false, 0], ['另起一段', false, true, 0], ['顶', false, false, 0], ['二级', false, false, 1], ['三级', false, false, 2],
+		]);
+		expect(summaryLines('2) 第二\n10. 第十').map((l) => l.ordered)).toEqual(['2)', '10.']);
 		expect(summaryLines('')).toEqual([]);
 		expect([isListSummary('一句话'), isListSummary('- 一条'), isListSummary('总述\n1. 第一'), isListSummary('')]).toEqual([false, true, true, false]);
+		expect([isListSummary('> 引用'), isListSummary('1. 一条'), isListSummary('**粗体一句**')]).toEqual([true, true, false]);
 	});
 	it('没有标题：补在属性区后面', () => {
 		expect(setFirstParagraph('---\na: 1\n---\n\n## 待办\n', '## 今日总结', '一句')).toBe('---\na: 1\n---\n\n## 今日总结\n\n一句\n\n## 待办\n');
@@ -185,5 +192,92 @@ describe('跨天日程连成一条', () => {
 	it('从上周延续过来：第一格不是起点', () => {
 		const r = rangeCells(days, [{ id: 'b', start: '2026-11-07', end: '2026-11-10' }], [3], [1, 5]);
 		expect(r.cells[0]!.find((x) => x)!.start).toBe(false);
+	});
+});
+
+describe('拖选新建期间分段与跨中缝延伸', () => {
+	const sel = (...idx: number[]) => Array.from({ length: WEEK_GRID_LAYOUT.length }, (_, i) => idx.includes(i));
+	const gridSeg = (col: number, s: boolean[]) => pendingSegment(col, s, WEEK_GRID_LAYOUT.rowBreaks, WEEK_GRID_LAYOUT.foldCols);
+	const tlSeg = (col: number, s: boolean[]) => pendingSegment(col, s, WEEK_TIMELINE_LAYOUT.rowBreaks, WEEK_TIMELINE_LAYOUT.foldCols);
+
+	it('导出周八格与周时间轴布局常量', () => {
+		expect(WEEK_GRID_LAYOUT).toEqual({ length: 7, rowBreaks: [3], foldCols: [1, 5] });
+		expect(WEEK_TIMELINE_LAYOUT).toEqual({ length: 7, rowBreaks: [], foldCols: [4] });
+	});
+
+	it('未选中与单天选中不延伸也不指定宽', () => {
+		expect(tlSeg(2, sel(0, 1))).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false });
+		const one = tlSeg(3, sel(3));
+		expect(one).toEqual({ isSegStart: true, cols: 1, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(one)).toBeUndefined();
+	});
+
+	it('时间轴跨中缝（周四~周六）：周四 foldR、周五 foldL，总宽含 1 个栏缝与 1 个中缝', () => {
+		const s = sel(3, 4, 5);
+		const thu = tlSeg(3, s);
+		const fri = tlSeg(4, s);
+		const sat = tlSeg(5, s);
+		expect(thu).toEqual({ isSegStart: true, cols: 3, folds: 1, foldL: false, foldR: true });
+		expect(pendingSpanWidth(thu)).toBe('calc(300% + 1 * var(--lp-gap) + 1 * var(--lp-fold))');
+		expect(fri).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: true, foldR: false });
+		expect(sat).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false });
+	});
+
+	it('八格上排跨中缝（周一~周二）：仅 1 个中缝，不含栏缝项', () => {
+		const s = sel(0, 1);
+		const mon = gridSeg(0, s);
+		const tue = gridSeg(1, s);
+		expect(mon).toEqual({ isSegStart: true, cols: 2, folds: 1, foldL: false, foldR: true });
+		expect(pendingSpanWidth(mon)).toBe('calc(200% + 1 * var(--lp-fold))');
+		expect(tue).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: true, foldR: false });
+	});
+
+	it('八格跨排（周二~周五）：周三到周四在断点处断开，上下两段起点各算同行总宽，后续格不输出宽', () => {
+		const s = sel(1, 2, 3, 4);
+		const tue = gridSeg(1, s);
+		const wed = gridSeg(2, s);
+		const thu = gridSeg(3, s);
+		const fri = gridSeg(4, s);
+		expect(tue).toEqual({ isSegStart: true, cols: 2, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(tue)).toBe('calc(200% + 1 * var(--lp-gap))');
+		expect(wed).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(wed)).toBeUndefined();
+		expect(thu).toEqual({ isSegStart: true, cols: 2, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(thu)).toBe('calc(200% + 1 * var(--lp-gap))');
+		expect(fri).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(fri)).toBeUndefined();
+	});
+
+	it('八格跨排且下排仅单格（周三~周四）：下排起点 cols=1 不输出内联宽', () => {
+		const s = sel(2, 3);
+		const wed = gridSeg(2, s);
+		const thu = gridSeg(3, s);
+		expect(wed).toEqual({ isSegStart: true, cols: 1, folds: 0, foldL: false, foldR: false });
+		expect(thu).toEqual({ isSegStart: true, cols: 1, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(wed)).toBeUndefined();
+		expect(pendingSpanWidth(thu)).toBeUndefined();
+	});
+
+	it('八格跨排并跨下排中缝（周二~周日）：上排两格、下排四格含 1 个中缝且周五 foldR、周六 foldL', () => {
+		const s = sel(1, 2, 3, 4, 5, 6);
+		const tue = gridSeg(1, s);
+		const thu = gridSeg(3, s);
+		expect(tue).toEqual({ isSegStart: true, cols: 2, folds: 0, foldL: false, foldR: false });
+		expect(pendingSpanWidth(tue)).toBe('calc(200% + 1 * var(--lp-gap))');
+		expect(thu).toEqual({ isSegStart: true, cols: 4, folds: 1, foldL: false, foldR: false });
+		expect(pendingSpanWidth(thu)).toBe('calc(400% + 2 * var(--lp-gap) + 1 * var(--lp-fold))');
+		expect(gridSeg(2, s).isSegStart).toBe(false);
+		expect(gridSeg(4, s)).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: true });
+		expect(gridSeg(5, s)).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: true, foldR: false });
+		expect(gridSeg(6, s)).toEqual({ isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false });
+	});
+
+	it('八格下排跨中缝（周四~周日）：周五 foldR、周六 foldL，总宽含 2 个栏缝与 1 个中缝', () => {
+		const s = sel(3, 4, 5, 6);
+		const thu = gridSeg(3, s);
+		expect(thu).toEqual({ isSegStart: true, cols: 4, folds: 1, foldL: false, foldR: false });
+		expect(pendingSpanWidth(thu)).toBe('calc(400% + 2 * var(--lp-gap) + 1 * var(--lp-fold))');
+		expect(gridSeg(4, s).foldR).toBe(true);
+		expect(gridSeg(5, s).foldL).toBe(true);
 	});
 });

@@ -4,6 +4,8 @@ import { mountTourRenderer } from './renderer';
 import { stepCopy, TOUR_DONE, TOUR_STEPS, TOUR_VERSION, TOUR_WELCOME, type TourStep } from './steps';
 import type { PopoverPosition, Rect, Size, TourCallbacks, TourGroup, TourRenderer, TourRendererFactory, TourRenderState } from './types';
 
+/** 目标滚出遮挡后和遮挡物之间留的缝（px） */
+const UNCOVER_GAP = 8;
 const NO_SPOTS: Pick<TourRenderState, 'spots' | 'spotMode' | 'spotActive'> = { spots: [], spotMode: 'none', spotActive: -1 };
 
 export interface TourClock {
@@ -125,7 +127,8 @@ export class TourRunner {
 
 	private finish(): void {
 		this.invalidate(); this.sandbox(false); this.host.restore();
-		this.publish({ phase: 'done', targetDoc: this.host.document(), title: this.host.translate(TOUR_DONE.title), body: '', groups: this.groups(TOUR_DONE.groups), holeRect: null, holeRects: [], holePath: '', popoverPos: null, demo: 'none', demoLabels: undefined, transitioning: false, ...NO_SPOTS });
+		const done = stepCopy(TOUR_DONE, this.host.isTouch(this.host.document()));
+		this.publish({ phase: 'done', targetDoc: this.host.document(), title: this.host.translate(done.title), body: '', groups: this.groups(done.groups), holeRect: null, holeRects: [], holePath: '', popoverPos: null, demo: 'none', demoLabels: undefined, transitioning: false, ...NO_SPOTS });
 		this.listenDocument(this.state.targetDoc);
 	}
 
@@ -223,14 +226,15 @@ export class TourRunner {
 			}
 			if (!current()) return;
 			if (!targets.length || !targets.every((el) => el.isConnected)) { await this.missing(index); return; }
-			let rect = await this.stable(targets, token);
+			this.uncover(targets);
+			let rect = await this.stable(targets, token) ?? this.visible(targets);
 			if (!current()) return;
 			if (!rect) { await this.missing(index); return; }
 			const doc = targets[0]!.ownerDocument;
 			const vp = this.viewport(doc);
 			if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > vp.width || rect.y + rect.height > vp.height) {
 				targets.forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }));
-				rect = await this.stable(targets, token);
+				rect = await this.stable(targets, token) ?? this.visible(targets);
 			}
 			if (!current()) return;
 			if (!rect) { await this.missing(index); return; }
@@ -251,10 +255,18 @@ export class TourRunner {
 		else await this.go(index + 1);
 	}
 
+	/** 目标还在动（机器忙、视图在排版）但已经看得见：照它现在的位置摆卡片，不悄悄跳过这一步（12-22 审查） */
+	private visible(targets: HTMLElement[]): Rect | null {
+		if (!targets.length || targets.some((el) => !el.isConnected)) return null;
+		const rects = targets.map((el) => this.rect(el));
+		return rects.every((r) => r.width > 0 && r.height > 0) ? unionRects(rects) : null;
+	}
+
 	private async stable(targets: HTMLElement[], token: number): Promise<Rect | null> {
 		const start = this.host.clock.now();
 		let previous: Rect[] = [], frames = 0;
-		while (this.current(token) && this.host.clock.now() - start <= 600) {
+		// 慢机器上排版要多等一会儿：等到 1.5 秒还在动，交给 visible() 照现状摆
+		while (this.current(token) && this.host.clock.now() - start <= 1500) {
 			await this.frame();
 			if (!this.current(token) || targets.some((el) => !el.isConnected)) return null;
 			const rects = targets.map((el) => this.rect(el));
@@ -265,9 +277,44 @@ export class TourRunner {
 		}
 		return null;
 	}
+	/**
+	 * 目标被同一滚动区里吸底 / 吸顶的东西压住（今天侧栏底部的输入框）：先在滚动区里把目标滚出来再画框。
+	 * 12-23 复核：360×780 上引导第 1 步新记的那条被输入框压住一半，第 3 步的今日总结完全看不见。
+	 */
+	private uncover(targets: HTMLElement[]): void {
+		const win = targets[0]?.ownerDocument.defaultView;
+		if (!win) return;
+		const sticky = (el: Element) => /sticky|fixed/.test(win.getComputedStyle(el).position);
+		for (const el of targets) {
+			if (sticky(el)) continue;
+			for (let p = el.parentElement; p; p = p.parentElement) {
+				if (!/(auto|scroll)/.test(win.getComputedStyle(p).overflowY) || p.scrollHeight <= p.clientHeight + 1) continue;
+				const covers = Array.from(p.querySelectorAll<HTMLElement>(':scope > *, :scope > * > *')).filter((c) => !c.contains(el) && !el.contains(c) && sticky(c));
+				for (const c of covers) {
+					const r = el.getBoundingClientRect(), q = c.getBoundingClientRect();
+					if (q.top >= r.bottom || q.bottom <= r.top || q.height <= 0) continue;
+					// 吸底的（样式里定了 bottom）压在下面：往下滚到目标底边在它上沿以上；吸顶的反过来。
+					// 按样式判断，不按位置：目标整个被盖住时遮挡物的上沿反而在目标上面
+					if (win.getComputedStyle(c).bottom !== 'auto') p.scrollTop += Math.ceil(r.bottom - q.top) + UNCOVER_GAP;
+					else p.scrollTop -= Math.ceil(q.bottom - r.top) + UNCOVER_GAP;
+				}
+				break;
+			}
+		}
+	}
+	/** 目标在能滚的区域里时只框看得见的那部分（复审 8：手机时间轴的钟点区比屏幕还长，高亮从顶拉到底，盖过标题和按钮） */
 	private rect(el: HTMLElement): Rect {
 		const r = el.getBoundingClientRect();
-		return { x: r.left, y: r.top, width: r.width, height: r.height };
+		let x1 = r.left, y1 = r.top, x2 = r.left + r.width, y2 = r.top + r.height;
+		const win = el.ownerDocument?.defaultView;
+		for (let p = el.parentElement; p && win?.getComputedStyle; p = p.parentElement) {
+			const s = win.getComputedStyle(p);
+			if (!/(auto|scroll)/.test(`${s.overflowX} ${s.overflowY}`)) continue;
+			const q = p.getBoundingClientRect();
+			x1 = Math.max(x1, q.left); y1 = Math.max(y1, q.top); x2 = Math.min(x2, q.left + q.width); y2 = Math.min(y2, q.top + q.height);
+		}
+		if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: r.left, y: r.top, width: r.width, height: r.height };
+		return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
 	}
 	private viewport(doc = this.state.targetDoc): Size {
 		return { width: doc.defaultView?.innerWidth ?? doc.documentElement?.clientWidth ?? 0, height: doc.defaultView?.innerHeight ?? doc.documentElement?.clientHeight ?? 0 };
@@ -285,6 +332,8 @@ export class TourRunner {
 			if (!again.length || again.some((el) => !el.isConnected)) { void this.go(this.state.stepIndex); return; }
 			this.targets = again;
 		}
+		// 演示里结果列表变长，目标可能又被输入框压住：每次重排先滚出来
+		this.uncover(this.targets);
 		const doc = this.state.targetDoc;
 		const shown = (el: HTMLElement) => el.isConnected && el.ownerDocument === doc;
 		const sized = (r: Rect) => r.width > 0 && r.height > 0;

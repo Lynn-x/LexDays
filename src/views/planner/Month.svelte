@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ReadError from '../ReadError.svelte';
+	import TripPin from '../TripPin.svelte';
 	import { spanDisplayName, withSpanName, categoryTone } from '../../domain/category';
 	// 月视图（native_views.month_view）：一整页，月历占满宽度；下面一条本月目标和习惯，各占一半。
 	// 点日期开那天日记；单击待办/日程原地改；空白双击新建待办（单击看周延后 250ms）；空白右键/长按出菜单；横拖几天原地写期间。
@@ -12,6 +14,7 @@
 	import { dayDeadlines } from '../../stores/projects';
 	import { todayYmd } from '../../domain/dates';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
+	import { taskInput } from '../taskInput';
 	import type { SectionEntry } from '../../domain/note';
 	import { isCancelled, isDone } from '../../domain/task';
 	import { addDays } from '../../domain/dates';
@@ -27,23 +30,45 @@
 	import TimeInput from '../TimeInput.svelte';
 	import MoodSticker from '../MoodSticker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
+	import SchedTitle from '../SchedTitle.svelte';
 	import SubBadge from '../SubBadge.svelte';
 	import ExternalSched from './ExternalSched.svelte';
 	import TagPills from '../TagPills.svelte';
+	import TaskTitle from '../TaskTitle.svelte';
+	import StickerStampStack, { STICKER_BUTTON } from '../stickers/StickerStampStack.svelte';
+	import MediaPosters from '../media/Posters.svelte';
+	import type { MediaItem } from '../../domain/media';
+	import { importStickerFiles, openDayStickerPicker } from '../stickers/popovers';
+	import { hasFileTransfer, isEditableTarget, readStickersByDate } from '../stickers/shared';
+	import type { StickerItem } from '../../domain/stickers';
 
-	let { plugin, view, anchor, tick, onWeek, readonly = false, initialGoals }:
-		{ plugin: LexDaysPlugin; view?: PlannerView; anchor: string; tick: number; onWeek?: (d: string) => void; readonly?: boolean; initialGoals?: SectionEntry[] } = $props();
+	let { plugin, view, anchor, tick, onWeek, readonly = false, initialGoals, picked = null, narrow = false }:
+		{ plugin: LexDaysPlugin; view?: PlannerView; anchor: string; tick: number; onWeek?: (d: string) => void; readonly?: boolean; initialGoals?: SectionEntry[];
+			/** 随便翻一天抽中的那天：格子标出来 */
+			picked?: string | null;
+			/** 窄栏（手机）：每周按自己的内容定高，空周压矮、忙的一周不被截（审查 B5） */
+			narrow?: boolean } = $props();
+	/** 那天读完的书影音（设置 → 外观可关；示例期间不显示） */
+	function mediaOn(date: string): MediaItem[] {
+		void tick;
+		return plugin.settings.mediaEnabled === false || plugin.settings.mediaPosters === false || plugin.index.sandboxed ? [] : plugin.media?.finishedOn(date) ?? [];
+	}
+	// 窄栏和只读导出仍按原样和照片一起排在格底。
+	const coverInHeader = $derived(!narrow && !readonly);
 
 	const m = $derived.by(() => { void tick; return monthModel(plugin, anchor, { unlimited: readonly }); });
 
 	// 本月目标统一读取原行快照；纸面最多展示 3 条，导出只读展示全部。
 	let goalState = $state<{ path: string; entries: SectionEntry[] }>(untrack(() => ({ path: m.monthlyPath, entries: initialGoals ?? [] })));
 	let goalSeq = 0;
+	let goalMissing = $state<string[]>([]);
 
 	async function reloadGoals(targetAnchor = anchor) {
 		const req = ++goalSeq;
-		const entries = await loadMonthlyGoals(plugin, targetAnchor);
+		const missing: string[] = [];
+		const entries = await loadMonthlyGoals(plugin, targetAnchor, missing);
 		if (req !== goalSeq || targetAnchor !== anchor) return;
+		goalMissing = missing;
 		goalState = { path: monthModel(plugin, anchor).monthlyPath, entries };
 	}
 
@@ -85,6 +110,7 @@
 	// 原地编辑状态
 	let editTaskKey = $state<string | null>(null);
 	let editTaskVal = $state('');
+	const editInput = taskInput();
 	let editTaskNewProjects = new Set<string>();
 	let draftDate = $state<string | null>(null);
 	let draftVal = $state('');
@@ -158,10 +184,7 @@
 		if (!next || next === entry.text.trim()) return;
 		goalBusy = true;
 		try {
-			if (newProjects.length) {
-				for (const name of newProjects) await plugin.actions.createProject(name);
-			}
-			await plugin.actions.changePeriodicEntry('monthly', m.monthlyPath, entry, { text: next });
+			await plugin.actions.changePeriodicEntry('monthly', m.monthlyPath, entry, { text: next }, newProjects);
 			await reloadGoals();
 		} finally { goalBusy = false; }
 	}
@@ -205,7 +228,8 @@
 		editTaskNewProjects = new Set();
 		if (!v || v === orig) return;
 		taskBusy = true;
-		try { await plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects } : undefined); } finally { taskBusy = false; }
+		const origins = editInput.read(v);
+		try { await plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects, origins } : origins); } finally { taskBusy = false; }
 	}
 
 	function startDraft(date: string) {
@@ -312,7 +336,26 @@
 		if (next && next !== spanDisplayName(r.name)) await plugin.actions.renameSpan(r.name, withSpanName(r.name, next), r.dates);
 	}
 
-	const BLANK_IGNORE = '.lp-mt, .lp-pj-deadline, .lp-n, .lp-sched, .lp-sched-edit, .lp-more, .lp-pending, input, textarea';
+	const BLANK_IGNORE = `.lp-mt, .lp-pj-deadline, .lp-n, .lp-sched, .lp-sched-edit, .lp-more, .lp-pending, .lp-md-posters, ${STICKER_BUTTON}, input, textarea`;
+	const stickersByDate = $derived(plugin.index.sandboxed ? new Map() : readStickersByDate(plugin));
+	const habitCountCol = $derived(m.habits.some((h) => h.target !== undefined) ? '3.4em' : '2em');
+	let monthEl = $state<HTMLElement | null>(null);
+	let hoverDateYmd: string | null = null;
+
+	$effect(() => {
+		if (readonly) return;
+		const doc = monthEl?.ownerDocument;
+		if (!doc) return;
+		const onPaste = (e: ClipboardEvent) => {
+			if (!hoverDateYmd || !plugin.stickers || isEditableTarget(e.target) || !e.clipboardData) return;
+			const files = plugin.stickers.transferredPhotos(e.clipboardData, 'clipboard');
+			if (!files.length) return;
+			e.preventDefault();
+			void importStickerFiles(plugin, files, { date: hoverDateYmd });
+		};
+		doc.addEventListener('paste', onPaste);
+		return () => doc.removeEventListener('paste', onPaste);
+	});
 
 	function openBlankMenu(date: string, at: MenuTrigger, target: EventTarget | null) {
 		if ((target as HTMLElement | null)?.closest(BLANK_IGNORE)) return;
@@ -321,6 +364,7 @@
 			onAddTask: () => startDraft(date),
 			onAddSchedule: () => startNewSched(date),
 			onAddSpan: () => { clearInline(); startPending([date], plugin); },
+			onAddSticker: () => openDayStickerPicker(plugin, date, at, (target as HTMLElement | null)?.ownerDocument ?? activeDocument),
 		});
 	}
 
@@ -332,15 +376,31 @@
 		const [a, b] = selStart <= selEnd ? [selStart, selEnd] : [selEnd, selStart];
 		return d >= a && d <= b;
 	};
+	// 触屏点一下某天空白处：和鼠标单击一样跳到那一周（手机上那一周按天竖排、这天滚到眼前，看得到当天全部内容）；
+	// 手指拖动、长按菜单不算点
+	let tap: { date: string; x: number; y: number; at: number } | null = null;
 	function down(e: PointerEvent, d: MonthDay) {
-		if (e.pointerType === 'touch' || e.button !== 0 || (e.target as HTMLElement).closest(BLANK_IGNORE)) return;
+		if (e.pointerType === 'touch') {
+			tap = (e.target as HTMLElement).closest(BLANK_IGNORE) ? null : { date: d.date, x: e.clientX, y: e.clientY, at: e.timeStamp };
+			return;
+		}
+		if (e.button !== 0 || (e.target as HTMLElement).closest(BLANK_IGNORE)) return;
 		selStart = d.date;
 		selEnd = d.date;
 	}
 	function enter(d: MonthDay) {
 		if (selStart) selEnd = d.date;
 	}
-	function up(d: MonthDay) {
+	function up(d: MonthDay, e?: PointerEvent) {
+		if (tap) {
+			const t0 = tap;
+			tap = null;
+			if (e && t0.date === d.date && Math.hypot(e.clientX - t0.x, e.clientY - t0.y) < 10 && e.timeStamp - t0.at < 400) {
+				cancelWeekTimer();
+				weekTimer = window.setTimeout(() => { weekTimer = null; onWeek?.(d.date); }, 250);
+			}
+			return;
+		}
 		if (!selStart) return;
 		const [a, b] = selStart <= d.date ? [selStart, d.date] : [d.date, selStart];
 		selStart = null;
@@ -377,9 +437,10 @@
 
 <svelte:window onpointerup={readonly ? undefined : () => { if (selStart && selEnd) { selStart = null; selEnd = null; } }} />
 
-<div class="lp-spread">
+{#if !readonly}<ReadError missing={goalMissing} retry={() => reloadGoals()} />{/if}
+<div class="lp-spread" bind:this={monthEl}>
 	<div class="lp-page is-single">
-		<div class="lp-cal2" style:grid-template-rows={`auto repeat(${m.rows.length}, ${readonly ? 'auto' : 'minmax(min-content, 1fr)'})`}>
+		<div class="lp-cal2" class:is-desktop={coverInHeader} style:grid-template-rows={`auto repeat(${m.rows.length}, ${readonly || narrow ? 'auto' : 'minmax(min-content, 1fr)'})`}>
 			<div class="lp-mrow is-head"><div></div>{#each m.head as h, i (i)}<div class="h">{h}</div>{/each}</div>
 			{#each m.rows as row (row.days[0]!.date)}
 				{@const pc = readonly ? [] : row.days.map((d, i) => (inPending(d.date) ? i : -1)).filter((i) => i >= 0)}
@@ -387,28 +448,56 @@
 				<div class="lp-mrow" style:grid-template-rows={`auto ${'auto '.repeat(lanes)}1fr`}>
 					<div class="wk" style="grid-row: 1 / -1">W{row.wk}</div>
 					{#each row.days as d, c (d.date)}
-						{@const cls = `${d.inMonth ? '' : ' is-out'}${!readonly && inSel(d.date) ? ' is-range' : ''}${!readonly && dropDate === d.date ? ' is-range' : ''}`}
+						{@const dayMedia = mediaOn(d.date)}
+						{@const cls = `${d.inMonth ? '' : ' is-out'}${!readonly && inSel(d.date) ? ' is-range' : ''}${!readonly && dropDate === d.date ? ' is-range' : ''}${picked === d.date || (narrow && !readonly && draftDate === d.date) ? ' is-picked' : ''}`}
 						<div class={`dh${cls}`} style:grid-column={c + 2} role="gridcell" tabindex="-1"
-							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d); }}
+							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d, e); }}
 							ondblclick={readonly ? undefined : (e) => onBlankDblClick(e, d)}
 							oncontextmenu={readonly ? undefined : (e) => openBlankMenu(d.date, e, e.target)}
 							use:longpress={readonly ? null : (pos, e) => openBlankMenu(d.date, pos, e.target)}
-							ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
+							ondragover={readonly ? undefined : (e) => { if (isDragging() || hasFileTransfer(e.dataTransfer)) { e.preventDefault(); dropDate = d.date; } }}
 							ondragleave={readonly ? undefined : () => { if (dropDate === d.date) dropDate = null; }}
-							ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
+							ondrop={readonly ? undefined : (e) => {
+								e.preventDefault();
+								dropDate = null;
+								if (hasFileTransfer(e.dataTransfer) && plugin.stickers) {
+									const files = plugin.stickers.transferredPhotos(e.dataTransfer!, 'file');
+									if (files.length) void importStickerFiles(plugin, files, { date: d.date });
+									return;
+								}
+								dropOn(plugin, d.date);
+							}}>
 							<span class="lp-n {d.cls}" role="link" tabindex="-1" onmouseover={readonly ? undefined : (e) => hoverDate(e, d)} onfocus={readonly ? undefined : () => {}}
 								onclick={readonly ? undefined : (e) => void plugin.actions.openDaily(d.date, e.ctrlKey || e.metaKey)} onkeydown={readonly ? undefined : () => {}}>{d.n}</span>
 							{#if d.lunar}<span class="lp-lu">{d.lunar}</span>{/if}
+							{#if coverInHeader && dayMedia.length}
+								<span class="lp-mday-media">
+									<MediaPosters {plugin} items={dayMedia} max={1} variant="month" />
+								</span>
+							{/if}
 							{#if d.mood}<MoodSticker kind={d.mood.kind} label={d.mood.label} date={d.date} compact />{/if}
 						</div>
-						<div class={`dc${cls}`} style:grid-column={c + 2} style:grid-row={`${2 + lanes} / span 1`} role="gridcell" tabindex="-1"
-							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d); }}
+						{@const dayStickers = stickersByDate.get(d.date) ?? []}
+						{@const coverAtFoot = !coverInHeader && dayMedia.length > 0}
+						{@const showSticker = dayStickers.some((i: StickerItem) => i.selected)}
+						<div class={`dc${cls}`} class:has-foot={showSticker || !coverInHeader} style:grid-column={c + 2} style:grid-row={`${2 + lanes} / span 1`} role="gridcell" tabindex="-1"
+							onpointerdown={readonly ? undefined : (e) => down(e, d)} onpointerenter={readonly ? undefined : () => enter(d)} onpointerup={readonly ? undefined : (e) => { e.stopPropagation(); up(d, e); }}
+							onmouseenter={readonly ? undefined : () => { hoverDateYmd = d.date; }} onmouseleave={readonly ? undefined : () => { if (hoverDateYmd === d.date) hoverDateYmd = null; }}
 							ondblclick={readonly ? undefined : (e) => onBlankDblClick(e, d)}
 							oncontextmenu={readonly ? undefined : (e) => openBlankMenu(d.date, e, e.target)}
 							use:longpress={readonly ? null : (pos, e) => openBlankMenu(d.date, pos, e.target)}
-							ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropDate = d.date; } }}
+							ondragover={readonly ? undefined : (e) => { if (isDragging() || hasFileTransfer(e.dataTransfer)) { e.preventDefault(); dropDate = d.date; } }}
 							ondragleave={readonly ? undefined : () => { if (dropDate === d.date) dropDate = null; }}
-							ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropDate = null; dropOn(plugin, d.date); }}>
+							ondrop={readonly ? undefined : (e) => {
+								e.preventDefault();
+								dropDate = null;
+								if (hasFileTransfer(e.dataTransfer) && plugin.stickers) {
+									const files = plugin.stickers.transferredPhotos(e.dataTransfer!, 'file');
+									if (files.length) void importStickerFiles(plugin, files, { date: d.date });
+									return;
+								}
+								dropOn(plugin, d.date);
+							}}>
 							{#each d.schedules as s (skey(s))}
 								{#if !readonly && schedEdit?.key === skey(s)}
 									<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
@@ -420,14 +509,14 @@
 											onkeydown={(e) => schedKeydown(e, false)} />
 									</div>
 								{:else}
-									{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
+									{@const lbl = scheduleParts(s, plugin.projects, plugin.settings.categories)}
 									<div class="lp-sched {schedTone(plugin, s.title, s.path)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 										onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditSched(s); }}
 										onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSched(s)}
 										ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, s)} ondragend={readonly ? undefined : endDrag}
 										oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSched(s) })}
 										use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSched(s) })}>
-										<b>{s.start}</b><span class="t">{lbl.text}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
+										<b>{s.start}</b><span class="t"><SchedTitle {plugin} text={lbl.text} link={lbl.link} sourcePath={s.path ?? ''} {readonly} />{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s} name={lbl.project} {readonly} />{/if}
 									</div>
 								{/if}
 							{/each}
@@ -469,8 +558,8 @@
 										aria-label={done || cancel ? t('标为没做完') : t('做完')}
 										onclick={readonly ? undefined : (e) => { e.preventDefault(); e.stopPropagation(); void toggleTask(task); }} />
 									{#if !readonly && editTaskKey === tkey(task)}
-										<input class="lp-edit lp-ink" type="text" bind:value={editTaskVal} use:focusEl
-											use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editTaskVal = next; if (created) editTaskNewProjects.add(created); } }}
+										<input class="lp-edit lp-ink" type="text" bind:value={editTaskVal} use:editInput.track use:focusEl
+											use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created, caret, range) => { editInput.replace(next, caret, range); editTaskVal = next; if (created) editTaskNewProjects.add(created); } }}
 											onpointerdown={(e) => e.stopPropagation()}
 											onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitEditTask(task); } if (e.key === 'Escape') { e.preventDefault(); editTaskKey = null; } }}
 											onblur={() => void commitEditTask(task)} />
@@ -482,7 +571,7 @@
 										{/if}
 										<span role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'} class="lp-ink"
 											onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditTask(task); }}
-											onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditTask(task)}>{shown.text}<TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+											onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditTask(task)}><TaskTitle {plugin} text={shown.text} sourcePath={task.path} {readonly} /><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
 										<SubBadge {task} />
 										{#if !readonly && i === d.tasks.length - 1 && d.more > 0}<span class="lp-more" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); cancelWeekTimer(); onWeek?.(d.date); }} onkeydown={() => {}}>+{d.more}</span>{/if}
 									{/if}
@@ -496,6 +585,19 @@
 										onpointerdown={(e) => e.stopPropagation()}
 										onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void commitDraft(true); } if (e.key === 'Escape') { e.preventDefault(); draftDate = null; draftVal = ''; } }}
 										onblur={() => void commitDraft(false)} />
+								</div>
+							{/if}
+							{#if coverAtFoot || showSticker}
+								<!-- 格子底部一行：左边书影音封面章，右边贴纸，并排各自缩放，窄屏也不互相压住 -->
+								<div class="lp-mcell-foot">
+									{#if coverAtFoot}
+										<MediaPosters {plugin} items={dayMedia} max={1} variant="month" {readonly} />
+									{/if}
+									{#if showSticker}
+										<div class="lp-mcell-sticker">
+											<StickerStampStack {plugin} items={dayStickers} size={256} variant="month" fit {readonly} />
+										</div>
+									{/if}
 								</div>
 							{/if}
 						</div>
@@ -513,6 +615,7 @@
 							{:else}
 								<span class="lp-ink">{spanDisplayName(sp.name)}</span>
 							{/if}
+							{#if !sp.contR}<TripPin {plugin} name={sp.name} {readonly} {tick} />{/if}
 						</div>
 					{/each}
 					<!-- 跨天的日程：横跨几格的一条，放在期间下面 -->
@@ -529,7 +632,7 @@
 									onkeydown={(e) => schedKeydown(e, false)} />
 							</div>
 						{:else}
-							{@const lbl = scheduleParts(x.s.title, plugin.projects, plugin.settings.categories)}
+							{@const lbl = scheduleParts(x.s, plugin.projects, plugin.settings.categories)}
 							<div class="lp-sched lp-sbar lp-mbar {schedTone(plugin, x.s.title, x.s.path)}" class:is-cont-l={x.cont} title={readonly ? undefined : `${x.s.start}${x.s.end ? `–${x.s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 								onclick={readonly ? undefined : (e) => { e.stopPropagation(); startEditSched(x.s); }}
 								onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSched(x.s)}
@@ -537,7 +640,7 @@
 								oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, x.s, e, { onEdit: () => startEditSched(x.s) })}
 								use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, x.s, pos, { onEdit: () => startEditSched(x.s) })}
 								style:grid-column={`${x.start + 2} / ${x.end + 3}`} style:grid-row={2 + row.lanes + (pc.length ? 1 : 0) + x.lane}>
-								<b>{x.cont ? '→' : x.s.start}</b><span class="t">{lbl.text}{#if x.s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={x.s.title} name={lbl.project} {readonly} />{/if}
+								<b>{x.cont ? '→' : x.s.start}</b><span class="t"><SchedTitle {plugin} text={lbl.text} link={lbl.link} sourcePath={x.s.path ?? ''} {readonly} />{#if x.s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={x.s} name={lbl.project} {readonly} />{/if}
 							</div>
 						{/if}
 					{/each}
@@ -626,10 +729,10 @@
 				</div>
 				<div class="lp-hab-list">
 				{#each m.habits as h (h.name)}
-					<div class="lp-hab {habitTone(plugin, h)}" role="listitem" style:grid-template-columns={`6.5em repeat(${h.cells.length}, 1fr) 2em`}
+					<div class="lp-hab {habitTone(plugin, h)}" role="listitem" style:grid-template-columns={`6.5em repeat(${h.cells.length}, 1fr) ${habitCountCol}`}
 						oncontextmenu={readonly ? undefined : (e) => habitMenu(plugin, h, e)}
 						use:longpress={readonly ? null : (pos) => habitMenu(plugin, h, pos)}>
-						<span title={h.name}>{h.name}</span>{#each h.cells as c, i (i)}<i class={c}></i>{/each}<span class="c">{h.count}</span>
+						<span title={h.name}>{h.name}</span>{#each h.cells as c, i (i)}<i class={c}></i>{/each}<span class="c" class:is-met={h.target !== undefined && h.count >= h.target}>{h.target !== undefined ? `${h.count}/${h.target}` : h.count}</span>
 					</div>
 				{:else}
 					{#if readonly}

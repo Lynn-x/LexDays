@@ -4,7 +4,8 @@
 	import type LexDaysPlugin from '../../main';
 	import type { Task } from '../../data/index';
 	import { isDone, isOpen } from '../../domain/task';
-	import { numericMonthDay, todayYmd } from '../../domain/dates';
+	import { todayYmd } from '../../domain/dates';
+	import { taskDateLabel } from '../../stores/labels';
 	import { filterTodo, shortcutDate, todoModel } from '../../stores/todo';
 	import { t } from '../../i18n';
 	import { dropOn, isDraggingInboxTask } from '../drag';
@@ -68,7 +69,7 @@
 							<span>{group.title}</span><span class="lp-tdo-n">{done}/{group.rows.length}</span>
 						</div>
 						{#each group.rows.filter((r) => expanded[group.key] || !isDone(r.status)) as task ([task.path, task.line].join('\0'))}
-							<TaskLine {plugin} {task} todo showProject={false} meta={task.date ? numericMonthDay(task.date) : ''} warn={!!task.date && task.date < today && !isDone(task.status)} />
+							<TaskLine {plugin} {task} todo showProject={false} meta={taskDateLabel(task.date, today)} warn={!!task.date && task.date < today && !isDone(task.status)} />
 						{/each}
 						{#if done}
 							<button type="button" class="lp-tdo-more" aria-expanded={!!expanded[group.key]} onclick={() => expanded[group.key] = !expanded[group.key]}>
@@ -101,11 +102,11 @@
 							<span class="lp-tdo-n">{group.rows.length}</span>
 							{#if group.warn}
 								{@const overdue = group.rows.filter((r) => isOpen(r.status))}
-								{#if overdue.length}<button type="button" class="lp-tdo-move" disabled={moving} onclick={() => void moveOverdue(overdue)}>{t('全部改到今天')}</button>{/if}
+								{#if overdue.some(task => plugin.index.canMoveTask(task))}<button type="button" class="lp-tdo-move" disabled={moving} onclick={() => void moveOverdue(overdue)}>{t('全部改到今天')}</button>{/if}
 							{/if}
 						</div>
 						{#each group.rows as task ([task.path, task.line].join('\0'))}
-							<TaskLine {plugin} {task} todo workbench warn={group.warn} meta={task.date && group.key !== 'today' ? numericMonthDay(task.date) : ''} />
+							<TaskLine {plugin} {task} todo workbench warn={group.warn} meta={group.key === 'today' ? '' : taskDateLabel(task.date, today)} />
 						{/each}
 					</section>
 				{/each}
@@ -115,7 +116,7 @@
 					</button>
 					{#if expanded.done}
 						{#each filtered.completed as task ([task.path, task.line].join('\0'))}
-							<TaskLine {plugin} {task} todo meta={task.date ? numericMonthDay(task.date) : ''} />
+							<TaskLine {plugin} {task} todo meta={taskDateLabel(task.date, today)} />
 						{/each}
 					{/if}
 				{/if}

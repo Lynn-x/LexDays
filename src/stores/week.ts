@@ -3,8 +3,8 @@ import type LexDaysPlugin from '../main';
 import type { Task } from '../data/index';
 import type { FileMemo } from '../domain/note';
 import type { Schedule } from '../domain/schedule';
-import { rangeCells, spanCells, type SpanCell } from '../domain/spans';
-import { isMultiDay, scheduleKey } from '../domain/schedule';
+import { rangeCells, spanCells, WEEK_GRID_LAYOUT, WEEK_TIMELINE_LAYOUT, type SpanCell } from '../domain/spans';
+import { effectiveRanges, isMultiDay, scheduleKey } from '../domain/schedule';
 import { weekShare, type TimedCategoryItem } from '../domain/share';
 import { toMinutes } from '../domain/timeline';
 import { listHabits } from '../data/habits';
@@ -62,12 +62,12 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 	const tagsOf = (d: string) => plugin.index.dayInfo(d)?.tags ?? [];
 	const prev = addDays(first, -1), next = addDays(last, 1);
 	// 时间轴：周四和周五之间是中缝；八格：周一 | 周二、周五 | 周六之间是中缝，周三到周四换排要断开
-	const tl = spanCells(dates, tagsOf, s.spanPrefix, prev, next, [], [4]);
-	const grid = spanCells(dates, tagsOf, s.spanPrefix, prev, next, [3], [1, 5]);
+	const tl = spanCells(dates, tagsOf, s.spanPrefix, prev, next, WEEK_TIMELINE_LAYOUT.rowBreaks, WEEK_TIMELINE_LAYOUT.foldCols);
+	const grid = spanCells(dates, tagsOf, s.spanPrefix, prev, next, WEEK_GRID_LAYOUT.rowBreaks, WEEK_GRID_LAYOUT.foldCols);
 	// 跨天的日程：八格里连成一条
 	const multi = new Map<string, Schedule>();
 	for (const d of days) for (const sc of d.schedules) if (isMultiDay(sc)) multi.set(scheduleKey(sc), sc);
-	const sg = rangeCells(dates, [...multi].map(([id, sc]) => ({ id, start: sc.date, end: sc.endDate! })), [3], [1, 5]);
+	const sg = rangeCells(dates, [...multi].map(([id, sc]) => ({ id, start: sc.date, end: sc.endDate! })), WEEK_GRID_LAYOUT.rowBreaks, WEEK_GRID_LAYOUT.foldCols);
 	days.forEach((d, i) => {
 		d.spans = tl.cells[i]!; d.spanGrid = grid.cells[i]!;
 		d.schedGrid = sg.cells[i]!; d.daySchedules = d.schedules.filter((sc) => !isMultiDay(sc)); d.schedMap = multi;
@@ -75,15 +75,16 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 	const schedById = multi;
 	const timed: TimedCategoryItem[] = [];
 	for (const day of days) {
-		for (const sc of day.schedules) {
+		for (const sc of day.schedules) for (const range of effectiveRanges(sc)) {
+			if (day.date > (range.endDate ?? sc.date)) continue;
 			// 每天只累计落在本周的实际钟点；跨天中段按整天算，不按时间轴的可见起点裁切。
-			const startMin = day.date === sc.date ? toMinutes(sc.start) : 0;
-			const endMin = day.date === (sc.endDate ?? sc.date)
-				? (sc.end ? toMinutes(sc.end) : day.date === sc.date ? Math.min(startMin + 60, 1440) : 1440) : 1440;
+			const startMin = day.date === sc.date ? toMinutes(range.start) : 0;
+			const endMin = day.date === (range.endDate ?? sc.date)
+				? (range.end ? toMinutes(range.end) : day.date === sc.date ? Math.min(startMin + 60, 1440) : 1440) : 1440;
 			timed.push({ startMin, endMin, category: plugin.projects.categoryFor(sc.title, s.categories, sc.path) });
 		}
 		for (const task of day.tasks) {
-			if (!task.time) continue;
+			if (!task.time || task.focusRecorded) continue;
 			const startMin = toMinutes(task.time);
 			timed.push({ startMin, endMin: task.end ? toMinutes(task.end) : undefined,
 				category: plugin.projects.categoryFor(task.body, s.categories, task.path) });
@@ -114,9 +115,9 @@ export function weekModel(plugin: LexDaysPlugin, anchor: string, options?: { wee
 }
 
 /** 与 weekModel 相同的 anchor（不是路径）；前端在刷新/翻周时加载，以返回的期望路径校验异步结果。 */
-export function loadWeeklyNote(plugin: LexDaysPlugin, anchor: string, options?: { weekStart?: 0 | 1 }): Promise<WeeklyNoteState> {
+export function loadWeeklyNote(plugin: LexDaysPlugin, anchor: string, options?: { weekStart?: 0 | 1; missing?: string[] }): Promise<WeeklyNoteState> {
 	const mid = weekDays(anchor, options?.weekStart ?? plugin.settings.weekStart)[3]!;
-	return readWeeklyNote(plugin.app, plugin.index, mid);
+	return readWeeklyNote(plugin.app, plugin.index, mid, options?.missing);
 }
 
 /** 「2026 年 11 月 23 日 – 29 日」/「Nov 23 – 29, 2026」；跨月、跨年补上月、年 */

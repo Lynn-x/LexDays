@@ -43,8 +43,8 @@ body {
 .lp-today { --lp-k: var(--lp-side-zoom, 1); }
 .lp-view { --lp-k: var(--lp-main-zoom, 1); }
 /* 联想弹层挂在 body 上：默认 1 倍，定位时从输入框所在处抄 --lp-k 过来（placeSuggestPopup） */
-.lp-pj-suggest, .lp-sub-pop { --lp-k: 1; }
-.lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop {
+.lp-pj-suggest, .lp-sub-pop, .lp-stk-pop, .lp-stk-modal, .lp-hstat-modal { --lp-k: 1; }
+.lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop, .lp-stk-pop, .lp-stk-modal, .lp-stk-calendar, .lp-hstat-modal {
   --lp-fs-1: calc(var(--font-ui-medium) * var(--lp-k));
   --lp-fs-0: calc(var(--lp-fs-1) / var(--lp-r));
   --lp-fs-m1: calc(var(--lp-fs-0) / var(--lp-r));
@@ -88,7 +88,7 @@ body {
   --lp-sticker: 2.8em;     /* 心情简笔画（五年视图） */
   --lp-sticker-sm: 2.15em; /* 心情简笔画紧凑版（月视图日期顶栏右侧） */
 }
-body, .lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop {
+body, .lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop, .lp-stk-pop, .lp-stk-modal, .lp-stk-calendar, .lp-hstat-modal {
   /* 四级字号。同一格里的正文（待办、日程、期间、快速笔记、今日总结、本周重点）跨视图都是 body，
      钟点戳、来源、标签、星期农历这类辅助信息小一档用 meta（12-05 用户：「同一格里面的文本不应当是有大有小」） */
   --lp-t-display: var(--lp-fs-4);      /* 格子日期数字、月视图月份、项目详情的项目名 */
@@ -115,7 +115,7 @@ body, .lp-today, .lp-view, .lp-ptip, .lp-pj-suggest, .lp-sub-pop {
 /* 行首槽：会换行的行，行首的图标、圆点放在和第一行字一样高的槽里居中，换行后仍对第一行的中线 */
 .lp-lead { flex: none; display: inline-flex; align-items: center; justify-content: center; height: calc(var(--lp-lh-body) * 1em); }
 /* lp-tokens:end */
-.lp-view, .lp-today, .lp-tour, .lp-ptip, .lp-dp, .lp-dp-pop, .lp-sub-pop {
+.lp-view, .lp-today, .lp-tour, .lp-ptip, .lp-dp, .lp-dp-pop, .lp-sub-pop, .lp-stk-pop, .lp-stk-modal, .lp-hstat-modal {
   --lp-red: color-mix(in oklab, var(--color-red) 72%, var(--text-normal));
   --lp-blue: color-mix(in oklab, var(--color-blue) 55%, var(--text-muted));
   --lp-accent: var(--interactive-accent);
@@ -146,11 +146,80 @@ body.planner-ink-bold .lp-ink, body.planner-ink-bold .lp-ink-box { -webkit-text-
 /* 输入框：压过 Obsidian 自己 input[type='text'] 的字体和字号 */
 input[type='text'].lp-ink, input[type='text'].lp-ink:focus { font-family: var(--lp-cn-font); font-size: calc(var(--lp-t-body) * var(--lp-ink-k)); }
 body.planner-weekend .lp-view, body.planner-weekend .lp-today { --lp-sun: var(--lp-red); --lp-sat: var(--lp-blue); }
-body.planner-accent-red .lp-view, body.planner-accent-red .lp-today, body.planner-accent-red .lp-actions, body.planner-accent-red .lp-tour, body.planner-accent-red .lp-dp, body.planner-accent-red .lp-dp-pop {
+body.planner-accent-red .lp-view, body.planner-accent-red .lp-today, body.planner-accent-red .lp-actions, body.planner-accent-red .lp-tour, body.planner-accent-red .lp-dp, body.planner-accent-red .lp-dp-pop, body.planner-accent-red .lp-stk-pop, body.planner-accent-red .lp-stk-modal {
   --lp-accent: var(--lp-red); --lp-on-accent: var(--text-on-accent);
   --checkbox-color: var(--lp-accent); --checkbox-color-hover: var(--lp-accent);
   --text-accent: var(--lp-accent); --text-accent-hover: var(--lp-accent);
 }
+
+/* 纸张与表面（#251）：默认 --lp-page 就是主题底色（--background-primary），没装 Style Settings 时和 Obsidian 一模一样。
+   想要手账纸的感觉，在 Style Settings 里选纸色和纸纹；选项只给 body 加类，颜色仍从主题变量调出来。 */
+/* @settings
+
+name: LexDays Paper & Surface / LexDays 纸张与表面
+id: lexdays-paper
+settings:
+    -
+        id: lp-paper
+        title: 纸张底色 / Paper color
+        type: class-select
+        allowEmpty: false
+        default: lp-paper-theme
+        options:
+            -
+                label: 跟随 Obsidian 主题（默认） / Follow theme (default)
+                value: lp-paper-theme
+            -
+                label: 暖白手账纸 / Warm white
+                value: lp-paper-warm
+            -
+                label: 复古米黄纸 / Vintage cream
+                value: lp-paper-cream
+            -
+                label: 自定义 / Custom
+                value: lp-paper-custom
+    -
+        id: lp-paper-custom-bg
+        title: 自定义底色 / Custom paper color
+        type: variable-themed-color
+        format: hex
+        opacity: false
+        default-light: '#fbf8f1'
+        default-dark: '#24231f'
+    -
+        id: lp-paper-texture
+        title: 纸纹 / Paper texture
+        type: class-select
+        allowEmpty: false
+        default: lp-tex-none
+        options:
+            -
+                label: 无（默认） / None (default)
+                value: lp-tex-none
+            -
+                label: 细点阵 / Dot grid
+                value: lp-tex-dots
+            -
+                label: 细横线 / Ruled lines
+                value: lp-tex-lines
+            -
+                label: 纸纤维 / Paper fiber
+                value: lp-tex-fiber
+
+*/
+body.lp-paper-warm :is(.lp-view, .lp-today) { --lp-page: color-mix(in oklab, var(--color-yellow) 5%, var(--background-primary)); }
+body.lp-paper-cream :is(.lp-view, .lp-today) { --lp-page: color-mix(in oklab, var(--color-orange) 11%, var(--background-primary)); }
+body.lp-paper-custom :is(.lp-view, .lp-today) { --lp-page: var(--lp-paper-custom-bg, var(--background-primary)); }
+body:is(.lp-paper-warm, .lp-paper-cream, .lp-paper-custom) .lp-today { background: var(--lp-page); }
+body.lp-tex-dots :is(.lp-view, .lp-today) {
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--text-faint) 45%, transparent) .06em, transparent .09em);
+  background-size: 1.25em 1.25em; }
+body.lp-tex-lines :is(.lp-view, .lp-today) {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--lp-row) - 1px), color-mix(in oklab, var(--lp-line) 75%, transparent) calc(var(--lp-row) - 1px) var(--lp-row)); }
+body.lp-tex-fiber :is(.lp-view, .lp-today) {
+  background-image:
+    repeating-linear-gradient(37deg, color-mix(in oklab, var(--text-faint) 5%, transparent) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-53deg, color-mix(in oklab, var(--text-faint) 4%, transparent) 0 1px, transparent 1px 11px); }
 
 /* 中文和英文二选一，不并排 */
 /* 界面语言由插件设置决定，画面里只有一种文字；这里只剩「月份和星期用手写体」这一个外观开关 */
@@ -168,6 +237,10 @@ body.planner-script .lp-cnw { display: none; }
 .lp-top-title.is-big:has(> .lp-yr-year) { flex: 1 0 auto; }
 .lp-top:has(.lp-top-title.is-big) { min-height: calc(var(--lp-sp-8) + var(--lp-sp-4) + var(--lp-sp-1)); margin-bottom: var(--lp-sp-1); }
 .lp-top .lp-actions { flex: none; margin-left: auto; }
+/* 月 / 年 / 心愿大标题不再缩到 0 压在按钮下面：放不下时按钮整组换到下一行靠右（#165：开着「今天」侧栏的分屏宽度） */
+.lp-top:has(.lp-top-title.is-big) { flex-wrap: wrap; row-gap: var(--lp-sp-1); }
+.lp-top-title.is-big { flex: 1 0 auto; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.lp-top:has(.lp-top-title.is-big) .lp-actions { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 .lp-top .lp-actions .lp-seg { flex: none; white-space: nowrap; margin-right: var(--lp-sp-4); }
 .lp-top .lp-actions .lp-seg:has(+ .lp-wstyle) { margin-right: var(--lp-sp-1); }
 /* ---------- 标题栏里的操作（周 月 年 五年、周样式切换、今天、前后翻） ---------- */
@@ -268,12 +341,78 @@ body .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn:not(.clickable
 }
 .lp-note-inline { font-size: var(--lp-t-body); color: var(--lp-ink-3); margin-left: var(--lp-sp-2); }
 
+/* 专注在工具区显示读数。今天侧栏把时长和动作放到下一行，闲置只留图标。 */
+.lp-timer { --lp-focus-ink: color-mix(in oklab, var(--color-orange) 36%, var(--lp-ink-1)); }
+.lp-timer, .lp-focus-reading, .lp-focus-controls, .lp-focus-modes, .lp-focus-options {
+  display: flex; min-width: 0; align-items: center; gap: var(--lp-sp-1); font-variant-numeric: tabular-nums; }
+.lp-focus-active { border-bottom: var(--border-width) solid var(--color-orange); margin-inline-end: var(--lp-sp-2); }
+.lp-timer button.clickable-icon { display: inline-flex; align-items: center; gap: var(--lp-sp-1); color: var(--lp-ink-2);
+  padding: var(--lp-sp-1); font-size: var(--lp-t-body); line-height: var(--lp-lh-heading); white-space: nowrap; }
+.lp-timer button.clickable-icon:hover { color: var(--lp-ink-1); background: var(--background-modifier-hover); }
+.lp-timer button.clickable-icon:disabled { opacity: var(--lp-dim); }
+.lp-timer .svg-icon { width: var(--lp-ic-lg); height: var(--lp-ic-lg); display: block; }
+.lp-focus-reading { gap: var(--lp-sp-2); color: var(--lp-ink-2); white-space: nowrap; }
+.lp-focus-reading b, .lp-focus-symbol { flex: none; font-size: var(--lp-t-ui); color: var(--lp-focus-ink); }
+.lp-focus-reading b, .lp-focus-title { font-weight: var(--lp-fw-strong); }
+.lp-focus-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--lp-ink-1); }
+.lp-timer > button .lp-focus-title { max-width: 10em; }
+@container (min-width: 80em) { .lp-timer > button .lp-focus-title { max-width: 12em; } }
+.lp-focus-strip { display: block; padding-block: var(--lp-sp-2); border-block: var(--border-width) solid var(--background-modifier-border);
+  margin-top: var(--lp-sp-3); container: lp-strip-timer / inline-size; }
+.lp-focus-strip .lp-focus-reading { font-size: var(--lp-t-ui); }
+.lp-focus-strip .lp-focus-reading b { font-size: var(--lp-t-heading); }
+.lp-focus-options { margin-top: var(--lp-sp-1); justify-content: space-between; flex-wrap: wrap; }
+.lp-timer .lp-focus-modes { flex-wrap: wrap; }
+.lp-focus-modes button.clickable-icon[aria-pressed="true"] { color: var(--lp-focus-ink); font-weight: var(--lp-fw-strong);
+  border-radius: var(--lp-rd-0); box-shadow: inset 0 calc(-1 * var(--border-width)) var(--lp-focus-ink); }
+.lp-focus-options .lp-focus-controls { margin-inline-start: auto; }
+.lp-focus-panel { position: fixed; inset: var(--lp-y) auto auto var(--lp-x); margin: 0; padding: var(--lp-sp-2); box-sizing: border-box;
+  width: min(23em, var(--lp-room)); max-height: var(--lp-space); overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  color: var(--lp-ink-1); background: var(--background-primary); border: var(--border-width) solid var(--background-modifier-border);
+  box-shadow: var(--shadow-s); border-radius: var(--lp-rd-2); font-size: var(--lp-t-body); text-align: start; }
+.lp-focus-panel .lp-focus-modes { justify-content: space-between; margin-block: var(--lp-sp-1); }
+.lp-focus-panel .lp-focus-choice { display: flex; justify-content: flex-start; width: 100%; min-height: var(--lp-row);
+  gap: var(--lp-sp-2); color: var(--lp-ink-1); text-align: start; }
+.lp-focus-choice > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.lp-focus-sub { margin-top: var(--lp-sp-1); padding: var(--lp-sp-2) var(--lp-sp-1) var(--lp-sp-1);
+  border-top: var(--border-width) solid var(--background-modifier-border); font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
+@container lp-strip-timer (max-width: 27em) {
+  .lp-focus-verb { display: none; }
+  .lp-focus-options, .lp-focus-options > div { gap: var(--lp-sp-0); }
+}
+@container lp-strip-timer (max-width: 19em) {
+  .lp-focus-strip .lp-focus-state { display: none; }
+  .lp-focus-options button.clickable-icon { padding-inline: var(--lp-sp-0); }
+}
+@container (max-width: 85em) {
+  .lp-top .lp-timer > button .lp-focus-state { display: none; }
+  .lp-top .lp-timer > button .lp-focus-title { max-width: 6em; }
+}
+@container (max-width: 69em) {
+  .lp-top .lp-timer > button .lp-focus-title, .lp-top .lp-timer > button .lp-focus-symbol { display: none; }
+}
+@container (max-width: 36em) {
+  .lp-top:has(.lp-timer) .lp-actions { min-width: 0; flex: 1; flex-wrap: wrap; justify-content: flex-end; }
+  .lp-top:has(.lp-timer) .lp-top-title { display: none; }
+  .lp-top .lp-focus-active { margin-inline-end: 0; gap: 0; }
+}
+@container (max-width: 26em) {
+  .lp-top .lp-actions:has(.lp-timer) { gap: var(--lp-sp-0); }
+  .lp-top .lp-actions:has(.lp-timer) > .clickable-icon { padding-inline: var(--lp-sp-0); }
+  body .lp-view .lp-top .lp-actions:has(.lp-timer) button.lp-seg-menu:not(.clickable-icon) { font-size: var(--lp-t-body); padding-inline: var(--lp-sp-1); }
+  .lp-top .lp-actions .lp-focus-active { order: 1; flex: 1 0 100%; justify-content: flex-end; }
+  .lp-top .lp-focus-active > button .lp-focus-title { display: block; max-width: 8em; }
+}
+@container (max-width: 12em) {
+  .lp-cell[data-lp-tour="week-focus"] > :is(.lp-mhead, .lp-sec) { flex-wrap: wrap; gap: var(--lp-sp-0); }
+}
+
 /* ---------- 主区 ---------- */
 /* 默认不套框（用户 11-26：直接让月历里的日充满主界面容器，而不是总是创造新框）：内容直接铺在 Obsidian 的视图里，
    左右两页之间只有一道细线。月份索引签放到主区外面（用户 11-26：「我的意思是放外面」）：Obsidian 每个视图都被自己的格子裁掉
    （.workspace-leaf 是 contain:strict、overflow:hidden），主区画不出界，所以由右侧栏「今天」在它的左边沿画，点了翻主区的月；侧栏收起时退回主区右边沿。
    打开「纸页」才画成纸：两页合成一张纸、外面一圈阴影、中缝一道细线。 */
-.lp-view { height: 100%; display: flex; flex-direction: column; padding: var(--lp-sp-3) var(--lp-sp-6) var(--lp-sp-4); background: var(--background-primary); position: relative; font-size: var(--lp-t-body); }
+.lp-view { height: 100%; display: flex; flex-direction: column; padding: var(--lp-sp-3) var(--lp-sp-6) var(--lp-sp-4); background: var(--lp-page); position: relative; font-size: var(--lp-t-body); }
 /* 中缝折痕（设置「中缝折痕」，默认关）：内容撑满主区，不画浮起来的纸（11-26 用户：「为什么不能撑满」）；
    打开时中缝两侧一道很淡的折痕（11-26 用户：「把折痕换成可选项」）。取主题的边框色，不写颜色值。 */
 body.planner-fold .lp-page.is-right::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--lp-sp-6);
@@ -299,12 +438,12 @@ body.planner-accent-red .lp-tabs.is-float { --lp-accent: color-mix(in oklab, var
 /* 格子只画中间的十字线；最上、最下贴着页边，再画一道就成了双线（用户 11-26：去掉这条线）。
    两页八分格行高严格锁死 50/50（minmax(0, 1fr)），单格内纵向裁切不撑高横中线，横向保持 visible 供跨格期间/日程伸出 */
 .lp-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); height: 100%; min-height: 0; }
-.lp-cell { container-type: inline-size; border-top: var(--border-width) solid var(--lp-line); border-left: var(--border-width) solid var(--lp-line); padding: var(--lp-sp-3); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-x: visible; overflow-y: clip; }
+.lp-cell { position: relative; container-type: inline-size; border-top: var(--border-width) solid var(--lp-line); border-left: var(--border-width) solid var(--lp-line); padding: var(--lp-sp-3); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-x: visible; overflow-y: clip; }
 .lp-cell > .lp-dh, .lp-cell > .lp-wextra { flex: none; }
 .lp-grid2 > .lp-cell:nth-child(2n+1) { border-left: none; }
 .lp-grid2 > .lp-cell:nth-child(-n+2) { border-top: none; }
 /* 今天不铺格子底色，只把日期数字放进强调色实心圆（和周时间轴、月视图、侧栏同一种标法；照苹果日历、Google 日历只标日期） */
-.lp-dh { display: flex; align-items: center; gap: var(--lp-sp-2); }
+.lp-dh { display: flex; align-items: center; gap: var(--lp-sp-2); white-space: nowrap; }
 .lp-dnum { font-family: var(--lp-num); font-size: min(var(--lp-t-display), 16cqi); line-height: var(--lp-lh-tight); font-weight: var(--lp-fw-medium); font-variant-numeric: tabular-nums; }
 .lp-dnum.is-sun { color: var(--lp-sun); } .lp-dnum.is-sat { color: var(--lp-sat); } .lp-dnum.is-today { color: var(--lp-accent); }
 .lp-dh .lp-link { text-decoration: none; color: inherit; }
@@ -316,7 +455,7 @@ body.planner-accent-red .lp-tabs.is-float { --lp-accent: color-mix(in oklab, var
 /* 日期右边的星期、农历：缩小一档、两行和日期数字中线对齐、靠右（11-27 用户：「右对齐，且整体变小和数字中心对齐」）；有「今天」时它排在中间 */
 .lp-dh > div { order: 2; margin-left: auto; text-align: right; line-height: var(--lp-lh-heading); }
 .lp-dh .lp-todaytag { order: 1; }
-.lp-dh:has(.lp-todaytag) > div { margin-left: var(--lp-sp-2); }
+.lp-dh:has(.lp-todaytag) > .lp-dh-meta { margin-left: var(--lp-sp-2); }
 .lp-rows { margin-top: var(--lp-sp-4); }
 .lp-row { min-height: var(--lp-row); display: flex; align-items: center; gap: var(--lp-sp-2); font-size: var(--lp-t-body); border-bottom: var(--border-width) solid var(--lp-line); }
 .lp-row .task-list-item-checkbox { margin: 0; flex: none; }
@@ -453,7 +592,9 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-task .task-list-item-checkbox { margin: 0; flex: none; }
 .lp-task .lp-tx { flex: 1; min-width: 0; color: var(--lp-ink-1); }
 .lp-task .lp-meta { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
-.lp-task .lp-meta.is-warn { color: var(--lp-red); }
+.lp-task-date { flex: none; white-space: nowrap; font-family: var(--lp-num); font-size: var(--lp-t-meta);
+  font-variant-numeric: tabular-nums; line-height: var(--lp-lh-body); color: var(--lp-ink-2); }
+.lp-task .lp-meta.is-warn, .lp-task-date.is-warn { color: var(--lp-red); }
 .lp-task.is-moved .lp-meta { color: var(--lp-ink-2); }
 .lp-task.is-done .lp-tx, .lp-task.is-cancel .lp-tx { color: var(--lp-ink-3); text-decoration: line-through; }
 .lp-task.is-hover, .lp-task.is-editing { background: var(--background-modifier-hover); border-radius: var(--lp-rd-1); margin: 0 calc(var(--lp-sp-2) * -1); padding: 0 var(--lp-sp-2); }
@@ -505,14 +646,16 @@ body .lp-today .lp-big button.lp-big-settings:not(.clickable-icon):focus-visible
 .lp-goal .bar i { display: block; height: 100%; border-radius: var(--lp-rd-pill); background: var(--lp-accent); }
 .lp-goal .c { text-align: right; color: var(--lp-ink-2); font-family: var(--lp-num); }
 .lp-goal.is-empty, .lp-goal.is-empty b { color: var(--lp-ink-3); }
-.lp-hab-list { max-height: calc(var(--lp-row-dense) * 5); overflow-y: auto; }
+.lp-hab-list { max-height: calc(var(--lp-row-dense) * 5); overflow-y: auto; scroll-snap-type: y mandatory; }
+.lp-hab-list > .lp-hab { scroll-snap-align: start; }
 .lp-export .lp-hab-list { max-height: none; overflow: visible; }
 .lp-hab { display: grid; grid-template-columns: 6.5em repeat(30, 1fr) 2em; column-gap: var(--lp-sp-0); align-items: center; height: var(--lp-row-dense); font-size: var(--lp-t-body); color: var(--lp-ink-2); }
 .lp-hab > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-hab i { width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; justify-self: center; background: var(--background-modifier-border); }
 .lp-hab i.on { background: var(--lp-pc, var(--lp-accent)); }
 .lp-hab i.fu { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
-.lp-hab .c { text-align: right; font-family: var(--lp-num); }
+.lp-hab .c { text-align: right; font-family: var(--lp-num); white-space: nowrap; }
+.lp-hab .c.is-met { color: var(--lp-pc, var(--lp-accent)); }
 
 /* ---------- 拖动改期（11-26）：侧栏的待办拖到月历的某一天或周视图时间轴的某个钟点 ----------
    原行变淡；目标处出虚线预览，旁边一句「改到……」；松手后底部提示带「撤销」（照 Obsidian 自己的提示条）。 */
@@ -556,7 +699,7 @@ body.planner-span-arrow .lp-span:not(.is-new)::after { content: ""; position: ab
   background:
     linear-gradient(135deg, transparent 50%, var(--text-faint) 50%, var(--text-faint) calc(50% + 1px), transparent calc(50% + 1px)) left / var(--lp-sp-2) var(--lp-sp-2) no-repeat,
     linear-gradient(45deg, transparent calc(50% - 1px), var(--text-faint) calc(50% - 1px), var(--text-faint) 50%, transparent 50%) left / var(--lp-sp-2) var(--lp-sp-2) no-repeat; }
-body.planner-span-arrow .lp-span:not(.is-new) span { position: relative; z-index: 1; padding: 0 var(--lp-sp-2); background: var(--background-primary); }
+body.planner-span-arrow .lp-span:not(.is-new) span { position: relative; z-index: 1; padding: 0 var(--lp-sp-2); background: var(--lp-page, var(--background-primary)); }
 
 /* 周视图格子里的快速笔记（11-26 再改）：紧跟在待办后面往下排（用户：图 1 和谐，钉到格子底部就割裂了）；
    最多占格子五分之二，超出在里面滚动、底边渐隐；不画分隔线；圆点 5px，最新一条用强调色 */
@@ -587,6 +730,10 @@ body .workspace-split.mod-right-split .workspace-leaf-content[data-type="lexdays
 .lp-more-row { display: flex; align-items: center; min-height: var(--lp-row); padding: 0 0 0 calc(var(--lp-box) + var(--lp-sp-2)); font-size: var(--lp-t-body); color: var(--text-accent); cursor: pointer; }
 .lp-empty { display: flex; align-items: center; min-height: var(--lp-row); font-size: var(--lp-t-body); color: var(--lp-ink-3); }
 .lp-empty.is-error { color: var(--text-error); }
+.lp-read-error { display: flex; align-items: center; gap: var(--lp-sp-2); min-width: 0; }
+.lp-read-error > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lp-read-error > button { flex: none; }
+.lp-settings-recovery, .lp-settings-recovery .setting-item-control { flex-wrap: wrap; gap: var(--lp-sp-2); }
 .lp-strip-day, .lp-dh .lp-dnum, .lp-focus-item, .lp-tabs.is-float span, .lp-habit, .lp-sec .lp-act, .lp-tl2-head .lp-act, .lp-add, .lp-send { cursor: pointer; }
 .lp-task .lp-tx { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-habit-ic { display: inline-flex; }
@@ -604,6 +751,23 @@ body .workspace-split.mod-right-split .workspace-leaf-content[data-type="lexdays
 .lp-row input.lp-edit { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: inherit; color: var(--lp-ink-1); }
 .lp-row input.lp-edit:focus { box-shadow: none; }
 .lp-setting-value { font-size: var(--lp-t-body); color: var(--lp-ink-2); }
+.lp-cal-connect .setting-item-info { min-width: 0; max-width: 100%; }
+.lp-cal-connect .setting-item-description[role="alert"] {
+  color: var(--text-normal); white-space: normal; overflow-wrap: anywhere;
+}
+/* iCloud 账号：邮箱和手机号共用一栏，窄窗口里给输入提示和错误留出整行。 */
+.setting-group.lp-icloud-account > .setting-items {
+  container: lp-icloud / inline-size; background: none; border: 0; border-radius: 0;
+}
+.lp-icloud-account .lp-setting-value { white-space: nowrap; }
+.lp-icloud-account .setting-item-control input { width: 21em; max-width: 100%; }
+.lp-icloud-account .setting-item-control input::placeholder { color: var(--text-muted); opacity: 1; }
+@container lp-icloud (max-width: 33em) {
+  .lp-icloud-account .setting-item { --setting-items-padding-y: var(--lp-sp-2); --setting-items-padding-x: var(--lp-sp-2); row-gap: var(--lp-sp-2); }
+  .lp-icloud-account .setting-item:has(input), .lp-icloud-account .lp-cal-connect { flex-direction: column; }
+  .lp-icloud-account .setting-item-control:has(input), .lp-icloud-account .lp-cal-connect .setting-item-control { width: 100%; }
+  .lp-icloud-account .setting-item-control input { width: 100%; }
+}
 /* 底部提示带「撤销」（Gmail、Material Snackbar），样子取 Obsidian 自己的提示（.notice） */
 .lp-toast { position: fixed; left: 50%; bottom: var(--lp-sp-8); transform: translateX(-50%); z-index: var(--layer-notice, 60);
   display: flex; align-items: center; gap: var(--lp-sp-4); max-width: min(46em, 90vw); padding: var(--lp-sp-2) var(--lp-sp-3) var(--lp-sp-2) var(--lp-sp-4);
@@ -615,6 +779,7 @@ body .workspace-split.mod-right-split .workspace-leaf-content[data-type="lexdays
 .lp-top-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-top-title.is-big { overflow: visible; }
 .lp-planner-host .lp-view { overflow-x: auto; }
+.lp-planner-host .lp-view > .lp-top:has(.lp-timer) { position: sticky; left: 0; }
 .lp-planner-host .lp-spread { min-width: 50em; }
 
 .lp-tabs.is-float { font-size: calc(var(--lp-t-body) * var(--lp-main-zoom, 1)); }
@@ -630,7 +795,7 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-today-scroll > .lp-list { flex: 0 1 auto; min-height: var(--lp-row); overflow-y: auto; scrollbar-width: thin; }
 .lp-today-scroll > .lp-list.is-grow { flex: 0 1 auto; }
 
-/* 拖动改期：拖到哪一格，那一格淡淡染上强调色（日记模板设计第八节） */
+/* 拖动改期：拖到哪一格，那一格淡淡染上强调色 */
 .lp-cell.is-drop { background: color-mix(in oklab, var(--lp-accent) 9%, transparent); }
 .lp-task[draggable="true"], .lp-row[draggable="true"], .lp-mt[draggable="true"] { cursor: grab; }
 .lp-row[draggable="true"] .lp-t, .lp-task[draggable="true"] .lp-tx { cursor: pointer; }
@@ -655,7 +820,7 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-cal2::-webkit-scrollbar { display: none; }
 /* 周视图格子里的速记：用完格子剩下的高度，不再限在五分之二（11-26 用户第二次「太丑了」：下面还空着却出了滚动条、最后一条被切） */
 .lp-cell .lp-wmemo { flex: 1 3 auto; max-height: none; min-height: 0; overflow-y: auto; overflow-x: hidden; }
-/* LexDays 里任何能滚的地方都不露滚动条（同一类第二次被纠正，写进 AGENTS.md 第 15 条）：一条规则管全部，不再一处处补 */
+/* LexDays 里任何能滚的地方都不露滚动条 */
 .lp-view *, .lp-view, .lp-today *, .lp-today { scrollbar-width: none; }
 .lp-view *::-webkit-scrollbar, .lp-view::-webkit-scrollbar, .lp-today *::-webkit-scrollbar, .lp-today::-webkit-scrollbar { display: none; }
 
@@ -673,11 +838,11 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
    · 跨天的：接到下一格那头平切、伸进栏缝和下一格接上，名字整段只写一次。颜色走 4 层色 token（.lp-pc-*）。 */
 .lp-wspan { --lp-gap: 0px; position: relative; margin: var(--lp-sp-0) 0; height: var(--lp-row-brush); text-align: center; font-size: var(--lp-t-body); color: var(--lp-ink-1); line-height: var(--lp-row-brush); white-space: nowrap; }
 .lp-wspan > i { display: none; }
-.lp-wspan span { position: relative; z-index: 1; display: inline-block; max-width: calc(100% - 1em); overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 0 .8em; /* lp-allow: 荧光笔里名字到笔头的留白，和笔触一样跟字高走 */ }
+.lp-wspan span { position: relative; z-index: 2; display: inline-block; max-width: calc(100% - 1em); overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 0 .8em; /* lp-allow: 荧光笔里名字到笔头的留白，和笔触一样跟字高走 */ }
 /* 只有一天：只包住字 */
 .lp-wspan.is-one { width: fit-content; max-width: 100%; }
 .lp-wspan.is-one span { max-width: none; }
-.lp-span.lp-hl > span { position: relative; z-index: 1; }
+.lp-span.lp-hl > span { position: relative; z-index: 2; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 .lp-tl2-allday .lp-wspan { --lp-gap: var(--lp-sp-4); }
 /* 一页里连着的几天整截画成一笔（从这截第一天横跨 --lp-cols 栏），其余几天不画，没有接缝、弧度连贯；时间轴、八格都这样 */
 .lp-wspan.is-cont::before { display: none; }
@@ -686,14 +851,14 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-wspan.lp-wspan:not(.is-cont)::before { right: calc(var(--lp-x1) - var(--lp-ext)); }
 /* 跨中缝：笔在折痕上顿一下（11-27 用户：「跨中缝可以细节点，中缝位置加点荧光笔的弧度，歪一点，有水彩深浅加个笔停住时积的深色窄带」）——
    折痕那里一道积墨：来笔那侧深、往后渐淡，比色带高一点、斜一点歪一点，同样的水彩深浅 */
-.lp-wspan.has-fold::after { content: ""; position: absolute; z-index: 0; top: .02em; bottom: .02em; width: .8em;
+.lp-wspan.has-fold::after { content: ""; position: absolute; z-index: 1; pointer-events: none; top: .02em; bottom: .02em; width: .8em;
   left: calc(var(--lp-fk) * 100% + (var(--lp-fk) - 1) * var(--lp-gap) + var(--lp-fold, 0px) / 2 - .45em);
   border-radius: .35em .25em .3em .4em / .5em .4em .45em .5em; /* lp-allow: 中缝积墨的笔触，不规则圆角 */
   background: linear-gradient(90deg, color-mix(in oklab, var(--lp-pc, var(--text-muted)) 36%, transparent) 0 40%, color-mix(in oklab, var(--lp-pc, var(--text-muted)) 16%, transparent) 70%, transparent);
   transform: skewX(-9deg) rotate(-2.5deg);
   filter: var(--lp-marker, url(#lp-marker-0)); }
 /* 名字写在整笔正中 */
-.lp-wspan.is-wide > span { position: absolute; top: 0; left: 0; right: calc(0px - var(--lp-ext)); max-width: none; text-align: center; }
+.lp-wspan.is-wide > span { position: absolute; top: 0; left: 0; right: calc(0px - var(--lp-ext)); max-width: none; text-align: center; pointer-events: none; }
 .lp-tl2-allday .lp-wspan { --lp-fold: calc(var(--lp-sp-6) * 2); }
 /* 八格：相邻两格字区之间隔着 左右内边距 + 一道格线；中缝再加两页的内边距 */
 .lp-cell .lp-wspan { --lp-gap: calc(var(--lp-sp-3) * 2 + var(--border-width)); --lp-fold: calc(var(--lp-sp-3) * 2 + var(--border-width) + var(--lp-sp-6) * 2); }
@@ -706,6 +871,8 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
   padding: var(--lp-sp-3) 0 0; border: 0; border-bottom: var(--border-width) solid var(--background-modifier-border); background: var(--background-primary); }
 /* 设置窗口很窄时（Obsidian 在 400px 以下把设置行改成竖排），页签仍横排、靠左，放不下就换行 */
 .vertical-tab-content .setting-item.lp-settings-tabs { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
+/* 手机上 Obsidian 把设置弹窗里的行一律改竖排（.is-phone .modal .setting-item:not(...)），页签那一行要压回横排，不然五个页签一个占一行（12-22 实渲） */
+.is-phone .modal .setting-item.lp-settings-tabs { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
 .lp-settings-tabs button { position: relative; height: auto; padding: 0 0 var(--lp-sp-3); border: 0; border-radius: 0; background: transparent; box-shadow: none;
   color: var(--lp-ink-2); font-size: var(--lp-t-ui); cursor: pointer; }
 .lp-settings-tabs button:hover { color: var(--lp-ink-1); background: transparent; }
@@ -765,11 +932,19 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
   font-family: var(--lp-num); font-size: var(--lp-t-meta); font-weight: var(--lp-fw-medium); font-variant-numeric: tabular-nums; line-height: var(--lp-lh-body); }
 .lp-tl2-week .lp-tl2-head { border-bottom-color: var(--text-faint); justify-content: space-between; flex-wrap: nowrap; white-space: nowrap; }
 .lp-tl2-week .lp-tl2-head .lp-act { align-self: flex-end; }
+/* 「本周」这一栏太窄（平板竖屏）时，标题和「打开周记」各占一行，不把「本周重点」挤成一个字（审查 C5） */
+@container (max-width: 10em) { .lp-tl2-week .lp-tl2-head { flex-wrap: wrap; white-space: normal; row-gap: var(--lp-sp-0); } }
 .lp-tl2-focus { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--lp-sp-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
 .lp-tl2-focus b { color: var(--lp-accent); font-weight: var(--lp-fw-regular); margin-right: 0; }
 .lp-tl2-week:hover .lp-tl2-focus .lp-add { display: flex; }
+/* 周视图「本周总结」（细线分隔，无左竖色条，无渐隐遮罩；超 6 行静默滚动，导出全展开） */
+.lp-wsum { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; margin-top: var(--lp-sp-3); padding-top: var(--lp-sp-2); border-top: var(--border-width) solid var(--lp-line); }
+.lp-wsum-head { flex: none; font-size: var(--lp-t-meta); color: var(--lp-ink-3); font-weight: var(--lp-fw-medium); line-height: var(--lp-lh-tight); margin-bottom: var(--lp-sp-1); }
+.lp-wsum-body { flex: 0 1 auto; min-height: 0; font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-2); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; max-height: calc(var(--lp-t-body) * var(--lp-lh-body) * 6); cursor: pointer; overflow-wrap: anywhere; }
+.lp-wsum-body::-webkit-scrollbar { display: none; }
+.lp-wsum-body.is-ro { cursor: default; }
 .lp-tl2-habs { margin-top: auto; padding-top: var(--lp-sp-3); border-top: var(--border-width) solid var(--lp-line); }
-.lp-tl2-hab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(7, 1.2em); align-items: center; column-gap: var(--lp-sp-0); font-size: var(--lp-t-body); color: var(--lp-ink-2); line-height: var(--lp-row); }
+.lp-tl2-hab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(7, minmax(0, 1.2em)); align-items: center; column-gap: var(--lp-sp-0); font-size: var(--lp-t-body); color: var(--lp-ink-2); line-height: var(--lp-row); }
 .lp-tl2-hab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-tl2-hab i { justify-self: center; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--background-modifier-border); }
 .lp-tl2-hab i.on { background: var(--lp-pc, var(--lp-accent)); }
@@ -777,11 +952,11 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-tl2-hab.is-head i { width: auto; height: auto; background: none; font-style: normal; font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
 .lp-tl2-allday > .lp-wspan { margin: 0; flex: none; }
 /* 全天区（Item 172）：一层极淡的横格纸纹托底，上下各一道清楚的细线，和下面按钟点排的时间区分开；
-   托底向栏距两边各伸一半，一页里连成一条装帧带。栏头不再画底线，线由全天区的上沿接住 */
+   托底向栏距两边各伸一半，一页里连成一条装帧带；第二层保持透明混合，避免右半页遮挡左半页跨中缝的期间色带。栏头不再画底线，线由全天区的上沿接住 */
 .lp-tl2-day:where(:not(.lp-tl2-week)) > .lp-tl2-head { border-bottom: none; }
 .lp-tl2-day:where(:not(.lp-tl2-week)) > .lp-tl2-allday { border-block: var(--border-width) solid var(--lp-tl-beat);
   background: repeating-linear-gradient(0deg, color-mix(in oklab, var(--text-normal) 2.5%, transparent) 0 1px, transparent 1px 4px),
-    color-mix(in oklab, var(--text-normal) 2%, var(--lp-page, var(--background-primary))); }
+    color-mix(in oklab, var(--text-normal) 2%, transparent); }
 .lp-tl2-day:where(:not(.has-scale, .lp-tl2-week)) > .lp-tl2-allday { margin-left: calc(var(--lp-sp-4) / -2); padding-left: calc(var(--lp-sp-4) / 2); }
 .lp-tl2-day:where(:not(.is-last, .lp-tl2-week)) > .lp-tl2-allday { margin-right: calc(var(--lp-sp-4) / -2); padding-right: calc(var(--lp-sp-4) / 2); }
 /* 栏头（Item 172）：日期数字和「星期 农历」紧挨着左对齐成一组；今天的数字放进实心主题色圆里（白字），栏头本身不铺底色，直接落在纸面上。
@@ -794,10 +969,11 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 /* 本周已过去的日子退后一档，指上去恢复；今天和以后成为主角（照 Notion Calendar）。
    栏头、全天条整体变淡；时间轴上的块不整块变透明（那样会透出整点线、节律线）：块的分类色换成中性灰（--lp-pc），
    三套块样式都按自己的比例把灰调进纸面色，底照旧不透明；里面的字、圆点、图标去饱和、降对比。指上去或选中恢复分类色 */
-.lp-tl2-day.is-past :is(.lp-tl2-head, .lp-tl2-chip, .lp-pj-deadline) { opacity: .65; transition: opacity .15s ease; }
-.lp-tl2-day.is-past:not(:hover) .lp-tl2-b:not(.is-picked, .is-resizing) { --lp-pc: var(--text-muted); --hl-k: .5; }
-.lp-tl2-day.is-past .lp-tl2-b > :is(.lp-tl2-in, input) { filter: grayscale(1) opacity(.75); }
-.lp-tl2-day.is-past:hover :is(.lp-tl2-head, .lp-tl2-chip, .lp-pj-deadline) { opacity: 1; }
+/* 栏头只淡化里面的字，栏头本身不透明：手机上栏头吸顶盖在内容上，整块变淡会透出下面的字（12-23 复核） */
+.lp-tl2-day.is-past :is(.lp-tl2-chip, .lp-pj-deadline), .lp-tl2-day.is-past > .lp-tl2-head > * { opacity: .65; transition: opacity .15s ease; }
+.lp-tl2-day.is-past:not(:hover) .lp-tl2-b:not(.is-picked, .is-resizing, .lp-actual) { --lp-pc: var(--text-muted); --hl-k: .5; }
+.lp-tl2-day.is-past .lp-tl2-b:not(.lp-actual) > :is(.lp-tl2-in, input) { filter: grayscale(1) opacity(.75); }
+.lp-tl2-day.is-past:hover :is(.lp-tl2-chip, .lp-pj-deadline), .lp-tl2-day.is-past:hover > .lp-tl2-head > * { opacity: 1; }
 .lp-tl2-day.is-past:hover .lp-tl2-b > :is(.lp-tl2-in, input), .lp-tl2-day.is-past .lp-tl2-b:is(.is-picked, .is-resizing) > :is(.lp-tl2-in, input) { filter: none; }
 
 /* ---------- 五年视图二版（11-27 用户发的 Analogue Keeper 五年日记内页）----------
@@ -814,6 +990,9 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-fv-yl b { font-family: var(--lp-num); font-size: var(--lp-t-ui); font-weight: var(--lp-fw-strong); font-variant-numeric: tabular-nums; color: var(--lp-ink-2); }
 .lp-fv-yl span { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
 .lp-fv-year.is-now .lp-fv-yl b { color: var(--lp-accent); }
+/* 随便翻一天抽到的那年那天：年份和星期用强调色，年份加下划线 */
+.lp-fv-year.is-picked .lp-fv-yl b, .lp-fv-year.is-picked .lp-fv-yl span { color: var(--lp-accent); }
+.lp-fv-year.is-picked .lp-fv-yl b { text-decoration: underline; text-underline-offset: .2em; }
 .lp-fv-text { flex: 1; min-height: 0; margin-top: var(--lp-sp-1); overflow: hidden; font-family: var(--lp-cn-font); font-size: calc(var(--lp-t-body) * var(--lp-ink-k)); line-height: var(--lp-lh-body); color: var(--lp-ink-1); cursor: pointer; }
 textarea.lp-fv-text { width: 100%; resize: none; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: text; }
 textarea.lp-fv-text:focus { box-shadow: none; }
@@ -833,12 +1012,14 @@ input[type='text'].lp-pending { display: block; width: 100%; height: var(--lp-ro
 input[type='text'].lp-pending:hover, input[type='text'].lp-pending:active, input[type='text'].lp-pending:focus, input[type='text'].lp-pending:focus-visible { box-shadow: none; border: 0; background: transparent; }
 .lp-pending::placeholder { color: var(--lp-ink-3); }
 .lp-wspan.is-new::before { opacity: .68; }
-.lp-wspan > input[type='text'].lp-pending { position: relative; z-index: 2; margin: 0 auto; field-sizing: content; width: auto; min-width: 6em; max-width: 100%; height: var(--lp-row-brush); line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
-.lp-pending-wrap { position: absolute; left: 0; top: 0; height: var(--lp-row-brush); z-index: 2; display: flex; justify-content: center; align-items: center; pointer-events: none; }
+.lp-wspan > input[type='text'].lp-pending { position: relative; z-index: 3; margin: 0 auto; field-sizing: content; width: auto; min-width: 6em; max-width: 100%; height: var(--lp-row-brush); line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
+.lp-pending-wrap { position: absolute; left: 0; top: 0; height: var(--lp-row-brush); z-index: 3; display: flex; justify-content: center; align-items: center; pointer-events: none; }
 .lp-pending-wrap > input[type='text'].lp-pending { pointer-events: auto; field-sizing: content; width: auto; min-width: 6em; max-width: calc(100% - 1.6em); height: var(--lp-row-brush); line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
+.lp-pending-wrap.is-preview { width: 100%; overflow: hidden; color: var(--lp-ink-2); }
+.lp-pending-wrap.is-preview > span { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* 拖选新建期间：内联分类色点快选（周八格 / 周时间轴全天区 / 月视图共用，零浮层） */
 .lp-pending-bar {
-  position: relative; z-index: 2;
+  position: relative; z-index: 3;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--lp-sp-1);
   height: var(--lp-row-brush); max-width: 100%; min-width: 0; margin: 0 auto; padding: 0 var(--lp-sp-1);
   vertical-align: top; box-sizing: border-box;
@@ -926,7 +1107,7 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 }
 .lp-wspan.is-new > span { color: var(--lp-ink-2); }
 .lp-span.is-new > input[type='text'].lp-pending { width: 100%; padding: 0; height: var(--lp-row-dense); line-height: var(--lp-row-dense); }
-.lp-span.lp-hl > input[type='text'].lp-pending { position: relative; z-index: 2; margin: 0 auto; width: 100%; padding: 0; height: var(--lp-row-brush); line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
+.lp-span.lp-hl > input[type='text'].lp-pending { position: relative; z-index: 3; margin: 0 auto; width: 100%; padding: 0; height: var(--lp-row-brush); line-height: var(--lp-row-brush); text-align: center; color: var(--lp-ink-1); }
 .lp-span.lp-hl.is-one > input[type='text'].lp-pending { field-sizing: content; width: auto; min-width: 6em; max-width: 100%; }
 .lp-tl2-allday.is-range { background: color-mix(in oklab, var(--lp-accent) 9%, transparent); }
 .lp-tl2-ghost.is-editing { pointer-events: auto; background: color-mix(in oklab, var(--lp-accent) 10%, var(--background-primary)); }
@@ -950,6 +1131,13 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
   background: var(--lp-pc-bg, color-mix(in oklab, var(--text-muted) 13%, transparent)); }
 .lp-sched.lp-sbar b { flex: none; }
 .lp-sched.lp-sbar .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-pc-ink, var(--lp-ink-1)); }
+.lp-sched.lp-sbar.lp-focus-row { container: lp-event / inline-size; }
+.lp-sched.lp-sbar.lp-focus-row::before { border: none; border-radius: var(--lp-rd-0); }
+.lp-sched.lp-focus-row b, .lp-actual-label { font-size: var(--lp-t-meta); color: var(--lp-ink-2); font-weight: var(--lp-fw-regular); font-variant-numeric: tabular-nums; }
+.lp-actual-label { max-width: 38%; flex: none; overflow: hidden; text-overflow: ellipsis; }
+.lp-sched.lp-focus-row .lp-pdot { margin: 0; flex: none; }
+@container lp-event (max-width: 19em) { .lp-focus-row .lp-plan-end { display: none; } }
+@container lp-event (max-width: 10em) { .lp-focus-row b { display: none; } }
 
 /* 时间轴上的块（日程、带钟点的待办）共用：按起止钟点绝对定位；块自己是尺寸容器，里面的字按块的高度分档排。
    三级字：名字 body + 一级墨；钟点 meta + 二级墨 + 等宽数字；项目、标签、左边的钟点刻度 meta + 三级墨。
@@ -1175,6 +1363,44 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
    行尾日历图标（日历色）占本地日程项目圆点的位置。没有拖动、拉长的手势，鼠标是普通箭头 */
 .lp-ext-ic { display: inline-flex; align-items: center; vertical-align: -.12em; margin-right: var(--lp-sp-1); color: var(--lp-pc, var(--lp-ink-3)); opacity: .75; flex: none; }
 .lp-ext-ic .svg-icon, .lp-ext-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
+/* 同轨叠印。两层是时间轴的直接子项，实测溢出计划框时不受其边界裁切。 */
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-plan { background: transparent; border-radius: var(--lp-rd-0); }
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-plan::before { inset: 0; background: transparent; box-shadow: none; filter: none;
+  border: 1px dashed color-mix(in oklab, var(--lp-ink-2) 72%, transparent); border-radius: var(--lp-rd-0); }
+.lp-tl2-b.lp-sbar.lp-plan .lp-tl2-in { flex-direction: row; align-items: center; padding-block: 0; }
+.lp-plan-hint { display: flex; gap: var(--lp-sp-1); white-space: nowrap; color: var(--lp-ink-2); min-width: 0; max-width: 100%; font-size: var(--lp-t-meta);
+  background: var(--lp-page, var(--background-primary)); }
+.lp-plan-name { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.lp-plan-target { flex: none; }
+/* 先整段收起实做时刻，再收起计划时刻。连名字都放不下时只留虚框。 */
+@container lp-blk (width < 11.5em) { .lp-plan-target { display: none; } }
+@container lp-blk (width < 8em) {
+  .lp-plan-start, .lp-tl2-b.lp-sbar:not(.is-resizing) .lp-sb-head { display: none; }
+  .lp-tl2-b.lp-sbar .lp-tl2-in { padding-inline: var(--lp-sp-1); }
+}
+@container lp-blk (width < 3.5em) {
+  .lp-plan-hint, .lp-tl2-b.lp-sbar:not(.is-editing) .lp-pdot, .lp-tl2-b.lp-sbar .lp-sb-meta { display: none; }
+  .lp-tl2-b.lp-sbar:not(.is-editing) .lp-tl2-in:has(> .lp-pdot) { padding-right: var(--lp-sp-1); }
+}
+@container lp-blk (width < 2.5em) or (height < 1.42em) {
+  .lp-tl2-b.lp-sbar:not(.is-editing) .lp-tl2-in { visibility: hidden; }
+}
+.lp-tl2-b.lp-sbar.lp-actual { z-index: 2; border-radius: var(--lp-rd-0); }
+.lp-tl2-b.lp-sbar.lp-visible-ink { min-height: var(--lp-ink-height); --lp-ink-height: .5em; }
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-visible-ink::before { inset-block: 0; }
+/* 原计划落在实测内的边界只标在两侧留白，不从文字中间穿过。 */
+.lp-actual .lp-plan-edge { position: absolute; inset-inline: 0; pointer-events: none;
+  border-top: 1px dashed color-mix(in oklab, var(--lp-ink-2) 62%, transparent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--lp-sp-1)) 100%, calc(100% - var(--lp-sp-1)) 0, var(--lp-sp-1) 0, var(--lp-sp-1) 100%, 0 100%); }
+.lp-tl2-b.lp-sbar.lp-plan:is(.is-picked, .is-resizing) { z-index: 5; }
+.lp-tl2-b.lp-sbar.lp-plan .lp-rz { z-index: 2; }
+.lp-tl2-b.lp-sbar.lp-actual:is(.is-picked, .is-editing), .lp-tl2-b.lp-sbar.lp-plan.is-editing { z-index: 4; }
+.lp-tl2-b.lp-sbar:is(.lp-actual, .lp-plan).is-editing { min-height: var(--lp-row); background: var(--lp-page, var(--background-primary)); }
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-actual::before { inset: 0; filter: none; border: none; box-shadow: none; border-radius: var(--lp-rd-0);
+  background: color-mix(in oklab, var(--lp-pc, var(--color-orange)) calc(32% + var(--bs-up, 0%)), var(--lp-page, var(--background-primary))); }
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-actual .t { color: var(--lp-ink-1); }
+.lp-tl2-b.lp-sbar.lp-actual > .lp-tl2-in { position: relative; z-index: 1; }
+.lp-tl2-day .lp-tl2-b.lp-sbar.lp-actual b.lp-sb-time { color: var(--lp-ink-2); }
 .lp-tl2-b.is-ext, .lp-tl2-chip.lp-tl2-ext, .lp-sched.is-ext { cursor: default; }
 .lp-tl2-chip.lp-tl2-ext > span { color: var(--lp-ink-2); }
 .lp-sched.lp-sbar.is-ext::before { border-left-width: 0; border-radius: var(--lp-rd-1); }
@@ -1211,14 +1437,14 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 .lp-hv-2 { --lp-marker: url(#lp-marker-2); --lp-w0: .25em; --lp-w1: .5em; --lp-rad: .15em .45em .4em .3em / .2em .55em .5em .35em; --lp-skew: -6deg; --lp-rot: -1deg; }
 .lp-hv-3 { --lp-marker: url(#lp-marker-3); --lp-w0: .36em; --lp-w1: .36em; --lp-rad: .3em .3em .2em .35em / .4em .36em .26em .45em; --lp-skew: 2deg; --lp-rot: .3deg; }
 .lp-wspan:not(.is-blank)::before, .lp-span.lp-hl::before {
-  content: ""; position: absolute; top: .12em; bottom: .12em; left: var(--lp-x0); right: var(--lp-x1); z-index: 0;
+  content: ""; position: absolute; top: .12em; bottom: .12em; left: var(--lp-x0); right: var(--lp-x1); z-index: 1; pointer-events: none;
   border-radius: var(--lp-rad);
   transform: skewX(var(--lp-skew));
+  /* 两头积墨：起笔那道浅一点、收笔那道深一点，里侧边清楚 */
+  /* 上下边缘一圈稍深 */
   background:
-    /* 两头积墨：起笔那道浅一点、收笔那道深一点，里侧边清楚 */
     linear-gradient(90deg, var(--lp-tip0) 0, var(--lp-tip0) var(--lp-w0), transparent calc(var(--lp-w0) + .12em),
       transparent calc(100% - var(--lp-w1) - .12em), var(--lp-tip1) calc(100% - var(--lp-w1)), var(--lp-tip1) 100%),
-    /* 上下边缘一圈稍深 */
     linear-gradient(180deg, var(--lp-rim), transparent 14%, transparent 86%, var(--lp-rim)),
     var(--lp-hl);
   /* 上下边整条一点随机弧度、中间一点点水彩深浅 */
@@ -1228,6 +1454,8 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 /* 跨行/跨周折行延续端：去掉积墨与生硬直切，贴齐格边并以柔和渐隐羽化，与真正起止笔触区分；同行相邻格仍整笔连贯 */
 .lp-wspan:not(.is-start) { --lp-x0: calc(var(--lp-gap) / -2); --lp-w0: 0em; --lp-tip0: transparent; }
 .lp-wspan:not(.is-end) { --lp-x1: calc(var(--lp-gap) / -2); --lp-w1: 0em; --lp-tip1: transparent; }
+.lp-wspan.is-new.is-fold-l { --lp-x0: calc(var(--lp-fold) / -2); }
+.lp-wspan.is-new.is-fold-r { --lp-x1: calc(var(--lp-fold) / -2); }
 .lp-span.lp-hl:not(.is-start) { --lp-x0: calc(var(--lp-sp-1) * -1); --lp-w0: 0em; --lp-tip0: transparent; }
 .lp-span.lp-hl:not(.is-end) { --lp-x1: calc(var(--lp-sp-1) * -1); --lp-w1: 0em; --lp-tip1: transparent; }
 .lp-wspan:not(.is-start)::before, .lp-span.lp-hl:not(.is-start)::before { border-top-left-radius: 0; border-bottom-left-radius: 0; transform: none; }
@@ -1274,9 +1502,7 @@ body .lp-view .lp-pending-bar button.lp-pending-dot.has-label:not(.clickable-ico
 .lp-sched-blank::before { content: "\00a0"; }
 .lp-sbar-wide { --lp-ext: calc((var(--lp-cols, 1) - 1) * 100% + (var(--lp-cols, 1) - 1 - var(--lp-folds, 0)) * var(--lp-gap) + var(--lp-folds, 0) * var(--lp-fold, 0px)); }
 .lp-cell .lp-sbar-wide { --lp-gap: calc(var(--lp-sp-3) * 2 + var(--border-width)); --lp-fold: calc(var(--lp-sp-3) * 2 + var(--border-width) + var(--lp-sp-6) * 2); }
-.lp-sched.lp-sbar.lp-sbar-wide { overflow: visible; }
-.lp-sched.lp-sbar.lp-sbar-wide::before { right: calc(0px - var(--lp-ext)); }
-.lp-sched.lp-sbar.lp-sbar-wide .t { flex: none; overflow: visible; }
+.lp-sched.lp-sbar.lp-sbar-wide { box-sizing: border-box; width: calc(100% + var(--lp-ext)); z-index: 1; }
 .lp-sched.lp-sbar.is-cont-l::before { border-left-color: transparent; }
 .lp-mbar { margin: var(--lp-sp-0) var(--lp-sp-1); }
 
@@ -1856,17 +2082,17 @@ body .lp-slot-pop input[type='text'].lp-slot-hex[aria-invalid='true'] { border-c
 .lp-wmemo .lp-memo-body { cursor: text; }
 /* 文字里的链接：一枚行内引用签。颜色只跟手账强调色走（不用主题的链接色），不画下划线；
    只有左右内边距，上下不占位，不动行高；换行时每一段各自收圆角 */
-.lp-tl-item .lp-link, .lp-wmemo .lp-tl-item .lp-link {
+.lp-tl-item .lp-link, .lp-wmemo .lp-tl-item .lp-link, :is(.lp-wsum-tx, .lp-tsum-tx, .lp-fv-text, .lp-yr-sent) .lp-link {
   --lp-link-ink: color-mix(in oklab, var(--lp-accent) 76%, var(--text-normal));
   padding: 0 var(--lp-sp-1); margin: 0 var(--lp-sp-0); border: var(--border-width) solid transparent; border-radius: var(--lp-rd-1);
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
   background-color: color-mix(in oklab, var(--lp-accent) 8%, transparent);
   color: var(--lp-link-ink); text-decoration: none; cursor: var(--cursor-link);
   transition: color .16s ease, background-color .16s ease, border-color .16s ease; }
-.lp-tl-item .lp-link:hover, .lp-wmemo .lp-tl-item .lp-link:hover {
+.lp-tl-item .lp-link:hover, .lp-wmemo .lp-tl-item .lp-link:hover, :is(.lp-wsum-tx, .lp-tsum-tx, .lp-fv-text, .lp-yr-sent) .lp-link:hover {
   background-color: color-mix(in oklab, var(--lp-accent) 16%, transparent);
   color: color-mix(in oklab, var(--lp-accent) 90%, var(--text-normal)); text-decoration: none; }
-.lp-tl-item .lp-link:focus-visible { outline: var(--border-width) solid var(--lp-accent); outline-offset: 1px; }
+.lp-tl-item .lp-link:focus-visible, :is(.lp-wsum-tx, .lp-tsum-tx, .lp-fv-text, .lp-yr-sent) .lp-link:focus-visible { outline: var(--border-width) solid var(--lp-accent); outline-offset: 1px; }
 /* 签里的小图标：内链在左边一页纸，外链在右上一支箭头；细线、半透明，比字矮，不撑行 */
 .lp-link-ic { width: .85em; height: .85em; fill: none; stroke: currentColor; stroke-width: 1.25;
   stroke-linecap: round; stroke-linejoin: round; opacity: .55; transition: opacity .16s ease; }
@@ -1874,11 +2100,11 @@ body .lp-slot-pop input[type='text'].lp-slot-hex[aria-invalid='true'] { border-c
 .lp-link-ic.is-out { width: .68em; height: .68em; margin-left: var(--lp-sp-0); vertical-align: .16em; }
 .lp-link:hover .lp-link-ic { opacity: .9; }
 /* 目标笔记还没建：去掉底色，换成更淡的虚线细边和偏灰的字，悬停才浮出一点底色 */
-.lp-tl-item .lp-link.is-unresolved, .lp-wmemo .lp-tl-item .lp-link.is-unresolved {
+.lp-tl-item .lp-link.is-unresolved, .lp-wmemo .lp-tl-item .lp-link.is-unresolved, :is(.lp-wsum-tx, .lp-tsum-tx, .lp-fv-text, .lp-yr-sent) .lp-link.is-unresolved {
   background-color: transparent; border-style: dashed;
   border-color: color-mix(in oklab, var(--lp-accent) 34%, transparent);
   color: color-mix(in oklab, var(--lp-accent) 42%, var(--text-muted)); }
-.lp-tl-item .lp-link.is-unresolved:hover, .lp-wmemo .lp-tl-item .lp-link.is-unresolved:hover {
+.lp-tl-item .lp-link.is-unresolved:hover, .lp-wmemo .lp-tl-item .lp-link.is-unresolved:hover, :is(.lp-wsum-tx, .lp-tsum-tx, .lp-fv-text, .lp-yr-sent) .lp-link.is-unresolved:hover {
   background-color: color-mix(in oklab, var(--lp-accent) 8%, transparent);
   border-color: color-mix(in oklab, var(--lp-accent) 55%, transparent); color: var(--lp-link-ink); }
 textarea.lp-memo-edit { width: 100%; min-height: 2.2em; resize: none; padding: var(--lp-sp-0) var(--lp-sp-1); margin-bottom: var(--lp-sp-2);
@@ -1908,7 +2134,8 @@ input.lp-time-field { width: 5.5em; font-family: var(--font-interface); font-var
 
 /* 五年视图：年份可点开原日记，空日占位用最淡字色 */
 .lp-fv-yl.is-link { cursor: pointer; }
-.lp-fv-yl.is-link:hover b { color: var(--lp-accent); }
+/* 触屏点过之后 :hover 会粘住（12-22 真机五年视图 2023 一直是红字）：变强调色的悬停只给有鼠标的设备 */
+@media (hover: hover) { .lp-fv-yl.is-link:hover b { color: var(--lp-accent); } }
 textarea.lp-fv-text::placeholder { color: var(--lp-ink-3); }
 
 /* ---------- 日总结回显与原地编辑（周八格底边 .lp-wsum + 侧栏「今天」.lp-tsum）---------- */
@@ -1941,7 +2168,7 @@ textarea.lp-fv-text::placeholder { color: var(--lp-ink-3); }
   display: flex; align-items: flex-start; gap: var(--lp-sp-2);
   font-size: var(--lp-t-body); color: var(--lp-ink-1); line-height: var(--lp-lh-body); cursor: pointer;
 }
-.lp-tsum:hover .lp-wsum-ic { color: var(--lp-accent); }
+@media (hover: hover) { .lp-tsum:hover .lp-wsum-ic { color: var(--lp-accent); } }
 .lp-tsum-tx {
   flex: 1; min-width: 0;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
@@ -1949,12 +2176,13 @@ textarea.lp-fv-text::placeholder { color: var(--lp-ink-3); }
 }
 
 /* 分点写的今日总结（「- 」开头的几行）：一条一行、前面一个小圆点；五年视图、周八格、侧栏「今天」共用。
+   圆点和有序序号占同一列宽（--lp-sum-mark），混写时正文起点对齐。
    圆点对第一行字的中线：（一行字高 − 圆点高）÷ 2 */
-.lp-sum-li { display: flex; align-items: flex-start; gap: var(--lp-sp-1); line-height: var(--lp-lh-body); }
+.lp-sum-li { --lp-sum-mark: calc(var(--lp-sp-3) + var(--lp-sp-1)); display: flex; align-items: flex-start; gap: var(--lp-sp-1); line-height: var(--lp-lh-body); }
 .lp-sum-li > span { flex: 1; min-width: 0; word-break: break-word; }
 .lp-sum-li.is-bullet::before {
   content: ""; flex: none; width: calc(var(--lp-dot) / 2); height: calc(var(--lp-dot) / 2); border-radius: 50%; background: var(--text-faint);
-  margin: calc((var(--lp-lh-body) * 1em - var(--lp-dot) / 2) / 2) var(--lp-sp-0) 0;
+  margin: calc((var(--lp-lh-body) * 1em - var(--lp-dot) / 2) / 2) calc(var(--lp-sum-mark) - var(--lp-dot) / 2 - var(--lp-sp-0)) 0 var(--lp-sp-0);
 }
 .lp-sum-li.is-sub { padding-left: var(--lp-sp-3); }
 /* 周八格最多露三行、侧栏四行，再多在里面滚 */
@@ -1962,6 +2190,24 @@ textarea.lp-fv-text::placeholder { color: var(--lp-ink-3); }
 .lp-wsum-tx.is-list { max-height: calc(var(--lp-lh-body) * 3em); }
 .lp-tsum-tx.is-list { max-height: calc(var(--lp-lh-body) * 4em); }
 .lp-fv-list { overflow-y: auto; cursor: text; }
+/* 总结里的有序分点、引用、分段、多级缩进：序号用淡墨原样写；引用只缩进、换淡墨，不画竖条也不套框 */
+.lp-sum-li > .lp-sum-no { flex: none; min-width: var(--lp-sum-mark); color: var(--lp-ink-2); font-variant-numeric: tabular-nums; }
+.lp-sum-li.is-quote { padding-left: var(--lp-sp-3); color: var(--lp-ink-2); }
+.lp-sum-li.is-gap { margin-top: var(--lp-sp-1); }
+.lp-sum-li.is-lv2 { padding-left: calc(var(--lp-sp-3) * 2); }
+.lp-sum-li.is-lv3 { padding-left: calc(var(--lp-sp-6) + var(--lp-sp-3)); }
+.lp-sum-li.is-quote.is-sub { padding-left: calc(var(--lp-sp-3) * 2); }
+
+/* 行内 Markdown（总结、快速笔记共用 InlineText）：粗体深墨、删除线淡墨、高亮用 Obsidian 自己的高亮底（主题改了也跟着变）、代码一层极淡墨底；跟主题变量走，浅深色都成立 */
+.lp-md-strong { font-weight: var(--lp-fw-strong); color: var(--lp-ink-1); }
+.lp-md-em { font-style: italic; }
+.lp-md-del { text-decoration: line-through; color: var(--lp-ink-3); }
+.lp-md-mark { padding: 0 var(--lp-sp-0); border-radius: var(--lp-rd-1); color: inherit;
+  background-color: var(--highlight-background, var(--text-highlight-bg));
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.lp-md-code { padding: 0 var(--lp-sp-0); border-radius: var(--lp-rd-1); font-family: var(--font-monospace); font-size: var(--lp-t-meta);
+  color: var(--lp-ink-1); background-color: color-mix(in oklab, var(--text-normal) 6%, transparent);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
 
 /* ---------- 纸面原地书写输入框：彻底清除 Obsidian 默认焦点粗框与阴影（12-01 用户反馈）----------
    覆盖五年视图总结 textarea、周八格/月历/时间轴/侧栏原地编辑 .lp-edit、拖建/改名 .lp-pending、
@@ -2063,11 +2309,12 @@ body .lp-view .lp-sched-edit input.lp-time-input:focus-visible {
   color: var(--lp-ink-1);
 }
 
-/* 顶行面包屑返回与操作按钮（高优先级覆盖 Obsidian 默认 button:not(.clickable-icon)） */
-.lp-pj-top-crumb { display: flex; align-items: center; gap: var(--lp-sp-1); min-width: 0; }
-.lp-pj-top-sep { color: var(--lp-ink-3); flex: none; font-size: var(--lp-t-body); }
-.lp-pj-top-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-ink-1); }
-body .lp-view .lp-top button.lp-pj-back:not(.clickable-icon) {
+/* 顶栏面包屑（项目详情、旅行单篇、书影音分类和作品共用）与右侧文字按钮（今天、随便翻一天、新建、打开原笔记）。
+   高优先级覆盖 Obsidian 默认 button:not(.clickable-icon)，全站一套外形 */
+.lp-crumb { display: flex; align-items: center; gap: var(--lp-sp-1); min-width: 0; }
+.lp-crumb-sep { color: var(--lp-ink-3); flex: none; font-size: var(--lp-t-body); }
+.lp-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-ink-1); }
+body .lp-view .lp-top button.lp-crumb-back:not(.clickable-icon) {
   appearance: none; -webkit-appearance: none;
   display: inline-flex; align-items: center; gap: var(--lp-sp-0); flex: none;
   height: auto; min-height: 0; min-width: 0; margin: 0; padding: var(--lp-sp-1) var(--lp-sp-1) var(--lp-sp-1) var(--lp-sp-0);
@@ -2077,19 +2324,19 @@ body .lp-view .lp-top button.lp-pj-back:not(.clickable-icon) {
   cursor: pointer; white-space: nowrap;
   transition: color .14s ease, background-color .14s ease;
 }
-body .lp-view .lp-top button.lp-pj-back:not(.clickable-icon):hover {
+body .lp-view .lp-top button.lp-crumb-back:not(.clickable-icon):hover {
   color: var(--lp-ink-1);
   background: var(--background-modifier-hover); background-color: var(--background-modifier-hover);
   box-shadow: none;
 }
-body .lp-view .lp-top button.lp-pj-back:not(.clickable-icon):focus-visible {
+body .lp-view .lp-top button.lp-crumb-back:not(.clickable-icon):focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 30%, transparent);
 }
-.lp-pj-back-ic { display: inline-flex; align-items: center; }
-.lp-pj-back-ic .svg-icon, .lp-pj-back-ic svg { width: 1em; height: 1em; }
+.lp-crumb-back-ic { display: inline-flex; align-items: center; }
+.lp-crumb-back-ic .svg-icon, .lp-crumb-back-ic svg { width: 1em; height: 1em; }
 
-body .lp-view .lp-top .lp-actions button.lp-pj-top-btn:not(.clickable-icon) {
+body .lp-view .lp-top .lp-actions button.lp-top-btn:not(.clickable-icon) {
   appearance: none; -webkit-appearance: none;
   display: inline-flex; align-items: center; gap: var(--lp-sp-1); flex: none;
   height: auto; min-height: 0; min-width: 0; margin: 0; padding: var(--lp-sp-1) var(--lp-sp-2);
@@ -2099,28 +2346,28 @@ body .lp-view .lp-top .lp-actions button.lp-pj-top-btn:not(.clickable-icon) {
   cursor: pointer; white-space: nowrap;
   transition: color .14s ease, border-color .14s ease, background-color .14s ease;
 }
-body .lp-view .lp-top .lp-actions button.lp-pj-top-btn:not(.clickable-icon):hover {
+body .lp-view .lp-top .lp-actions button.lp-top-btn:not(.clickable-icon):hover {
   color: var(--lp-ink-1); border-color: var(--background-modifier-border-hover);
   background: var(--background-modifier-hover); background-color: var(--background-modifier-hover);
   box-shadow: none;
 }
-body .lp-view .lp-top .lp-actions button.lp-pj-top-btn.is-primary:not(.clickable-icon) {
+body .lp-view .lp-top .lp-actions button.lp-top-btn.is-primary:not(.clickable-icon) {
   color: var(--lp-accent, var(--interactive-accent));
   border-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 36%, var(--background-modifier-border));
   background: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 8%, transparent);
   background-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 8%, transparent);
 }
-body .lp-view .lp-top .lp-actions button.lp-pj-top-btn.is-primary:not(.clickable-icon):hover {
+body .lp-view .lp-top .lp-actions button.lp-top-btn.is-primary:not(.clickable-icon):hover {
   border-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 56%, var(--background-modifier-border));
   background: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 14%, transparent);
   background-color: color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 14%, transparent);
 }
-body .lp-view .lp-top .lp-actions button.lp-pj-top-btn:not(.clickable-icon):focus-visible {
+body .lp-view .lp-top .lp-actions button.lp-top-btn:not(.clickable-icon):focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--lp-accent, var(--interactive-accent)) 30%, transparent);
 }
-.lp-pj-btn-ic { display: inline-flex; align-items: center; }
-.lp-pj-btn-ic .svg-icon, .lp-pj-btn-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-top-btn-ic { display: inline-flex; align-items: center; }
+.lp-top-btn-ic .svg-icon, .lp-top-btn-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
 
 /* 空库温暖克制空态 */
 .lp-pj-empty {
@@ -2594,10 +2841,15 @@ body .lp-view .lp-pj button.lp-pj-open-toggle.is-active:not(.clickable-icon) {
   font-family: var(--lp-num); font-size: var(--lp-t-body); color: var(--lp-ink-2);
   line-height: var(--lp-row); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.lp-pj-date.is-today { color: var(--lp-accent, var(--interactive-accent)); }
-.lp-pj-date.is-over { color: var(--lp-red); }
+/* 流水账日期头可点：打开那天的日记（和书影音详情的日期头一样） */
+body .lp-view button.lp-pj-date:not(.clickable-icon) { justify-self: start; height: auto; margin: 0; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none;
+  font-family: var(--lp-num); font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); color: var(--lp-ink-2); cursor: pointer; }
+body .lp-view button.lp-pj-date:not(.clickable-icon):hover { background: none; color: var(--interactive-accent); }
+.lp-pj-date.is-today, body .lp-view button.lp-pj-date.is-today:not(.clickable-icon) { color: var(--lp-accent, var(--interactive-accent)); }
+.lp-pj-date.is-over, body .lp-view button.lp-pj-date.is-over:not(.clickable-icon) { color: var(--lp-red); }
 .lp-pj-rows { min-width: 0; }
 .lp-pj-rows .lp-pj-item { border-bottom: 0; min-height: var(--lp-row); }
+.lp-pj-rows .lp-pj-item:has(.lp-task-date) .lp-t { white-space: normal; overflow-wrap: anywhere; }
 .lp-pj-item .lp-t { cursor: pointer; }
 .lp-pj-item .lp-t:hover { color: var(--text-accent); }
 .lp-pj-item .lp-time { margin-right: var(--lp-sp-2); color: var(--lp-ink-2); font-variant-numeric: tabular-nums; }
@@ -2872,7 +3124,7 @@ body .lp-dp-pop button.lp-dp-act:not(.clickable-icon):focus-visible {
 .lp-pj-stalled-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-pj-stalled-meta { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lp-pj-stalled-row.is-over,
-.lp-pj-stalled-row.is-over:hover { color: var(--lp-red); }
+@media (hover: hover) { .lp-pj-stalled-row.is-over:hover { color: var(--lp-red); } }
 .lp-pj-stalled-more {
   font-size: var(--lp-t-meta); color: var(--lp-ink-3); padding: var(--lp-sp-0) 0; cursor: pointer;
 }
@@ -3149,7 +3401,7 @@ body .lp-tour button.lp-tour-btn:not(.clickable-icon):disabled {
   pointer-events: none;
 }
 
-/* 手机端：底部整宽卡片，留 8px 边距与安全区；洞口在下半区时切到顶部贴边；按钮高 ≥ 44px */
+/* 手机端：底部整宽卡片，留 8px 边距与安全区（取 Obsidian 的 --safe-area-inset-*，安卓上 env() 是 0，12-22 真机卡片顶进状态栏）；洞口在下半区时切到顶部贴边；按钮高 ≥ 44px */
 .lp-tour.is-mobile .lp-tour-popover,
 .lp-tour.is-mobile .lp-tour-card {
   left: 8px;
@@ -3160,11 +3412,11 @@ body .lp-tour button.lp-tour-btn:not(.clickable-icon):disabled {
 .lp-tour.is-mobile .lp-tour-card,
 .lp-tour.is-mobile .lp-tour-popover[data-side="bottom"] {
   top: auto;
-  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--lp-sp-2) + var(--lp-safe-bottom));
 }
 .lp-tour.is-mobile .lp-tour-popover[data-side="top"] {
   bottom: auto;
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(var(--lp-sp-2) + var(--lp-safe-top));
 }
 body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   min-height: 44px;
@@ -3637,7 +3889,9 @@ body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) {
   padding-block: var(--lp-sp-2) var(--lp-sp-4); margin-bottom: var(--lp-sp-3);
 }
 .lp-top:has(> .lp-yr-figs) > .lp-top-title { flex: 0 0 auto; }
-.lp-top:has(> .lp-yr-figs) > .lp-actions { margin-left: var(--lp-sp-2); }
+/* 年视图的四个数字排在右区导航左边；导航（周 月 年 五年 项目）始终贴右，切到年视图不左跳 */
+.lp-top:has(> .lp-yr-figs) > .lp-yr-figs { order: 1; }
+.lp-top:has(> .lp-yr-figs) > .lp-actions { order: 2; margin-left: var(--lp-sp-6); }
 .lp-yr-year {
   font: inherit; font-family: var(--lp-yr-serif); font-size: var(--lp-t-display-xxl);
   font-weight: var(--lp-fw-regular); line-height: var(--lp-lh-tight); color: var(--lp-yr-ink);
@@ -3744,7 +3998,7 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
   .lp-yr-month { padding-inline: var(--lp-sp-1); min-height: calc(var(--lp-row) * 4); }
 }
 @container (max-width: 42rem) {
-  .lp-top > .lp-yr-figs { flex: 1 0 100%; justify-content: space-between; }
+  .lp-top:has(> .lp-yr-figs) > .lp-yr-figs { order: 3; flex: 1 0 100%; justify-content: space-between; }
   .lp-top:has(> .lp-yr-figs) > .lp-actions { margin-left: auto; }
   .lp-yr-year { font-size: var(--lp-t-display-xl); }
 }
@@ -3795,7 +4049,6 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 .lp-export-stage .lp-pj-deadline-tx,
 .lp-export-stage .lp-tl2-chip > span.lp-ink,
 .lp-export-stage .lp-tl2-chip .lp-ink,
-.lp-export-stage .lp-tl2-b.lp-sbar .t,
 .lp-export-stage .lp-tl2-tt,
 .lp-export-stage .lp-tl2-tt .lp-ink,
 .lp-export-stage .lp-tl2-hab span,
@@ -3810,14 +4063,88 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 .lp-export-stage .lp-tl2-page { grid-template-rows: auto 1fr calc(var(--lp-row) * 36); }
 .lp-export-stage .lp-tl2-day:not(.lp-tl2-week) { container-type: normal; display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; }
 .lp-export-stage .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head { container-type: inline-size; }
+/* 全年计划本 PDF：顶栏导航 + 右侧月签 + 正文；空白模板只靠细线和留白分区 */
+.lp-export:has(> .lp-yb) { display: flex; flex-direction: column; }
+.lp-yb { flex: 1; display: flex; flex-direction: column; gap: var(--lp-sp-3); height: auto; padding: 0; background: transparent; }
+.lp-yb-nav { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lp-sp-4); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); font-size: var(--lp-t-ui); color: var(--lp-ink-2); }
+.lp-yb-crumbs, .lp-yb-steps { display: flex; align-items: baseline; gap: var(--lp-sp-4); }
+.lp-yb-link { padding: var(--lp-sp-1) 0; }
+.lp-yb-link.is-current { color: var(--lp-ink-1); font-weight: var(--lp-fw-strong); }
+.lp-yb-year { font-family: var(--lp-num); }
+.lp-yb-main { flex: 1; display: flex; gap: var(--lp-sp-4); min-height: 0; }
+.lp-yb-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--lp-sp-3); }
+.lp-yb-body > .lp-export-stage { flex: 1; height: auto; padding: 0; background: transparent; }
+.lp-yb-tabs { list-style: none; margin: 0; padding: 0 0 0 var(--lp-sp-2); display: flex; flex-direction: column; border-left: var(--border-width) solid var(--lp-line); font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-yb-tab { flex: 1; display: flex; align-items: center; padding: 0 var(--lp-sp-1); white-space: nowrap; }
+.lp-yb-tab.is-current { color: var(--lp-accent); font-weight: var(--lp-fw-strong); }
+.lp-yb-title { display: flex; align-items: baseline; gap: var(--lp-sp-3); }
+.lp-yb-week-range { font-size: var(--lp-t-heading); line-height: var(--lp-lh-heading); font-weight: var(--lp-fw-medium); }
+.lp-yb-lu { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-yb-lu.is-term { color: var(--lp-accent); }
+.lp-yb .is-weekend { color: var(--lp-ink-2); }
+.lp-yb-lines {
+  flex: 1; min-height: calc(var(--lp-row) * 3);
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--lp-row) - 1px), var(--lp-line) calc(var(--lp-row) - 1px), var(--lp-line) var(--lp-row));
+}
+/* 年总览：12 个迷你月历 */
+.lp-yb-yeargrid { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, 1fr); gap: var(--lp-sp-6) var(--lp-sp-8); }
+.lp-yb-mini { display: flex; flex-direction: column; gap: var(--lp-sp-2); }
+.lp-yb-mini-head { display: flex; align-items: baseline; gap: var(--lp-sp-2); padding-bottom: var(--lp-sp-1); border-bottom: var(--border-width) solid var(--lp-line); }
+.lp-yb-mini-num { font-family: var(--lp-num); font-size: var(--lp-t-display); line-height: var(--lp-lh-tight); font-weight: var(--lp-fw-medium); }
+.lp-yb-mini-name { font-family: var(--lp-script); font-size: var(--lp-t-body); color: var(--lp-ink-3); }
+.lp-yb-mini-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-size: var(--lp-t-meta); font-family: var(--lp-num); text-align: center; }
+.lp-yb-wd { color: var(--lp-ink-3); font-size: var(--lp-t-meta); text-align: center; }
+.lp-yb-mini-day { padding: var(--lp-sp-1) 0; line-height: var(--lp-lh-body); }
+/* My 100：两栏、带编号的空白行 */
+.lp-yb-wishes { flex: 1; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(50, 1fr); grid-auto-flow: column; column-gap: var(--lp-sp-8); }
+.lp-yb-wish { display: flex; align-items: flex-end; gap: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-yb-wish-num { font-family: var(--lp-num); min-width: 2em; padding-bottom: var(--lp-sp-0); }
+.lp-yb-wish-box { flex: 1; }
+/* 月历：周次 + 7 天，右侧本月目标 */
+.lp-yb-month { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 16em; gap: var(--lp-sp-6); }
+.lp-yb-cal { display: flex; flex-direction: column; }
+.lp-yb-cal-row { flex: 1; display: grid; grid-template-columns: 2.5em repeat(7, minmax(0, 1fr)); border-top: var(--border-width) solid var(--lp-line); }
+.lp-yb-cal-row.is-head { flex: none; border-top: none; padding-bottom: var(--lp-sp-2); }
+.lp-yb-wk { font-size: var(--lp-t-meta); color: var(--lp-ink-3); padding-top: var(--lp-sp-2); }
+.lp-yb-cal-cell { display: flex; align-items: baseline; gap: var(--lp-sp-1); padding: var(--lp-sp-2); border-left: var(--border-width) solid var(--lp-line); }
+.lp-yb-cal-cell.is-out { opacity: var(--lp-dim-out); }
+.lp-yb-cal-n { font-family: var(--lp-num); font-size: var(--lp-t-heading); line-height: var(--lp-lh-tight); }
+.lp-yb-side { display: flex; flex-direction: column; }
+.lp-yb-side > .lp-label { margin-top: 0; }
+/* 周八格：本周重点 + 7 天，两行四列 */
+.lp-yb-week { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 0 var(--lp-sp-6); }
+.lp-yb-wcell { display: flex; flex-direction: column; gap: var(--lp-sp-2); padding: var(--lp-sp-3) 0; border-top: var(--border-width) solid var(--lp-line); }
+.lp-yb-wcell .lp-label { margin-top: 0; }
+.lp-yb-wcell.is-out { opacity: var(--lp-dim-out); }
+.lp-yb-dhead { display: flex; align-items: baseline; gap: var(--lp-sp-2); }
+.lp-yb-dnum { font-family: var(--lp-num); font-size: var(--lp-t-display); line-height: var(--lp-lh-tight); font-weight: var(--lp-fw-medium); }
+.lp-yb-dname { font-size: var(--lp-t-body); color: var(--lp-ink-2); }
 .lp-export-stage .lp-tl2-week { grid-row: 1 / -1; }
 .lp-export-stage .lp-tl2-allday { height: auto; min-height: calc(var(--lp-ad-n, 1) * var(--lp-row-brush) + var(--lp-sp-2)); }
 .lp-export-stage .lp-tl2-chip { height: auto; min-height: var(--lp-row-brush); line-height: var(--lp-lh-body); align-items: flex-start; padding: var(--lp-sp-0) 0; cursor: default; }
 .lp-export-stage .lp-tl2-chip .task-list-item-checkbox { margin-top: var(--lp-sp-0); }
 .lp-export-stage .lp-tl2-body { min-height: calc(var(--lp-row) * 36); cursor: default; }
+.lp-export-stage .lp-tl2-b:is(.lp-plan, .lp-actual) { print-color-adjust: exact; }
+/* 光栅快照序列化后多行 line-clamp 可能失效。图中只放一整行，下面逐条展开。 */
+.lp-export-stage .lp-tl2-b.lp-sbar.lp-actual .t { display: block; white-space: nowrap; text-overflow: ellipsis; min-width: 0; max-width: 100%; }
+@container lp-blk (width < 5em) {
+  .lp-export-stage .lp-tl2-b.lp-sbar.lp-actual .lp-tl2-in { padding-inline: 0; }
+  .lp-export-stage .lp-tl2-b.lp-sbar.lp-actual .lp-pdot { display: none; }
+  .lp-export-stage .lp-tl2-b.lp-sbar.lp-actual .t { text-align: center; }
+}
+.lp-export-stage > .lp-spread.lp-tl2 { flex: 1 0 auto; }
+.lp-export-stage .lp-focus-detail { display: grid; grid-template-columns: 6em minmax(0, 1fr) minmax(0, 42%);
+  gap: var(--lp-sp-3); padding-block: var(--lp-sp-1); border-top: var(--border-width) solid var(--lp-line);
+  line-height: var(--lp-lh-body); font-size: var(--lp-t-body); overflow-wrap: anywhere; break-inside: avoid; }
+.lp-export-stage .lp-focus-detail > :is(:first-child, :last-child) { font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
 .lp-export-stage .lp-tl2-in,
-.lp-export-stage .lp-span,
-.lp-export-stage .lp-wspan span { overflow: hidden !important; }
+.lp-export-stage .lp-span:not(.lp-hl),
+.lp-export-stage .lp-span.lp-hl > span,
+.lp-export-stage .lp-wspan span,
+.lp-export-stage .lp-mbar,
+.lp-export-stage .lp-mbar .t,
+.lp-export-stage .lp-sbar-wide,
+.lp-export-stage .lp-sbar-wide .t { overflow: hidden !important; }
 .lp-export-stage .lp-cal2,
 .lp-export-stage .lp-pj,
 .lp-export-stage .lp-yr { flex: 1; }
@@ -3834,7 +4161,8 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 .lp-export-stage .lp-pj-overview,
 .lp-export-stage .lp-pj-detail { max-width: none; padding-bottom: 0; }
 .lp-export.theme-light { color-scheme: light; background: var(--color-base-00); }
-.lp-export, .lp-export * { overflow: visible !important; max-height: none !important; -webkit-line-clamp: unset !important; }
+/* 普通正文随内容增高。时间轴按钟点定高，保留容器按整行分档的截断与省略号。 */
+.lp-export, .lp-export :where(*:not(.lp-tl2-b.lp-sbar *)) { overflow: visible !important; max-height: none !important; -webkit-line-clamp: unset !important; }
 .lp-export-theme { width: 1em; height: 1em; visibility: hidden; }
 .lp-export-sheet {
   page: lp-export;
@@ -3846,6 +4174,13 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 /* A fitted portrait is already one page. Out-of-flow placement avoids Chromium moving it to a second sheet. */
 .lp-export-sheet-fit.is-portrait { display: block; position: relative; overflow: hidden; }
 .lp-export-sheet-fit.is-portrait > .lp-export-fit { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
+/* 让 Chromium 只按当前切片计算纸面，避免整张快照触发自动缩小或二次分页。 */
+.lp-export-sheet-slice { position: relative; height: var(--lp-export-sheet-height); min-height: 0; contain: strict; overflow: clip; break-inside: avoid; }
+.lp-export-slice {
+  position: absolute; top: 0; left: 50%; width: var(--lp-export-sheet-width); transform-origin: top center;
+  transform: translateX(-50%) scale(var(--lp-export-fit)) translateY(var(--lp-export-offset));
+}
+.lp-export-slice .lp-export-hidden { display: contents; visibility: hidden; }
 .lp-export-sheet:last-child { break-after: auto; }
 .lp-export-sheet.is-portrait { page: lp-export-portrait; }
 @page lp-export { size: A4 landscape; margin: 0; }
@@ -3858,6 +4193,11 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
     position: static; width: max-content; zoom: var(--lp-export-print-scale);
     margin: 0; padding: 0; background: var(--lp-export-paper);
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  /* 取消打印根的布局缩放，按快照原尺寸排字后再把整幅矢量画面缩到 A4。 */
+  .lp-export-slice {
+    zoom: calc(1 / var(--lp-export-print-scale));
+    transform: translateX(-50%) scale(calc(var(--lp-export-fit) * var(--lp-export-print-scale))) translateY(var(--lp-export-offset));
   }
 }
 
@@ -3875,7 +4215,7 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 .lp-tdo-head progress::-webkit-progress-value { background: var(--lp-accent); }
 .lp-tdo-body, .lp-w100-grid { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; border-top: var(--border-width) solid var(--lp-line); }
 .lp-tdo-main { min-width: 0; }
-.lp-tdo-main.is-projects { column-count: 4; column-gap: var(--lp-sp-6); }
+.lp-tdo-main.is-projects { column-count: 4; column-width: 18em; column-gap: var(--lp-sp-6); }
 .lp-tdo-section { display: inline-block; width: 100%; vertical-align: top; break-inside: avoid; }
 .lp-tdo-side { min-width: 0; align-self: stretch; padding-left: var(--lp-sp-6); border-left: var(--border-width) solid var(--lp-line); }
 .lp-tdo-sec { display: flex; align-items: baseline; gap: var(--lp-sp-2); margin: var(--lp-sp-4) 0 var(--lp-sp-1);
@@ -3886,8 +4226,7 @@ body .lp-view .lp-yr button:is(.lp-yr-hab-name,.lp-yr-sent,.lp-yr-empty-act,.lp-
 .lp-tdo-sec.is-today, .lp-tdo-sec.is-today .lp-tdo-sub { color: var(--lp-accent); }
 .lp-tdo-sec.is-warn, .lp-tdo-sec.is-warn .lp-tdo-n { color: var(--lp-red); }
 .lp-tdo .lp-pj-dot { align-self: center; }
-.lp-tdo .lp-task .lp-tx { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.lp-tdo .lp-task .lp-meta { max-width: none; }
+.lp-tdo .lp-task:has(.lp-task-date) .lp-tx { white-space: normal; overflow-wrap: anywhere; }
 body .lp-view .lp-tdo button:not(.clickable-icon, :where(.lp-tdo-board *)),
 body .lp-view .lp-tdo-board button:where(:not(.clickable-icon)) { appearance: none; border: 0; border-radius: var(--lp-rd-0);
   margin: 0; padding: 0; background: transparent; box-shadow: none; min-width: 0; height: auto; font-family: inherit; }
@@ -3910,7 +4249,7 @@ body .lp-view .lp-tdo .lp-tdo-more { display: flex; align-items: center; min-hei
 .lp-tdo-board .lp-task.is-hover { margin: 0; padding: 0; }
 .lp-tdo-board .lp-task .lp-tx, .lp-tdo-board .lp-tdo-pj > span { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 body .lp-view .lp-tdo-board .lp-tdo-pj { max-width: 28%; text-align: start; }
-.lp-tdo-board .lp-meta { font-family: var(--lp-num); }
+.lp-tdo-group { container: lp-todo-group / inline-size; }
 .lp-tdo-board .lp-tdo-n { margin-left: 0; }
 .lp-tdo-composer { display: flex; align-items: center; gap: var(--lp-sp-2); flex-wrap: wrap; min-height: calc(var(--lp-row) + var(--lp-sp-3)); margin: var(--lp-sp-3) 0 var(--lp-sp-2);
   border-bottom: var(--border-width) solid var(--lp-line); }
@@ -3927,9 +4266,12 @@ body .lp-view .lp-tdo-options .lp-tdo-pick { white-space: normal; overflow-wrap:
 body .lp-view .lp-tdo-board .lp-tdo-push button { border-radius: var(--lp-rd-pill); box-shadow: inset 0 0 0 var(--border-width) var(--lp-line); white-space: nowrap; }
 .lp-tdo-row-actions { display: none; }
 .lp-tdo-board .lp-task:is(.is-hover, :focus-within, :has(.lp-dp.is-open)) .lp-tdo-row-actions { display: flex; }
-.lp-tdo-board .lp-task:is(.is-hover, :focus-within, :has(.lp-dp.is-open)):has(.lp-tdo-row-actions) .lp-meta { display: none; }
+@container lp-todo-group (max-width: 30em) {
+  .lp-task { flex-wrap: wrap; }
+  .lp-tdo-row-actions { order: 1; flex-basis: 100%; justify-content: flex-end; }
+}
 .lp-tdo-row-actions .svg-icon { width: var(--lp-ic); height: var(--lp-ic); vertical-align: middle; }
-body .lp-view .lp-tdo-board button:hover { color: var(--lp-accent); }
+@media (hover: hover) { body .lp-view .lp-tdo-board button:hover { color: var(--lp-accent); } }
 body .lp-view .lp-tdo-board .lp-tdo-move { margin-left: auto; font-size: var(--lp-t-meta); color: var(--lp-red); }
 .lp-tdo-filter { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lp-sp-4); }
 body .lp-view .lp-tdo-filter button { padding-block: var(--lp-sp-1); font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
@@ -3940,7 +4282,7 @@ body .lp-view .lp-tdo-board .lp-tdo-fold { justify-content: flex-start; width: 1
 body .lp-view .lp-tdo-board .lp-tdo-project { width: 100%; display: grid; grid-template-columns: var(--lp-dot) minmax(0, 11em) minmax(3em, 1fr) 3.4em;
   gap: var(--lp-sp-2); align-items: center; text-align: start; overflow-wrap: anywhere; white-space: normal; min-height: calc(var(--lp-row) + var(--lp-sp-1)); font-size: var(--lp-t-body); }
 body .lp-view .lp-tdo-project[aria-pressed=true] { background: var(--background-modifier-hover); }
-/* 项目名一行放完，太长才省略，悬停看全名（12-16：「冬季半马体能计划」被挤成两行） */
+/* 项目名一行放完，太长才省略，悬停看全名 */
 .lp-tdo-project > .lp-tdo-project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-tdo-project > :last-child { text-align: end; font-variant-numeric: tabular-nums; color: var(--lp-ink-2); font-size: var(--lp-t-meta); }
 .lp-tdo-project progress { appearance: none; width: 100%; height: var(--lp-sp-1); border: 0; }
@@ -3949,6 +4291,11 @@ body .lp-view .lp-tdo-project[aria-pressed=true] { background: var(--background-
 @media (hover: none) {
   .lp-tdo-board .lp-task .lp-tdo-row-actions { display: flex; }
   .lp-tdo-board .lp-task { flex-wrap: wrap; }
+  /* 触屏（12-22 真机：每条下面一行「改期 / 项目 / …」，列表高了一倍）：只在行尾留「…」，点一下直接出菜单（菜单里有改日期、归到项目）；
+     不再靠得到焦点展开一排按钮，那样第一下点不出菜单（审查 B2） */
+  .lp-tdo-board .lp-task .lp-tdo-row-actions { order: 0; flex-basis: auto; }
+  .lp-tdo-board .lp-task .lp-tdo-row-actions > :not(:last-child) { display: none; }
+  body .lp-view .lp-tdo-board .lp-tdo-row-actions > button:last-child { min-width: var(--lp-touch); min-height: var(--lp-row); }
 }
 @container (max-width: 61em) {
   .lp-tdo-board { display: block; overflow: auto; }
@@ -4031,3 +4378,1238 @@ body .lp-view .lp-tdo-composer.is-sub .lp-tdo-plus { opacity: var(--lp-dim); }
   border-radius: var(--lp-rd-2); background-color: var(--background-primary); box-shadow: var(--shadow-s); }
 body .lp-sub-pop input.lp-sub-pop-in { width: 16em; height: auto; padding: var(--lp-sp-1) var(--lp-sp-2); border: 0; box-shadow: none; background: transparent;
   font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-1); }
+
+/* ---------- Item 217：照片贴纸（仅用主题变量与角色变量，零硬编码色值） ---------- */
+.lp-stk-file-input { display: none; }
+
+/* 左上来光。贴边的细影留住白边，投影向右下散开。字号与贴纸尺寸只影响距离。 */
+.lp-stk-wrap {
+  --lp-stk-lift: .065em;
+  --lp-stk-rim: color-mix(in oklab, var(--text-normal) 16%, transparent);
+  --lp-stk-contact: color-mix(in oklab, var(--text-normal) 15%, transparent);
+  --lp-stk-pen: color-mix(in oklab, var(--text-normal) 44%, transparent);
+  --lp-stk-shade: color-mix(in oklab, var(--background-modifier-box-shadow) 72%, transparent);
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; user-select: none; line-height: var(--lp-lh-tight); vertical-align: middle;
+}
+body :is(.lp-view, .lp-today, .lp-stk-pop, .lp-stk-modal) button.lp-stk-wrap.is-btn {
+  appearance: none; background: transparent; border: 0; box-shadow: none;
+  padding: 0; margin: 0; min-width: 0; min-height: 0; font-size: var(--lp-t-body); cursor: pointer;
+}
+button.lp-stk-wrap.is-btn:focus-visible { outline: var(--border-width) solid var(--lp-accent); border-radius: var(--lp-rd-1); }
+
+.theme-dark .lp-stk-wrap {
+  --lp-stk-rim: var(--background-modifier-box-shadow);
+  --lp-stk-contact: var(--background-modifier-box-shadow);
+  --lp-stk-pen: var(--background-modifier-box-shadow);
+}
+.lp-stk-wrap:is(.is-sm, .is-xs) { --lp-stk-lift: .04em; }
+.lp-stk-modal .lp-stk-wrap { --lp-stk-lift: .095em; }
+
+.lp-stk-img, .lp-stk-pcut, .lp-stk-pstroke {
+  --lp-stk-near: drop-shadow(calc(var(--lp-stk-lift) * .24) var(--lp-stk-lift) var(--lp-stk-lift) var(--lp-stk-contact));
+  --lp-stk-far: drop-shadow(calc(var(--lp-stk-lift) * .55) calc(var(--lp-stk-lift) * 2) calc(var(--lp-stk-lift) * 2.25) var(--lp-stk-shade));
+  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+}
+.lp-stk-img {
+  filter: drop-shadow(0 0 .035em var(--lp-stk-rim)) var(--lp-stk-near) var(--lp-stk-far);
+}
+.lp-stk-img.is-original { filter: var(--lp-stk-near) var(--lp-stk-far); }
+.lp-stk-img.is-placeholder { filter: none; opacity: var(--lp-dim); border-radius: var(--lp-rd-1); }
+
+/* 铅笔圈贴纸面，主体与笔迹各自投影，保留中间的透纸留白。 */
+.lp-stk-pstroke, .lp-stk-pcut { position: absolute; inset: 0; user-select: none; }
+.lp-stk-pstroke {
+  z-index: 1;
+  filter: drop-shadow(0 0 .04em var(--lp-stk-pen)) var(--lp-stk-near);
+}
+.lp-stk-pcut { z-index: 2; filter: var(--lp-stk-near) var(--lp-stk-far); }
+.lp-stk-wrap .lp-stk-arc { z-index: 3; }
+
+.lp-stk-empty {
+  display: block; width: 100%; height: 100%; min-width: 1.6em; min-height: 1.6em;
+  border-radius: var(--lp-rd-1); background: var(--background-secondary);
+}
+
+.lp-stk-arc {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  overflow: visible; pointer-events: none;
+}
+.lp-stk-arc text {
+  fill: var(--text-muted); text-anchor: middle; dominant-baseline: alphabetic;
+}
+
+/* 贴纸堆叠与 +n 角标 */
+.lp-stk-stack { display: inline-flex; align-items: flex-end; }
+.lp-stk-stack.is-readonly { pointer-events: none; }
+/* 日历里的贴纸栈继承外层的透传，只有照片与数量按钮接收指针。 */
+.lp-stk-stack > button { pointer-events: auto; }
+
+/* A square contains all aspect ratios, including the matching SVG overlay. */
+.lp-stk-stack .lp-stk-wrap, .lp-stk-editor-stage { --lp-stk-factor: .79; }
+.lp-stk-wrap[data-scale="sm"], .lp-stk-editor-stage[data-scale="sm"] { --lp-stk-factor: .54; }
+.lp-stk-wrap[data-scale="lg"], .lp-stk-editor-stage[data-scale="lg"] { --lp-stk-factor: 1; }
+.lp-stk-stack.is-week .lp-stk-wrap {
+  --lp-stk-length: calc(var(--lp-stk-side, 12em) * var(--lp-stk-factor));
+  --lp-stk-lift: clamp(.045em, calc(var(--lp-stk-length) * .008), .09em);
+  width: var(--lp-stk-length); height: var(--lp-stk-length);
+}
+.lp-stk-stack.is-week .lp-stk-arc text { fill: var(--lp-ink-1); }
+.lp-stk-stack.is-week .lp-stk-wrap + .lp-stk-wrap { margin-left: calc(var(--lp-sp-3) * -1); }
+
+.lp-stk-stack.is-badge { align-items: center; }
+.lp-stk-stack.is-badge:not(.is-fitted) .lp-stk-wrap { width: 1.75em; height: 1.75em; }
+.lp-stk-stack.is-fitted { width: 100%; min-width: 0; justify-content: flex-end; font-size: var(--lp-t-body); }
+.lp-stk-stack.is-fitted .lp-stk-wrap { width: var(--lp-stk-first); height: var(--lp-stk-first); }
+.lp-stk-stack.is-fitted .lp-stk-wrap + .lp-stk-wrap { width: var(--lp-stk-second); height: var(--lp-stk-second); }
+
+.lp-stk-stack.is-year .lp-stk-wrap {
+  width: calc(1em + 1.4em * var(--lp-stk-factor)); height: calc(1em + 1.4em * var(--lp-stk-factor));
+}
+.lp-stk-stack.is-year .lp-stk-wrap + .lp-stk-wrap { margin-left: calc(var(--lp-sp-1) * -1); }
+
+.lp-stk-stack.is-today { flex-wrap: wrap; gap: var(--lp-sp-3); align-items: flex-end; padding-top: var(--lp-sp-3); }
+.lp-stk-stack.is-today .lp-stk-wrap {
+  width: calc(8em * var(--lp-stk-factor)); height: calc(8em * var(--lp-stk-factor));
+}
+
+.lp-stk-count,
+body :is(.lp-view, .lp-today) button.lp-stk-count {
+  font-size: var(--lp-t-meta); line-height: var(--lp-lh-tight); font-weight: var(--lp-fw-medium);
+  color: var(--lp-ink-2); background: var(--lp-page);
+  border: var(--border-width) solid var(--lp-line); border-radius: var(--lp-rd-pill);
+  padding: var(--lp-sp-0) var(--lp-sp-1); margin-left: var(--lp-sp-1);
+  height: auto; min-height: 0; min-width: 0; box-shadow: none;
+  position: relative; z-index: 3; flex: none; cursor: pointer;
+}
+
+/* 周八格落位与日期栏退让角标（待办/日程保持 100% 满宽，不缩进） */
+.lp-dh:has(.lp-dh-right) { flex-wrap: wrap; }
+.lp-dh > .lp-dh-right {
+  order: 3; margin-left: 0; display: flex; align-items: center; flex: 1 0 2.25em; min-width: 0; max-width: 6.5em;
+  pointer-events: none;
+}
+@container (max-width: 13em) {
+  .lp-dh:has(.lp-dh-right) { gap: var(--lp-sp-1); }
+  .lp-dh:has(.lp-dh-right) .lp-dnum.is-today { margin-inline: 0; min-width: 1.5em; text-align: center; }
+  .lp-dh:has(.lp-dh-right) > .lp-dh-meta { margin-left: auto; }
+}
+.lp-wcell-stickers {
+  position: absolute; right: var(--lp-sp-4); display: flex; align-items: flex-end;
+  pointer-events: none; z-index: 2;
+}
+
+/* 时间轴栏头贴纸角标：宽列完整展示，中档（如 1024px）仅留单枚小贴纸（点击仍展开全部），窄列隐藏以免切半或挤折星期/农历 */
+.lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > .lp-tl2-stk {
+  flex: none; overflow: visible; flex-wrap: nowrap;
+}
+.lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > .lp-tl2-stk .lp-stk-stack { flex: none; }
+@container (max-width: 9.5em) {
+  .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head { gap: var(--lp-sp-1); }
+  .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > .lp-tl2-stk .lp-stk-wrap { width: 1.5em; height: 1.5em; }
+  .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > .lp-tl2-stk .lp-stk-count { display: none; }
+}
+@container (max-width: 7.2em) {
+  .lp-tl2-day:not(.lp-tl2-week) > .lp-tl2-head > .lp-tl2-stk { display: none; }
+}
+
+/* 月视图格子底部右侧流式落位 */
+.lp-mrow .dc { position: relative; }
+.lp-mrow .dc.has-foot { display: flex; flex-direction: column; }
+.lp-mcell-sticker {
+  margin-top: auto; align-self: stretch; padding-top: var(--lp-sp-1); flex: none;
+  display: flex; align-items: flex-end; z-index: 2; pointer-events: none;
+}
+
+/* 年视图月格底部右侧 */
+.lp-yr-stickers {
+  margin-top: auto; padding-top: var(--lp-sp-1);
+  display: flex; align-items: flex-end; justify-content: flex-end;
+}
+
+/* 今日侧栏贴纸小节 */
+.lp-today-stickers { margin-top: var(--lp-sp-3); }
+.lp-today.is-drop { outline: var(--border-width) solid var(--lp-accent); outline-offset: -2px; }
+
+/* 选图浮层 */
+.lp-stk-pop {
+  position: fixed; z-index: var(--layer-menu);
+  background: var(--background-primary);
+  border: var(--border-width) solid var(--background-modifier-border-hover, var(--background-modifier-border));
+  border-radius: var(--lp-rd-2); box-shadow: var(--shadow-s);
+  padding: var(--lp-sp-3); color: var(--text-normal); font-family: var(--font-interface);
+  font-size: var(--lp-t-body); line-height: var(--lp-lh-body);
+}
+.lp-stk-picker { width: 22em; max-width: calc(100vw - var(--lp-sp-4)); }
+.lp-stk-picker:has(> .lp-stk-picker-body.is-empty) { width: max-content; min-width: 15em; }
+
+.lp-stk-picker-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--lp-sp-2);
+  font-size: var(--lp-t-meta); font-weight: var(--lp-fw-strong);
+  color: var(--lp-ink-2); margin-bottom: var(--lp-sp-2);
+}
+.lp-stk-picker-head > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lp-stk-picker-empty { font-weight: var(--lp-fw-regular); color: var(--lp-ink-3); }
+.lp-stk-picker-body.is-empty > .lp-stk-picker-head { margin-bottom: 0; }
+body .lp-stk-pop button.lp-stk-picker-add {
+  flex: none; display: inline-flex; align-items: center; gap: var(--lp-sp-0);
+  font-size: var(--lp-t-meta); font-weight: var(--lp-fw-regular); line-height: var(--lp-lh-body);
+  color: var(--text-accent); white-space: nowrap;
+  background: transparent; border: 0; box-shadow: none;
+  padding: var(--lp-sp-0) var(--lp-sp-1); margin: 0 calc(var(--lp-sp-1) * -1) 0 0;
+  height: auto; min-height: 0; border-radius: var(--lp-rd-1); cursor: pointer;
+}
+body .lp-stk-pop button.lp-stk-picker-add:hover { background: var(--background-modifier-hover); }
+.lp-stk-picker-add > span:first-child,
+.lp-stk-picker-model > span:first-child { display: inline-flex; align-items: center; }
+.lp-stk-picker-add svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-stk-picker-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--lp-sp-1); margin-bottom: var(--lp-sp-2);
+}
+.lp-stk-pick { position: relative; }
+body .lp-stk-pop button.lp-stk-pick-edit {
+  position: absolute; bottom: var(--lp-sp-1); right: var(--lp-sp-1);
+  width: var(--lp-hit); height: var(--lp-hit); padding: 0; border: 0; box-shadow: var(--shadow-s);
+  background: var(--lp-page); color: var(--lp-ink-1); border-radius: var(--lp-rd-1);
+}
+.lp-stk-pick-edit span { display: flex; }
+.lp-stk-pick-edit svg { width: var(--lp-ic); height: var(--lp-ic); }
+body .lp-stk-pop button.lp-stk-thumb {
+  position: relative; width: 100%; aspect-ratio: 1 / 1; padding: 0; margin: 0; height: auto;
+  border-radius: var(--lp-rd-1); overflow: hidden; box-shadow: none;
+  border: var(--border-width) solid var(--lp-line); background: var(--background-secondary); cursor: pointer;
+}
+.lp-stk-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lp-stk-thumb.is-picked { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.lp-stk-thumb-mark {
+  position: absolute; top: var(--lp-sp-0); right: var(--lp-sp-0);
+  width: 1.25em; height: 1.25em; border-radius: 50%;
+  background: var(--interactive-accent); color: var(--text-on-accent);
+  display: flex; align-items: center; justify-content: center;
+}
+.lp-stk-thumb-mark svg { width: 0.75em; height: 0.75em; }
+
+.lp-stk-picker-note { margin-bottom: 0; }
+.lp-stk-picker-note input[type="text"] {
+  width: 100%; font-size: var(--lp-t-meta); border-radius: var(--lp-rd-1);
+}
+.lp-stk-picker-sep {
+  height: var(--border-width); background: var(--lp-line);
+  margin: var(--lp-sp-2) calc(var(--lp-sp-3) * -1);
+}
+body .lp-stk-pop button.lp-stk-picker-model {
+  width: 100%; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--lp-sp-1); font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--text-accent);
+  white-space: nowrap; background: transparent; border: 0; box-shadow: none;
+  padding: var(--lp-sp-0) 0 0; height: auto; min-height: 0; cursor: pointer;
+}
+.lp-stk-picker-model svg { width: var(--lp-ic); height: var(--lp-ic); }
+
+/* One Obsidian modal, with the same paper and zoom as the planner. */
+.modal.lp-stk-modal {
+  width: 44em; max-width: calc(100vw - var(--lp-sp-4)); max-height: calc(100dvh - var(--lp-sp-4));
+  padding: var(--lp-sp-4) var(--lp-sp-6) var(--lp-sp-6); font-size: var(--lp-t-ui);
+  background: var(--lp-page);
+}
+.lp-stk-modal .modal-content { padding: 0; margin: 0; }
+.lp-stk-modal .modal-header, .lp-stk-modal .modal-title { margin: 0; padding: 0; }
+.lp-stk-modal .modal-title { font-size: var(--lp-t-ui); font-weight: var(--lp-fw-strong); }
+.lp-stk-modal:has(.lp-stk-viewer) :is(.modal-header, .modal-title) { display: none; }
+.lp-stk-modal .modal-close-button { top: var(--lp-sp-3); right: var(--lp-sp-3); }
+.lp-stk-viewer-head {
+  display: flex; align-items: center; gap: var(--lp-sp-2); padding-right: var(--lp-sp-8);
+}
+body .lp-stk-modal button.lp-stk-date, body .lp-stk-modal button.lp-stk-action {
+  height: auto; padding: var(--lp-sp-1); box-shadow: none; border: 0; background: transparent;
+  font-size: var(--lp-t-ui); color: var(--lp-ink-2); cursor: pointer;
+}
+body .lp-stk-modal button.lp-stk-date {
+  margin-right: auto; padding-left: 0; color: var(--lp-ink-1); font-weight: var(--lp-fw-medium);
+}
+body .lp-stk-modal button.lp-stk-date:hover { text-decoration: underline; }
+body .lp-stk-modal button.lp-stk-action:hover { color: var(--text-accent); background: var(--background-modifier-hover); }
+.lp-stk-gallery { position: relative; }
+.lp-stk-slides {
+  position: relative; height: min(59dvh, 34em, 90vw); overflow: hidden; user-select: none;
+}
+.lp-stk-slides.is-draggable { touch-action: pan-y pinch-zoom; cursor: grab; }
+.lp-stk-slides.is-dragging { cursor: grabbing; }
+.lp-stk-slide {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  padding-top: var(--lp-sp-6); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lp-stk-slides:not(.is-dragging) .lp-stk-slide { transition: transform 240ms ease-out; }
+}
+.lp-stk-slide .lp-stk-wrap {
+  width: min(46dvh, 26em, 60vw); height: min(46dvh, 26em, 60vw);
+}
+.lp-stk-modal .lp-stk-arc text { fill: var(--lp-ink-1); }
+body .lp-stk-modal :is(button.lp-stk-prev, button.lp-stk-next) {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: var(--lp-hit); height: var(--lp-hit); font-size: var(--lp-t-heading); color: var(--lp-ink-2);
+}
+.lp-stk-modal button.lp-stk-prev { left: 0; }
+.lp-stk-modal button.lp-stk-next { right: 0; }
+.lp-stk-modal :is(.lp-stk-prev, .lp-stk-next):disabled { opacity: var(--lp-dim-out); }
+.lp-stk-pages {
+  font-size: var(--lp-t-body); font-variant-numeric: tabular-nums; text-align: center; color: var(--lp-ink-2);
+}
+
+/* Large unframed preview. Refine temporarily replaces the ordinary controls. */
+.lp-stk-editor-canvas {
+  --lp-preview: min(48dvh, 27em, 80vw);
+  position: relative; height: var(--lp-preview); display: grid; place-items: center;
+}
+.lp-stk-editor-stage { padding-top: var(--lp-sp-6); display: flex; }
+.lp-stk-editor-stage .lp-stk-wrap {
+  --lp-preview-side: calc(var(--lp-preview) * (.48 + .24 * var(--lp-stk-factor)));
+  width: var(--lp-preview-side); height: var(--lp-preview-side);
+}
+body .lp-stk-modal button.lp-stk-refine, .lp-stk-error {
+  position: absolute; right: 0; bottom: var(--lp-sp-2); display: flex; gap: var(--lp-sp-1);
+  align-items: center; font-size: var(--lp-t-body);
+}
+.lp-stk-refine span { display: flex; }
+.lp-stk-refine svg { width: var(--lp-ic-lg); height: var(--lp-ic-lg); }
+.lp-stk-surface { position: relative; display: flex; max-width: 100%; }
+.lp-stk-surface canvas {
+  display: block; max-width: 100%; max-height: calc(var(--lp-preview) - var(--lp-sp-4));
+  color: var(--lp-accent); touch-action: none; cursor: none;
+}
+.lp-stk-brush-ring {
+  position: absolute; border-radius: 50%; transform: translate(-50%, -50%);
+  border: var(--border-width) solid var(--lp-accent);
+  background: color-mix(in oklab, var(--lp-accent) 12%, transparent); pointer-events: none;
+}
+.lp-stk-toolbar, .lp-stk-editor-fields {
+  border-top: var(--border-width) solid var(--lp-line); padding-top: var(--lp-sp-4);
+  display: flex; gap: var(--lp-sp-3); font-size: var(--lp-t-body);
+}
+.lp-stk-editor-fields { flex-direction: column; }
+.lp-stk-toolbar, .lp-stk-options {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--lp-sp-2);
+}
+.lp-stk-choice, .lp-stk-field, .lp-stk-brush-size {
+  display: flex; align-items: center; gap: var(--lp-sp-2); color: var(--lp-ink-2);
+}
+.lp-stk-field > span { min-width: 6.25em; }
+.lp-stk-field input:is([type="range"], [type="text"]) { flex: 1; min-width: 0; margin: 0; font-size: var(--lp-t-body); }
+.lp-stk-brush-size input[type="range"] { width: 7em; }
+.lp-stk-seg {
+  display: inline-flex; align-items: center; background: var(--background-modifier-hover);
+  border-radius: var(--lp-rd-1); padding: var(--lp-sp-0); gap: var(--lp-sp-0);
+}
+body .lp-stk-modal .lp-stk-seg button {
+  min-width: 2.25em; padding: var(--lp-sp-1) var(--lp-sp-2); height: auto;
+  font-size: var(--lp-t-body); border: 0; border-radius: var(--lp-rd-1);
+  background: transparent; box-shadow: none; color: var(--lp-ink-2);
+  font-weight: var(--lp-fw-regular); cursor: pointer; white-space: nowrap;
+}
+body .lp-stk-modal .lp-stk-seg button:hover { color: var(--lp-ink-1); }
+body .lp-stk-modal .lp-stk-seg button[aria-pressed="true"] {
+  background: var(--lp-page); color: var(--lp-ink-1);
+  font-weight: var(--lp-fw-medium); box-shadow: var(--shadow-s);
+}
+.lp-stk-editor-foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--lp-sp-2);
+  padding-top: var(--lp-sp-4);
+}
+.lp-stk-editor-foot .lp-stk-link-danger { margin-right: auto; }
+body .lp-stk-modal .lp-stk-editor-foot button { font-size: var(--lp-t-body); }
+@media (max-width: 520px) {
+  .modal.lp-stk-modal { padding: var(--lp-sp-3); }
+  .lp-stk-choice { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+  .lp-stk-seg { max-width: 100%; flex-wrap: wrap; }
+  .lp-stk-editor-foot { flex-wrap: wrap; }
+}
+body :is(.lp-stk-modal, .lp-view) button.lp-stk-link-danger {
+  background: transparent; border: 0; box-shadow: none;
+  color: var(--text-error); padding: var(--lp-sp-1) var(--lp-sp-1);
+  font-size: var(--lp-t-body); cursor: pointer;
+}
+
+/* 设置页下载状态字 */
+.lp-stk-dl-status { white-space: nowrap; font-size: var(--lp-t-meta); color: var(--text-muted); margin-right: var(--lp-sp-1); }
+.lp-stk-dl-status.is-ready { color: var(--text-success, var(--color-green)); }
+.lp-stk-dl-status.is-warn { color: var(--text-error); }
+
+/* 贴纸管理页 */
+.lp-stk-page {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+  padding: var(--lp-sp-4) var(--lp-sp-6); overflow-y: auto;
+}
+.lp-stk-page.is-drop { background: color-mix(in oklab, var(--lp-accent) 6%, transparent); }
+.lp-stk-page-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: var(--lp-sp-2); margin-bottom: var(--lp-sp-4);
+}
+.lp-stk-search { position: relative; display: flex; align-items: center; min-width: 14em; flex: 0 1 20em; }
+.lp-stk-search-ic {
+  position: absolute; left: var(--lp-sp-2); color: var(--lp-ink-3);
+  display: inline-flex; pointer-events: none;
+}
+.lp-stk-search-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-stk-search input[type="search"] {
+  width: 100%; padding-left: calc(var(--lp-sp-6) + var(--lp-sp-1));
+  font-size: var(--lp-t-body); border-radius: var(--lp-rd-1);
+}
+.lp-stk-page-actions { display: flex; align-items: center; gap: var(--lp-sp-2); flex-wrap: wrap; }
+body .lp-view button.lp-stk-add-btn { display: inline-flex; align-items: center; gap: var(--lp-sp-1); }
+.lp-stk-add-btn svg { width: var(--lp-ic); height: var(--lp-ic); }
+/* 窄栏：「添加照片」只是角落里的一枚小图标按钮，不着强调色、不占一行（12-18 用户：「放在边边角角弄一个按钮就解决了」） */
+.lp-planner-host.lp-narrow .lp-stk-page-bar { flex-wrap: nowrap; }
+/* 复审 5：边角的小图标按钮，不着强调色、方形，样子只有图标那么大；可点区向四周扩到 44（旁边「选择」隔着 8px，不重叠） */
+body .lp-planner-host.lp-narrow .lp-view button.lp-stk-add-btn { position: relative; flex: none; width: calc(var(--lp-touch) - var(--lp-sp-3)); height: calc(var(--lp-touch) - var(--lp-sp-3)); padding: 0;
+  justify-content: center; border: 0; background: transparent; background-color: transparent; color: var(--lp-ink-2); box-shadow: none; }
+/* 右边贴着页面边缘，可点区不往右扩（往右扩会撑出页面，整页横晃 6px，12-23 复核）；上下左照旧扩 */
+body .lp-planner-host.lp-narrow .lp-view button.lp-stk-add-btn::after { content: ""; position: absolute; inset: calc(var(--lp-sp-3) / -2); right: 0; }
+/* 字只是看不见，读屏照样读「添加照片」 */
+.lp-planner-host.lp-narrow .lp-stk-add-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 窄栏里没有贴纸时空状态已经有一个「添加照片」，工具条上那枚不再重复（桌面不动） */
+.lp-planner-host.lp-narrow .lp-stk-page:has(.lp-stk-page-empty) .lp-stk-add-btn { display: none; }
+.lp-stk-sel-count { font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
+.lp-stk-page-empty {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--lp-sp-3);
+}
+.lp-stk-page-list { display: flex; flex-direction: column; gap: var(--lp-sp-6); }
+.lp-stk-month-cnt { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-stk-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
+  gap: var(--lp-sp-4); padding-top: var(--lp-sp-2);
+}
+.lp-stk-card {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  gap: var(--lp-sp-2); padding: var(--lp-sp-3) var(--lp-sp-2);
+  border-radius: var(--lp-rd-1); cursor: pointer;
+}
+.lp-stk-card:hover { background: var(--background-modifier-hover); }
+.lp-stk-card.is-picked { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.lp-stk-card-check {
+  position: absolute; top: var(--lp-sp-1); right: var(--lp-sp-1);
+  width: 1.3em; height: 1.3em; border-radius: 50%;
+  border: var(--border-width) solid var(--lp-line); background: var(--lp-page);
+  display: flex; align-items: center; justify-content: center;
+}
+.lp-stk-card-check.is-on {
+  background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent);
+}
+.lp-stk-card-check svg { width: 0.8em; height: 0.8em; }
+.lp-stk-card-stage {
+  display: flex; align-items: center; justify-content: center;
+  width: 8em; height: 8em; padding-top: var(--lp-sp-2);
+}
+.lp-stk-card-stage .lp-stk-wrap { width: 6.8em; height: 6.8em; }
+.lp-stk-card-meta {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  min-width: 0; max-width: 100%;
+}
+.lp-stk-card-label {
+  font-size: var(--lp-t-body); color: var(--lp-ink-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+.lp-stk-card-date { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+/* 日程标题是会议纪要的内链（LexVoice）：点了打开纪要，悬停加下划线，不另画框 */
+.lp-sched-note { cursor: pointer; }
+.lp-sched-note:hover, .lp-sched-note:focus-visible { text-decoration: underline; text-underline-offset: .2em; }
+
+/* ---------- 习惯：新建 / 编辑里的次数 ---------- */
+.lp-hab-count { width: 4.5em; }
+.lp-hab-count-unit { color: var(--text-muted); white-space: nowrap; }
+
+/* ---------- 打卡记录（#188）：上面总览表，下面 12 个月 × 31 天点阵；分区只用细线 ---------- */
+.modal.lp-hstat-modal { width: min(52em, 94vw); }
+.lp-hstat { font-size: var(--lp-t-body); color: var(--lp-ink-1); }
+.lp-hstat-num { font-family: var(--lp-num); font-variant-numeric: tabular-nums; }
+.lp-hstat-table { width: 100%; border-collapse: collapse; }
+.lp-hstat-table th { font-size: var(--lp-t-meta); font-weight: var(--lp-fw-regular); color: var(--lp-ink-3); text-align: left; padding: var(--lp-sp-1) var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); white-space: nowrap; }
+.lp-hstat-table td { padding: var(--lp-sp-1) var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); white-space: nowrap; color: var(--lp-ink-2); }
+.lp-hstat-table tbody tr { cursor: pointer; }
+.lp-hstat-table tbody tr:hover { background: var(--background-modifier-hover); }
+.lp-hstat-table tbody tr.is-active td { color: var(--lp-ink-1); }
+.lp-hstat-table tbody tr.is-active .lp-hstat-name { font-weight: var(--lp-fw-strong); }
+.lp-hstat-table tr.is-archived td { color: var(--lp-ink-3); }
+.lp-hstat-name { display: flex; align-items: center; gap: var(--lp-sp-2); max-width: 14em; }
+.lp-hstat-name > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lp-hstat-dot { flex: none; width: var(--lp-dot); height: var(--lp-dot); border-radius: 50%; background: var(--lp-pc, var(--lp-accent)); }
+.lp-hstat-tag { flex: none; font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-hstat-bar { display: inline-block; vertical-align: middle; width: 4em; height: var(--lp-sp-1); margin-right: var(--lp-sp-2); border-radius: var(--lp-rd-pill); background: var(--background-modifier-border); overflow: hidden; }
+.lp-hstat-bar i { display: block; height: 100%; background: var(--lp-pc, var(--lp-accent)); }
+.lp-hstat-detail { margin-top: var(--lp-sp-4); }
+.lp-hstat-head { display: flex; align-items: center; gap: var(--lp-sp-3); padding-bottom: var(--lp-sp-2); border-bottom: var(--border-width) solid var(--lp-line); }
+.lp-hstat-title { font-weight: var(--lp-fw-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-hstat-year { display: inline-flex; align-items: center; gap: var(--lp-sp-1); margin-left: auto; }
+.lp-hstat-total { color: var(--lp-ink-2); font-family: var(--lp-num); }
+.lp-hstat-grid { padding-top: var(--lp-sp-2); }
+.lp-hstat-row { display: grid; grid-template-columns: 3.2em repeat(31, minmax(0, 1fr)) 2.4em; align-items: center; height: var(--lp-row-dense); }
+.lp-hstat-row.is-head { font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-hstat-day { text-align: center; font-family: var(--lp-num); }
+.lp-hstat-m { font-size: var(--lp-t-meta); color: var(--lp-ink-2); white-space: nowrap; }
+.lp-hstat-c { text-align: right; color: var(--lp-ink-2); }
+body .lp-hstat button.lp-hstat-cell { justify-self: center; width: var(--lp-dot); height: var(--lp-dot); min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--background-modifier-border); box-shadow: none; cursor: pointer; }
+body .lp-hstat button.lp-hstat-cell.is-on { background: var(--lp-pc, var(--lp-accent)); }
+body .lp-hstat button.lp-hstat-cell.is-fu { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); cursor: default; }
+body .lp-hstat button.lp-hstat-cell.is-out { opacity: var(--lp-dim); }
+body .lp-hstat button.lp-hstat-cell:not(:disabled):hover { outline: 1px solid var(--lp-pc, var(--lp-accent)); outline-offset: 1px; }
+
+/* 刀模贴纸的纸边：浅色主题下白边外沿叠一圈极淡的 1px 中性切口线，白底上也看得出边；深色下不加，免得发脏。 */
+.theme-light .lp-stk-img:not(.is-original, .is-placeholder) {
+  --lp-stk-cut: color-mix(in oklab, var(--text-normal) 7%, transparent);
+  filter: drop-shadow(1px 0 0 var(--lp-stk-cut)) drop-shadow(-1px 0 0 var(--lp-stk-cut)) drop-shadow(0 1px 0 var(--lp-stk-cut)) drop-shadow(0 -1px 0 var(--lp-stk-cut))
+    var(--lp-stk-near) var(--lp-stk-far);
+}
+
+/* ---------- Item 226：旅行（总览航线图 / 集章册，单篇游记 + 刀模贴纸拼贴）。底色跟随宿主，不加纸色和点阵。 ---------- */
+.lp-tabs span.lp-tabs-travel { height: 3.6em; margin-top: var(--lp-sp-2); writing-mode: vertical-rl; font-family: var(--font-interface); }
+.lp-planner-host .lp-view.lp-travel .lp-spread.lp-tr-root { min-width: 0; }
+.lp-tr-root { flex: 1; min-height: 0; flex-direction: column; container-type: inline-size; font-size: var(--lp-t-ui);
+  --lp-tr-shadow: var(--background-modifier-box-shadow); --lp-tr-alpha: .85; }
+.theme-dark .lp-tr-root { --lp-tr-shadow: color-mix(in srgb, var(--background-modifier-box-shadow) 50%, transparent); --lp-tr-alpha: .95; }
+.lp-tr-year { font-size: var(--lp-t-ui); font-variant-numeric: tabular-nums; color: var(--lp-ink-1); }
+.lp-tr-meta, .lp-tr-month { font-size: var(--lp-t-meta); line-height: var(--lp-lh-body); color: var(--lp-ink-2); }
+.lp-tr-empty { margin: auto; padding: var(--lp-sp-8); text-align: center; }
+body .lp-view .lp-tr-root button.lp-tr-text, body .lp-view .lp-tr-root button.lp-tr-pic-btn, body .lp-view .lp-tr-root button.lp-tr-anchor, body .lp-view .lp-tr-root button.lp-tr-pin {
+  appearance: none; padding: 0; margin: 0; background: none; box-shadow: none; border: 0; height: auto; border-radius: 0; overflow: visible; cursor: pointer;
+}
+body .lp-view .lp-tr-root button.lp-tr-text { display: inline-flex; align-items: center; gap: var(--lp-sp-1); font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); color: var(--lp-ink-3); }
+body .lp-view .lp-tr-root button.lp-tr-text:hover, body .lp-view .lp-tr-root button.lp-tr-text.is-strong { color: var(--lp-ink-1); }
+.lp-tr-text span { display: flex; }
+.lp-tr-text .svg-icon { width: var(--lp-ic); height: var(--lp-ic); }
+
+/* 总览顶部：趟数天数 + 航线图 / 集章册 + 新建旅行 */
+.lp-tr-brow { display: flex; align-items: center; justify-content: space-between; gap: var(--lp-sp-4); padding: var(--lp-sp-3) var(--lp-sp-4) var(--lp-sp-3) var(--lp-sp-6); }
+.lp-tr-brow-right { display: flex; align-items: center; gap: var(--lp-sp-4); }
+.lp-tr-brow .lp-seg { margin: 0; font-size: var(--lp-t-body); }
+
+/* 航线图：只画海岸线，陆地 6% 中性平涂；右下角南海诸岛附图 */
+.lp-tr-mapwrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--lp-sp-4) var(--lp-sp-4) var(--lp-sp-6); }
+.lp-tr-map { position: relative; width: 100%; max-height: 100%; overflow: hidden; }
+.lp-tr-geo, .lp-tr-inset svg { display: block; fill: color-mix(in srgb, var(--text-normal) 6%, transparent);
+  stroke: color-mix(in srgb, var(--lp-ink-3) 86%, var(--lp-page)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: round; }
+.theme-dark :is(.lp-tr-geo, .lp-tr-inset svg) { fill: color-mix(in srgb, var(--text-normal) 8%, transparent); }
+.lp-tr-geo { position: absolute; inset: 0; }
+.lp-tr-inset { position: absolute; right: var(--lp-sp-2); bottom: var(--lp-sp-2); width: 11.6%; display: flex; flex-direction: column; align-items: center;
+  border: var(--border-width) solid var(--lp-ink-3); background: var(--lp-page); }
+.lp-tr-inset svg { width: 100%; aspect-ratio: 8 / 11; }
+.lp-tr-inset span { font-size: var(--lp-t-meta); color: var(--lp-ink-2); white-space: nowrap; padding-bottom: var(--lp-sp-0); }
+.lp-tr-inset .lp-tr-reefs { fill: none; }
+.lp-tr-inset path:not([data-region="陆地"], [data-region="海南岛"]) { stroke: var(--lp-ink-2); }
+.lp-tr-root.is-narrow .lp-tr-inset { width: 15%; right: var(--lp-sp-1); bottom: var(--lp-sp-1); }
+.lp-tr-root.is-narrow .lp-tr-mapwrap { padding: 0 var(--lp-sp-2) var(--lp-sp-2); align-items: flex-start; }
+.lp-tr-place { position: absolute; width: 0; height: 0; }
+.lp-tr-course, .lp-tr-lead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; fill: none; stroke-width: 1px; stroke-linecap: round; }
+.lp-tr-course { stroke: var(--lp-pc); stroke-dasharray: 3 3; }
+.lp-tr-lead { stroke: var(--lp-ink-2); }
+.lp-tr-spot { position: absolute; z-index: 2; width: .5em; height: .5em; border-radius: 50%; transform: translate(-50%, -50%);
+  background: color-mix(in srgb, var(--lp-pc) calc(var(--lp-tr-alpha) * 100%), var(--lp-page)); outline: var(--border-width) solid var(--lp-page); }
+.lp-tr-month { position: absolute; z-index: 4; left: var(--lp-sp-2); top: 0; transform: translateY(-50%); white-space: nowrap; color: var(--lp-ink-1);
+  paint-order: stroke fill; -webkit-text-stroke: .2em var(--lp-page); }
+.lp-tr-month.is-left { left: auto; right: var(--lp-sp-2); }
+.lp-tr-place button.lp-tr-anchor { position: absolute; z-index: 3; transform: translate(-50%, -100%); width: max-content; }
+.lp-tr-place button.lp-tr-anchor:hover .lp-tr-cover { translate: 0 -2px; }
+.lp-tr-map:has(.lp-tr-anchor:hover) .lp-tr-anchor:not(:hover) { opacity: .7; }
+
+/* 封面贴纸：等效面积缩放，旋转在 ±4° 内，上沿弯字写旅行名 */
+.lp-tr-cover { position: relative; display: block; width: max-content; transform: rotate(var(--lp-tr-angle, 0deg)); transform-origin: 50% 100%; transition: translate .15s; }
+.lp-tr-fit { width: 4.2em; }
+.lp-tr-fit .lp-stk-wrap { width: 100%; }
+.lp-tr-curve { display: block; position: absolute; left: 50%; bottom: calc(100% - var(--lp-sp-1)); transform: translateX(-50%); overflow: visible; pointer-events: none;
+  fill: var(--lp-ink-1); font-family: var(--lp-cn-font); font-size: var(--lp-t-meta); paint-order: stroke fill; stroke: var(--lp-page); stroke-width: 2px; stroke-linejoin: round; }
+
+/* 窄屏或超过 8 趟：白底圆形照片钉，三角尖对准坐标 */
+.lp-tr-place button.lp-tr-pin { position: absolute; z-index: 1; width: 2.25em; height: calc(2.25em + var(--lp-sp-2)); transform: translateX(-50%);
+  filter: drop-shadow(0 1px 1px var(--lp-tr-shadow)) drop-shadow(0 2px 4px var(--lp-tr-shadow)); }
+.lp-tr-pin-face { display: flex; align-items: center; justify-content: center; width: 2.25em; height: 2.25em; border-radius: 50%; overflow: hidden; background: var(--color-base-00); }
+.lp-tr-pin-face .lp-stk-wrap { width: 80%; height: 80%; }
+.lp-tr-pin i { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+  border-left: var(--lp-sp-2) solid transparent; border-right: var(--lp-sp-2) solid transparent; border-top: calc(var(--lp-sp-2) + var(--lp-sp-0)) solid var(--color-base-00); }
+.theme-dark .lp-tr-pin-face { background: var(--color-base-100); }
+.theme-dark .lp-tr-pin i { border-top-color: var(--color-base-100); }
+
+/* 集章册：一趟一行，邮戳 / 封面 / 名字和一句话 */
+.lp-tr-album { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--lp-sp-4) 0 var(--lp-sp-6); }
+.lp-tr-row { display: grid; grid-template-columns: 18% 30% 52%; align-items: center; padding-block: var(--lp-sp-4); border-bottom: var(--border-width) solid var(--lp-line); cursor: pointer; }
+.lp-tr-row:hover { background: var(--background-modifier-hover); }
+.lp-tr-row-stamp, .lp-tr-row-cover { display: flex; justify-content: center; }
+.lp-tr-row-cover { padding-top: var(--lp-sp-4); }
+.lp-tr-row-text { min-width: 0; padding-right: var(--lp-sp-4); }
+.lp-tr-row-name { font-family: var(--lp-cn-font); font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); color: var(--lp-ink-1); line-height: var(--lp-lh-body); }
+.lp-tr-row-name .lp-tr-meta { font-family: var(--font-interface); font-weight: var(--lp-fw-regular); }
+.lp-tr-row p { margin: var(--lp-sp-1) 0 0; max-width: 35em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  line-height: var(--lp-lh-body); font-family: var(--lp-cn-font); font-size: var(--lp-t-body); color: var(--lp-ink-2); }
+.lp-tr-stamp { width: 6em; height: 6em; overflow: visible; fill: none; stroke: var(--lp-pc); opacity: var(--lp-tr-alpha); stroke-linecap: round; }
+.lp-tr-stamp text { fill: var(--lp-pc); stroke: none; font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); }
+.lp-tr-stamp .lp-tr-stamp-date { font-size: var(--lp-t-meta); font-weight: var(--lp-fw-regular); font-variant-numeric: tabular-nums; }
+@container (max-width: 560px) {
+  .lp-tr-row { grid-template-columns: 40% 60%; }
+  .lp-tr-row-text { grid-column: 1 / -1; padding: var(--lp-sp-2) var(--lp-sp-2) 0; }
+  .lp-tr-stamp { width: 4.5em; height: 4.5em; }
+}
+
+/* 单篇：左栏游记 46%，右栏拼贴 54%，中间一条细线 */
+.lp-tr-trip { flex: 1; min-height: 0; display: grid; grid-template-columns: 46% 54%; }
+.lp-tr-trip.is-mid { grid-template-columns: 52% 48%; }
+.lp-tr-book { min-height: 0; overflow: auto; padding: var(--lp-sp-8) calc(var(--lp-sp-8) + var(--lp-sp-4)); border-right: var(--border-width) solid var(--lp-line); }
+.lp-tr-title h1 { margin: 0 0 var(--lp-sp-2); font-family: var(--lp-cn-font); font-size: var(--lp-t-display); font-weight: var(--lp-fw-strong); line-height: var(--lp-lh-heading); color: var(--lp-ink-1); }
+.lp-tr-title .lp-tr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lp-sp-1); }
+.lp-tr-dot { width: .5em; height: .5em; border-radius: 50%; background: var(--lp-pc); margin-right: var(--lp-sp-1); }
+.lp-tr-date button, body .lp-view .lp-tr-root .lp-tr-date button { font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
+.lp-tr-places { display: flex; flex-wrap: wrap; gap: var(--lp-sp-2); margin-top: var(--lp-sp-2); }
+.lp-tr-place-tag { font-size: var(--lp-t-meta); color: var(--lp-ink-2); padding: 0 var(--lp-sp-2); border-radius: var(--lp-rd-pill); background: var(--background-modifier-hover); }
+.lp-tr-stories { margin-top: var(--lp-sp-8); padding-left: var(--lp-sp-1); }
+.lp-tr-story { position: relative; padding: 0 0 var(--lp-sp-8) var(--lp-sp-6); }
+.lp-tr-story:not(:last-child)::before { content: ''; position: absolute; left: 0; top: var(--lp-sp-2); width: 1px; height: 100%; background: var(--lp-line); }
+.lp-tr-story::after { content: ''; position: absolute; left: 0; top: var(--lp-sp-2); width: .4em; height: .4em; border-radius: 50%; transform: translate(-50%, -50%); background: var(--lp-pc); }
+.lp-tr-story.is-current .lp-tr-meta, .lp-tr-story.is-current .lp-tr-meta a { color: var(--lp-accent); }
+.lp-tr-story .lp-tr-meta a { color: inherit; text-decoration: underline; text-decoration-color: var(--lp-line); text-underline-offset: var(--lp-sp-0); }
+.lp-tr-story h2, .lp-tr-story p { max-width: 34em; margin: var(--lp-sp-2) 0 0; font-family: var(--lp-cn-font); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-1); }
+.lp-tr-story h2 { font-weight: var(--lp-fw-strong); }
+.lp-tr-story p { font-weight: var(--lp-fw-regular); }
+.lp-tr-story .lp-tr-add { margin-top: var(--lp-sp-2); opacity: 0; transition: opacity .15s; }
+.lp-tr-story:is(:hover, :focus-within) .lp-tr-add { opacity: 1; }
+.lp-tr-add-input { width: 100%; max-width: 34em; margin-top: var(--lp-sp-2); font-size: var(--lp-t-body); }
+
+/* 拼贴：最多 5 张，不对称，留白至少 40%；悬停某天时其他天的贴纸淡下去 */
+.lp-tr-board { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.lp-tr-tools { position: absolute; z-index: 5; top: var(--lp-sp-6); right: var(--lp-sp-4); display: flex; gap: var(--lp-sp-4); }
+.lp-tr-root button.lp-tr-all { position: absolute; z-index: 5; right: var(--lp-sp-4); bottom: var(--lp-sp-8); }
+.lp-tr-sticker { position: absolute; transform: translate(-50%, -50%) rotate(var(--lp-tr-angle, 0deg)); transition: opacity .15s; }
+.lp-tr-sticker.is-dim { opacity: .6; }
+.lp-tr-sticker .lp-tr-pic-btn, .lp-tr-sticker .lp-stk-wrap { width: 100%; display: block; }
+.is-arranging .lp-tr-sticker { cursor: grab; outline: var(--border-width) dashed var(--lp-accent); outline-offset: var(--lp-sp-1); touch-action: none; }
+.is-arranging .lp-tr-sticker .lp-tr-pic-btn { pointer-events: none; }
+.lp-tr-size { position: absolute; left: 50%; top: 100%; transform: translateX(-50%) rotate(calc(-1 * var(--lp-tr-angle, 0deg))); margin: var(--lp-sp-2) 0 0;
+  padding: var(--lp-sp-1) var(--lp-sp-2); background: var(--background-primary); border: var(--border-width) solid var(--lp-line); border-radius: var(--lp-rd-1); font-size: var(--lp-t-meta); white-space: nowrap; }
+.lp-tr-size span { display: inline-flex; align-items: center; cursor: pointer; }
+.lp-tr-size .svg-icon { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-tr-gallery { height: 100%; overflow-y: auto; padding: var(--lp-sp-6) var(--lp-sp-8) var(--lp-sp-6) calc(var(--lp-sp-8) + var(--lp-sp-4)); }
+.lp-tr-group { margin-top: var(--lp-sp-4); }
+.lp-tr-pics { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lp-sp-6); margin-top: var(--lp-sp-2); }
+.lp-tr-pic { position: relative; }
+.lp-tr-pic .lp-stk-wrap { height: 5em; width: auto; }
+.lp-tr-pic .lp-stk-wrap img { width: auto; }
+.lp-tr-pic .lp-tr-pin-btn { position: absolute; top: 0; right: 0; opacity: 0; background: var(--background-primary); }
+.lp-tr-pic:is(:hover, :focus-within) .lp-tr-pin-btn, .lp-tr-pic .lp-tr-pin-btn.is-active { opacity: 1; }
+/* 触屏没有悬停：旅行正文的「添加」和照片的钉按钮常显（淡一些），不再是看不见却点得到的空位 */
+@media (hover: none) { .lp-tr-story .lp-tr-add, .lp-tr-pic .lp-tr-pin-btn { opacity: .6; } }
+
+/* 窄分屏（< 720px，和项目、书影音详情一起在窄分屏收成单栏）：标题 → 拼贴 → 游记 */
+.lp-tr-trip.is-single { display: flex; flex-direction: column; overflow: auto; }
+.is-single .lp-tr-title { padding: var(--lp-sp-4) var(--lp-sp-6) 0; }
+.is-single .lp-tr-board { flex: none; width: 100%; aspect-ratio: 4 / 3; margin-top: var(--lp-sp-6); }
+.is-single .lp-tr-tools { top: 0; }
+.is-single .lp-tr-root button.lp-tr-all, .is-single button.lp-tr-all { bottom: var(--lp-sp-2); }
+.is-single .lp-tr-stories { margin: var(--lp-sp-4) var(--lp-sp-6); }
+.is-single .lp-tr-story { padding-bottom: var(--lp-sp-6); }
+
+/* 期间条末端的地图钉 */
+body .lp-view button.lp-tr-jump { position: absolute; z-index: 5; right: var(--lp-sp-2); top: 50%; transform: translateY(-50%); padding: 0; height: auto; width: auto;
+  background: none; box-shadow: none; border: 0; color: var(--lp-ink-2); pointer-events: auto; }
+.lp-tr-jump { display: inline-flex; align-items: center; font-size: var(--lp-t-meta); color: var(--lp-ink-2); }
+.lp-tr-jump .svg-icon { width: var(--lp-ic); height: var(--lp-ic); }
+.lp-span:has(.lp-tr-jump) { position: relative; padding-right: var(--lp-sp-6); }
+.lp-wspan > .lp-tr-jump { position: absolute; right: var(--lp-sp-2); top: 0; height: 100%; padding: 0; z-index: 5; }
+
+/* ---------- 书影音（Item 189 V5）----------
+   两层：总览是一面自然折行的封面墙，单页和项目详情同一副骨架。底色、字阶都继承手账（--lp-page、--lp-t-*）。
+   每格 = 封面 + 自己那一段托架 + 书名状态；格与格无缝，一排托架由各格自己那段接成，折行不量宽、也不影响邻格。
+   托架有四套皮肤（设置 → 外观 → 书影音书架样式），只是 .lp-md 上的 is-shelf-* 类：vellum 半透硫酸纸插袋（默认）、
+   frosted 水彩雾面亚克力、rail 纸色细搁条、acrylic 立体亚克力陈列架。
+   --lp-md-dark / --lp-md-light：投影和高光用的「暗」「亮」，深色主题里对调，换主题自动跟着走。 */
+.lp-md, .lp-md-posters, .lp-md-suggest { --lp-md-dark: var(--text-normal); --lp-md-light: var(--background-primary); }
+.theme-dark :is(.lp-md, .lp-md-posters) { --lp-md-dark: var(--background-primary); --lp-md-light: var(--text-normal); }
+.theme-dark .theme-light :is(.lp-md, .lp-md-posters) { --lp-md-dark: var(--text-normal); --lp-md-light: var(--background-primary); }
+.lp-md-k-book { --lp-md-pig: color-mix(in oklab, var(--color-red) 74%, var(--color-orange)); }
+.lp-md-k-screen { --lp-md-pig: color-mix(in oklab, var(--color-yellow) 72%, var(--color-orange)); }
+.lp-md-k-music { --lp-md-pig: color-mix(in oklab, var(--color-blue) 84%, var(--color-purple)); }
+.lp-md-k-book, .lp-md-k-screen, .lp-md-k-music { --lp-md-pig-ink: color-mix(in oklab, var(--lp-md-pig) 68%, var(--text-normal)); }
+
+.lp-md {
+  --lp-md-paper: var(--lp-page, var(--background-primary)); --lp-md-cw: 6.75em;
+  container-type: inline-size; min-height: 100%;
+  background: var(--lp-md-paper);
+  padding: var(--lp-sp-4) var(--lp-sp-6) var(--lp-sp-8);
+}
+.lp-md .lp-empty { text-align: center; color: var(--lp-ink-3); font-size: var(--lp-t-body); padding: var(--lp-sp-8) 0; }
+.lp-md-ic { display: inline-flex; align-items: center; flex: none; --icon-size: var(--lp-ic); }
+.lp-md-ic svg { width: var(--lp-ic); height: var(--lp-ic); }
+
+/* 总览：顶行左边分类分段，右边状态筛选 */
+.lp-md-wall { width: 100%; max-width: 65em; margin: 0 auto; padding-top: var(--lp-sp-2); }
+.lp-md-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lp-sp-2) var(--lp-sp-4); flex-wrap: wrap; margin-bottom: var(--lp-sp-4); }
+.lp-md-bar .lp-seg { margin: 0; font-size: var(--lp-t-ui); }
+.lp-md-filter { display: flex; flex-wrap: wrap; gap: var(--lp-sp-1) var(--lp-sp-4); font-size: var(--lp-t-body); color: var(--lp-ink-3); }
+.lp-md-filter span { cursor: pointer; white-space: nowrap; }
+.lp-md-filter span:hover, .lp-md-filter .is-active { color: var(--lp-ink-1); }
+.lp-md-filter small, .lp-md-grouphead small { margin-left: var(--lp-sp-1); font-size: var(--lp-t-meta); font-weight: var(--lp-fw-regular); color: var(--lp-ink-3); font-variant-numeric: tabular-nums; }
+.lp-md-group + .lp-md-group { margin-top: var(--lp-sp-6); }
+.lp-md-grouphead { margin: 0 0 var(--lp-sp-3); font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); line-height: var(--lp-lh-body); color: var(--lp-ink-2); }
+.lp-md-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(7em, 1fr)); row-gap: var(--lp-sp-6); align-items: end; }
+
+/* 一格 */
+.lp-md-item { min-width: 0; cursor: pointer; outline: none; }
+.lp-md-item:focus-visible .lp-md-art { outline: 2px solid var(--interactive-accent); outline-offset: 3px; }
+.lp-md-slot { position: relative; isolation: isolate; display: flex; justify-content: center; align-items: flex-end; }
+.lp-md-cap { display: flex; flex-direction: column; align-items: center; padding: var(--lp-sp-2) 0 0; text-align: center; font-size: var(--lp-t-body); line-height: var(--lp-lh-body); color: var(--lp-ink-1); }
+.lp-md-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-md-st { display: inline-flex; align-items: center; gap: var(--lp-sp-1); font-size: var(--lp-t-meta); color: var(--lp-ink-3); }
+.lp-md-st i { width: .55em; height: .55em; border-radius: 50%; box-sizing: border-box; background: var(--lp-pc); }
+.lp-md-st i.is-want { background: none; border: var(--border-width) solid var(--lp-ink-3); }
+.lp-md-star { color: var(--lp-pc-ink, var(--lp-md-pig-ink)); }
+.lp-md-star span { color: var(--lp-ink-3); opacity: .6; }
+
+/* 封面：0.5px 描边、1.5px 纸厚、柔和落影；书有书脊压槽，唱片右侧露出盘芯 */
+/* lp-allow:start 封面和托架按实物比例：描边、纸厚、托架高度和折边都是像素 */
+.lp-md-cover { position: relative; z-index: 1; display: block; width: var(--lp-md-cw); max-width: 86%; transition: transform .16s ease-out; }
+.lp-md-k-music .lp-md-cover { max-width: 76%; }
+.lp-md-item:hover .lp-md-cover { transform: translateY(-4px); }
+.lp-md-art {
+  position: relative; z-index: 1; display: block; aspect-ratio: 100 / 145; overflow: hidden; border-radius: 1px 2px 2px 1px;
+  background: var(--background-secondary);
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--lp-md-dark) 22%, transparent), 1px 1px 0 color-mix(in srgb, var(--lp-md-paper) 78%, var(--lp-md-dark)),
+    1.5px 1.5px 0 .5px color-mix(in srgb, var(--lp-md-dark) 14%, transparent), 0 2px 4px color-mix(in srgb, var(--lp-md-dark) 14%, transparent),
+    0 6px 14px -4px color-mix(in srgb, var(--lp-md-dark) 22%, transparent);
+}
+.lp-md-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lp-md-k-music .lp-md-art { aspect-ratio: 1; border-radius: 1px; }
+.lp-md-k-screen .lp-md-art { border-radius: 2px; }
+.lp-md-k-book .lp-md-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lp-md-light) 16%, transparent) 0 1.5%, transparent 3.5%, color-mix(in srgb, var(--lp-md-dark) 16%, transparent) 5.2%, color-mix(in srgb, var(--lp-md-light) 10%, transparent) 6.6%, transparent 9%);
+}
+.lp-md-disc {
+  position: absolute; z-index: 0; top: 4%; right: -7px; width: 92%; aspect-ratio: 1; border-radius: 50%; transition: transform .2s ease-out;
+  background: radial-gradient(circle, transparent 60%, color-mix(in srgb, var(--lp-md-light) 9%, transparent) 61% 62%, transparent 63% 78%, color-mix(in srgb, var(--lp-md-light) 8%, transparent) 79% 80%, transparent 81%),
+    color-mix(in srgb, var(--text-normal) 82%, var(--text-muted));
+}
+.theme-dark .lp-md-disc { background-color: color-mix(in oklab, var(--background-primary) 55%, var(--background-secondary-alt, var(--background-primary))); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--text-normal) 14%, transparent); }
+.lp-md-item:hover .lp-md-disc { transform: translateX(6px); }
+.lp-md-lettering {
+  display: flex; flex-direction: column; justify-content: space-between; gap: var(--lp-sp-1); height: 100%; box-sizing: border-box;
+  padding: 14% 11% 30% 16%; overflow: hidden; text-align: left;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--lp-md-pig) 14%, var(--lp-md-light)), color-mix(in oklab, var(--lp-md-pig) 30%, var(--lp-md-light)));
+  color: color-mix(in oklab, var(--lp-md-pig) 30%, var(--lp-md-dark));
+}
+.lp-md-lettering-title {
+  font-size: var(--lp-t-body); font-weight: var(--lp-fw-strong); line-height: var(--lp-lh-heading); word-break: break-word;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.lp-md-lettering-by { font-size: var(--lp-t-meta); line-height: var(--lp-lh-heading); opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .lp-md-cover, .lp-md-disc { transition: none; }
+  .lp-md-item:hover .lp-md-cover, .lp-md-item:hover .lp-md-disc { transform: none; }
+}
+
+/* 托架：背片在封面后（z 0），前片盖住封面底边（z 2）；一组的首尾两格收圆角 */
+.lp-md-rail { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none; }
+.lp-md-item:first-child .lp-md-rail { border-top-left-radius: 2px; border-bottom-left-radius: 2px; }
+.lp-md-item:last-child .lp-md-rail { border-top-right-radius: 2px; border-bottom-right-radius: 2px; }
+
+/* vellum · 半透硫酸纸插袋：集邮册里那条半透明纸，上沿一道折边，格间一道压痕，细纤维纹 */
+.is-shelf-vellum .lp-md-slot { padding-bottom: 9px; }
+.is-shelf-vellum .lp-md-back { display: none; }
+.is-shelf-vellum .lp-md-front {
+  z-index: 2; height: calc(var(--lp-md-cw) * .32); backdrop-filter: blur(.8px) saturate(.9);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lp-md-paper) 62%, transparent) 0 5px, color-mix(in srgb, var(--lp-md-paper) 36%, transparent) 5.5px, color-mix(in srgb, var(--lp-md-paper) 44%, transparent)),
+    color-mix(in srgb, var(--text-muted) 9%, transparent);
+  box-shadow: 0 -.5px 0 color-mix(in srgb, var(--lp-md-dark) 26%, transparent), 0 -2px 4px -1px color-mix(in srgb, var(--lp-md-dark) 16%, transparent),
+    0 .5px 0 color-mix(in srgb, var(--lp-md-dark) 20%, transparent), 0 3px 6px -2px color-mix(in srgb, var(--lp-md-dark) 14%, transparent);
+}
+.is-shelf-vellum .lp-md-front::before {
+  content: ""; position: absolute; inset: 0; opacity: .55;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.018 .35' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 -.23'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.is-shelf-vellum .lp-md-front::after {
+  content: ""; position: absolute; top: 6px; bottom: 3px; right: -1px; width: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lp-md-dark) 9%, transparent) 50%, color-mix(in srgb, var(--lp-md-paper) 70%, transparent) 50%);
+}
+.is-shelf-vellum .lp-md-item:last-child .lp-md-front::after { display: none; }
+
+/* frosted · 水彩雾面亚克力：半透薄槽，颜料是期间条那一套 --lp-pc，没有亮面高光和圆钉 */
+.is-shelf-frosted .lp-md-slot { padding-bottom: 7px; }
+.is-shelf-frosted .lp-md-back { z-index: 0; height: 32px; background: color-mix(in srgb, var(--lp-pc) 13%, transparent); }
+.is-shelf-frosted .lp-md-front {
+  z-index: 2; height: 23px; backdrop-filter: blur(1.6px) saturate(.75);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lp-pc) 30%, transparent), color-mix(in srgb, var(--lp-pc) 40%, transparent)), color-mix(in srgb, var(--lp-md-paper) 46%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--lp-md-paper) 70%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--lp-pc) 34%, transparent),
+    0 5px 8px -4px color-mix(in srgb, var(--lp-md-dark) 18%, transparent);
+}
+.is-shelf-frosted .lp-md-front::before {
+  content: ""; position: absolute; inset: 0; opacity: .22; mix-blend-mode: soft-light;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7 .9' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -.67'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.is-shelf-frosted .lp-md-item:first-child .lp-md-rail { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+.is-shelf-frosted .lp-md-item:last-child .lp-md-rail { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+
+/* rail · 纸色细搁条：5px 细棱 + 封面下一层浅影，封面完全不遮 */
+.is-shelf-rail .lp-md-slot { padding-bottom: 5px; }
+.is-shelf-rail .lp-md-back { z-index: 0; bottom: 5px; height: 9px; background: linear-gradient(0deg, color-mix(in srgb, var(--lp-md-dark) 11%, transparent), transparent); }
+.is-shelf-rail .lp-md-front {
+  z-index: 2; height: 5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--text-muted) 16%, var(--lp-md-paper)), color-mix(in srgb, var(--text-muted) 27%, var(--lp-md-paper)));
+  box-shadow: inset 0 .5px 0 color-mix(in srgb, var(--text-muted) 10%, var(--lp-md-paper)), 0 4px 7px -2px color-mix(in srgb, var(--lp-md-dark) 22%, transparent);
+}
+
+/* acrylic · 立体亚克力陈列架：彩色透明厚板，背板露边、底棱透光折光、壁面柔光；5px 微钉只在每组首尾两端 */
+.is-shelf-acrylic .lp-md-slot { padding-bottom: 10px; }
+.is-shelf-acrylic .lp-md-back {
+  z-index: 0; bottom: 4px; height: 36px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lp-md-pig) 26%, transparent) 0 .5px, color-mix(in srgb, var(--lp-md-light) 46%, transparent) .7px 1.45px,
+      color-mix(in srgb, var(--lp-md-pig) 12%, transparent) 2.7px, color-mix(in srgb, var(--lp-md-pig) 26%, transparent) 65%, color-mix(in srgb, var(--lp-md-pig) 34%, transparent)),
+    color-mix(in srgb, var(--lp-md-pig) 5%, transparent);
+}
+.is-shelf-acrylic .lp-md-item:first-child .lp-md-back { border-top-left-radius: 3px; box-shadow: inset 1.4px 0 0 color-mix(in srgb, var(--lp-md-pig) 38%, transparent); }
+.is-shelf-acrylic .lp-md-item:last-child .lp-md-back { border-top-right-radius: 3px; box-shadow: inset -1.4px 0 0 color-mix(in srgb, var(--lp-md-pig) 38%, transparent); }
+.is-shelf-acrylic .lp-md-item:first-child .lp-md-back::before, .is-shelf-acrylic .lp-md-item:last-child .lp-md-back::after {
+  content: ""; position: absolute; top: 5px; width: 5px; height: 5px; border-radius: 50%;
+  background: linear-gradient(132deg, var(--lp-md-light), color-mix(in srgb, var(--lp-md-light) 55%, transparent) 18%, color-mix(in srgb, var(--lp-md-light) 92%, transparent) 38%,
+      color-mix(in srgb, var(--lp-md-light) 60%, transparent) 60%, color-mix(in srgb, var(--lp-md-light) 88%, transparent) 92%),
+    color-mix(in oklab, var(--lp-md-dark) 70%, var(--text-muted));
+  box-shadow: inset .4px .55px .55px var(--lp-md-light), inset -.55px -.65px .45px color-mix(in srgb, var(--lp-md-dark) 45%, transparent),
+    0 0 0 .45px color-mix(in srgb, var(--lp-md-dark) 34%, transparent), 1.2px 1.6px 1.45px color-mix(in srgb, var(--lp-md-dark) 24%, transparent);
+}
+.is-shelf-acrylic .lp-md-item:first-child .lp-md-back::before { left: 5px; }
+.is-shelf-acrylic .lp-md-item:last-child .lp-md-back::after { right: 5px; }
+.is-shelf-acrylic .lp-md-front {
+  z-index: 2; height: 22px; backdrop-filter: blur(.6px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lp-md-light) 70%, var(--lp-md-pig)) 0 .6px, color-mix(in srgb, var(--lp-md-light) 30%, transparent) 1px, transparent 3px),
+    linear-gradient(107deg, transparent 4%, color-mix(in srgb, var(--lp-md-light) 14%, transparent) 9%, transparent 16% 62%, color-mix(in srgb, var(--lp-md-light) 9%, transparent) 70%, transparent 78%),
+    linear-gradient(180deg, transparent calc(100% - 3px), color-mix(in srgb, var(--lp-md-pig) 55%, var(--lp-md-paper)) calc(100% - 2px), color-mix(in srgb, var(--lp-md-pig) 40%, var(--lp-md-paper))),
+    color-mix(in srgb, var(--lp-md-pig) 20%, transparent);
+  box-shadow: 0 7px 9px -6px color-mix(in srgb, var(--lp-md-pig) 32%, transparent), 0 2px 4px -2px color-mix(in srgb, var(--lp-md-dark) 14%, transparent);
+}
+.is-shelf-acrylic .lp-md-item:first-child .lp-md-front { border-radius: 1px 0 0 3px; }
+.is-shelf-acrylic .lp-md-item:last-child .lp-md-front { border-radius: 0 1px 3px 0; }
+.theme-dark .is-shelf-acrylic .lp-md-front { box-shadow: 0 6px 8px -6px color-mix(in srgb, var(--lp-md-pig) 22%, transparent); }
+.theme-dark .is-shelf-acrylic :is(.lp-md-front, .lp-md-back) { opacity: .78; }
+/* lp-allow:end */
+
+/* 单页：骨架全部是项目详情的 lp-pj-*，这里只补封面、作者行、星级、全年热力图的月份定位和收起的两行 */
+.lp-md-page { overflow: visible; }
+.lp-md-head { display: flex; align-items: flex-start; gap: var(--lp-sp-6); }
+.lp-md-headcover { flex: none; width: 6.5em; }
+.lp-md-headcover .lp-md-cover { width: 100%; max-width: none; }
+.lp-md-headcover .lp-md-k-music.lp-md-cover { width: 92%; }
+.lp-md-headmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--lp-sp-2); }
+.lp-md-page textarea.lp-pj-goal-input { field-sizing: content; resize: none; overflow: hidden; }
+body .lp-view .lp-md-page textarea.lp-pj-goal-input, body .lp-view .lp-md-page textarea.lp-pj-goal-input:hover, body .lp-view .lp-md-page textarea.lp-pj-goal-input:focus, body .lp-view .lp-md-page textarea.lp-pj-goal-input:focus-visible {
+  width: 100%; min-height: 0; margin: 0; padding: var(--lp-sp-0) 0; border: 0; border-bottom: var(--border-width) solid transparent; border-radius: 0;
+  background: transparent; box-shadow: none; outline: none; color: var(--lp-ink-1); font-family: inherit;
+  font-size: calc(var(--lp-t-body) * var(--lp-ink-k)); line-height: var(--lp-lh-body);
+}
+body .lp-view .lp-md-page textarea.lp-pj-goal-input:focus { border-bottom-color: var(--lp-pc, var(--lp-accent, var(--interactive-accent))); }
+.lp-md-by { color: var(--lp-ink-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
+.lp-md-page span.lp-pj-chip, .lp-md-page span.lp-pj-status {
+  display: inline-flex; align-items: center; gap: var(--lp-sp-1); padding: var(--lp-sp-1) var(--lp-sp-2);
+  border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--lp-rd-pill);
+  color: var(--lp-ink-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); white-space: nowrap;
+}
+.lp-md-stars { display: inline-flex; align-items: center; color: var(--lp-ink-3); font-size: var(--lp-t-ui); line-height: var(--lp-lh-tight); }
+body .lp-view .lp-md-stars button:not(.clickable-icon) { height: auto; padding: 0; border-radius: 0; margin: 0; border: none; background: none; box-shadow: none; color: inherit; font-size: inherit; line-height: var(--lp-lh-tight); cursor: pointer; }
+body .lp-view .lp-md-stars button:not(.clickable-icon):hover { background: none; color: var(--lp-pc-ink, var(--lp-md-pig-ink)); }
+.lp-md-stars .is-on, body .lp-view .lp-md-stars button.is-on:not(.clickable-icon) { color: var(--lp-pc); }
+.lp-md-year .lp-pj-heat-body { max-width: none; }
+.lp-md-year .lp-pj-heat-months { display: block; position: relative; }
+.lp-md-year .lp-pj-heat-months span { position: absolute; top: 0; }
+.lp-md-log { display: flex; flex-direction: column; }
+.lp-md-log .lp-pj-item .lp-t { white-space: normal; }
+.lp-md-node .lp-pj-flag { color: var(--lp-pc); }
+.lp-md-none { padding: var(--lp-sp-4) 0; font-size: var(--lp-t-body); color: var(--lp-ink-3); }
+.lp-md-folds { display: flex; flex-direction: column; margin-top: var(--lp-sp-2); }
+body .lp-view button.lp-md-fold:not(.clickable-icon) {
+  display: flex; align-items: center; gap: var(--lp-sp-2); width: 100%; height: auto; margin: 0; padding: var(--lp-sp-2) 0;
+  border: none; border-top: var(--border-width) solid color-mix(in oklab, var(--lp-line) 70%, transparent); border-radius: 0;
+  background: none; box-shadow: none; color: var(--lp-ink-2); font-size: var(--lp-t-body); font-weight: var(--lp-fw-regular); cursor: pointer;
+}
+body .lp-view button.lp-md-fold:not(.clickable-icon):hover { background: none; color: var(--lp-ink-1); }
+.lp-md-fold .lp-md-num { color: var(--lp-ink-3); font-variant-numeric: tabular-nums; }
+.lp-md-fold .lp-md-ic { margin-left: auto; color: var(--lp-ink-3); }
+.lp-md-text { margin: 0 0 var(--lp-sp-3); color: var(--lp-ink-2); font-size: var(--lp-t-body); line-height: var(--lp-lh-body); }
+.lp-md-text p { margin: 0 0 var(--lp-sp-2); }
+@container (max-width: 42em) {
+  .lp-md-head { gap: var(--lp-sp-4); }
+  .lp-md-headcover { width: 5.5em; }
+  .lp-md-headmain .lp-pj-title { flex-basis: 100%; }
+  .lp-md-year .lp-pj-heat-months span:nth-child(even) { display: none; }
+}
+
+/* 右缘书口签：月签下方竖排 */
+.lp-tabs span.lp-tabs-media { height: auto; min-height: 4.2em; margin-top: var(--lp-sp-2); padding: var(--lp-sp-2) 0; writing-mode: vertical-rl; font-family: var(--font-interface); cursor: pointer; }
+
+/* 周、月、年视图：读完那天的直角迷你封面章（不压日期数字、心情、习惯点） */
+.lp-md-posters { display: inline-flex; align-items: flex-end; gap: var(--lp-sp-0); flex: none; }
+.lp-dh > .lp-md-posters { order: 1; align-self: center; }
+.lp-md-posters.is-month { flex: none; z-index: 2; pointer-events: auto; }
+/* 日期、农历和心情先排。封面只用剩下的宽高，不改变周高，放不下时连同数量一起收起。 */
+.lp-mday-media {
+  flex: 1; min-width: 0; align-self: stretch; container: lp-mday-media / size;
+  display: flex; justify-content: flex-end; align-items: center;
+  margin-inline-start: calc(-1 * var(--lp-sp-1));
+}
+@container lp-mday-media (width < 2.4em) {
+  .lp-md-posters { display: none; }
+}
+@container lp-mday-media (width < 5em) {
+  .lp-md-posters:has(.lp-md-poster-more) { display: none; }
+}
+/* 右侧栏展开、界面字号较大时，先收日期行的留白，避免心情挤掉农历。 */
+@container lp-month (width < 60em) {
+  .lp-cal2.is-desktop .dh:has(> .lp-sticker) { padding-inline: var(--lp-sp-0); gap: var(--lp-sp-0); }
+  .lp-cal2.is-desktop .dh:has(> .lp-sticker) .lp-mday-media { margin-inline-start: calc(-1 * var(--lp-sp-0)); }
+}
+.lp-md-posters.is-year { margin-top: var(--lp-sp-2); }
+.lp-md-poster {
+  position: relative; display: block; flex: none; width: 1.3em; height: 1.85em; margin: 0; padding: 0; overflow: hidden;
+  border: var(--border-width) solid var(--lp-line); border-radius: 0; background: var(--background-secondary);
+  box-shadow: 1px 1px 2px color-mix(in srgb, var(--lp-md-dark) 18%, transparent); cursor: pointer;
+}
+.lp-md-poster.lp-md-k-music { width: 1.85em; }
+.is-year .lp-md-poster { width: 1.7em; height: 2.4em; }
+.is-year .lp-md-poster.lp-md-k-music { width: 2.4em; }
+.lp-md-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lp-md-poster-text {
+  display: block; height: 100%; padding: 1px; /* lp-allow: 小封面内 1px 留白 */ overflow: hidden; word-break: break-all; text-align: center;
+  font-size: var(--lp-t-meta); line-height: var(--lp-lh-tight); color: var(--lp-md-pig-ink);
+  background: color-mix(in oklab, var(--lp-md-pig) 16%, var(--lp-md-light));
+}
+.lp-md-poster-more { font-size: var(--lp-t-meta); color: var(--lp-ink-3); font-variant-numeric: tabular-nums; }
+
+/* 编辑器「《」联想 */
+.lp-md-suggest { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lp-sp-3); }
+.lp-md-suggest-meta { flex: none; font-size: var(--lp-t-meta); color: var(--text-muted); }
+
+/* ---------- 全站一致性（C1）：顶栏骨架、空状态、选中日、窄屏 ---------- */
+/* 图标描边全站一个粗细，跟 Obsidian 默认一致 */
+.lp-view { --icon-stroke: 1.75px; }
+
+/* 顶栏文字按钮窄屏只留图标（按钮自带 aria-label，读屏照样读得出） */
+@container (max-width: 36em) {
+  .lp-top .lp-top-btn:has(.lp-top-btn-ic) .lp-top-btn-label { display: none; }
+}
+
+/* 页面级空状态：项目、旅行、书影音一个样子（居中、浅色、一句话） */
+.lp-empty.is-page { flex: 1; justify-content: center; padding: var(--lp-sp-8) 0; text-align: center; }
+
+/* 随便翻一天抽中的那天：周、月视图也标出来（和五年视图一样用强调色加下划线） */
+.lp-cell.is-picked .lp-dnum, .lp-mrow .dh.is-picked .lp-n:not(.is-today) { color: var(--lp-accent); text-decoration: underline; text-underline-offset: .2em; }
+
+/* 月视图格子底部一行：书影音封面章在左、照片在右，并排各自缩放 */
+.lp-mcell-foot { margin-top: auto; padding-top: var(--lp-sp-1); display: flex; align-items: flex-end; gap: var(--lp-sp-1); min-width: 0; pointer-events: none; }
+.lp-mcell-foot > .lp-mcell-sticker { flex: 1 1 0; min-width: 0; margin-top: 0; padding-top: 0; }
+/* 窄分屏：农历小字放不下整字就不显示，免得截成单个「廿」「初」。
+   月页最窄 600px、更窄时整体缩放，所以按 720px 判断（实测 712px 仍截字、752px 放得下） */
+.lp-cal2 { container: lp-month / inline-size; }
+@container lp-month (max-width: 720px) {
+  .lp-mrow .dh .lp-lu { display: none; }
+}
+
+/* 旅行航线图：路线点和虚线、引线压在贴纸上面，避让时也看得见；照片钉的三角尖在白圆环下面，不遮照片 */
+.lp-tr-place .lp-tr-course, .lp-tr-place .lp-tr-lead { z-index: 4; pointer-events: none; }
+.lp-tr-place .lp-tr-spot { z-index: 5; }
+.lp-tr-pin-face { position: relative; z-index: 1; }
+.lp-tr-place button.lp-tr-pin i { z-index: 0; }
+/* 旅行单篇中等宽度：左栏留白收窄，正文一行放得下 */
+.lp-tr-trip.is-mid .lp-tr-book { padding: var(--lp-sp-6); }
+
+/* LexDays 自己的弹窗：开了红色强调，主按钮也用红色。
+   弹窗挂在 body 上、不在 .lp-view 里，--lp-red 要在这里自己定义一遍；没定义时整串变量失效，主按钮成了白底白字（12-22 审查 A2） */
+body.planner-accent-red .lp-modal {
+  --lp-red: color-mix(in oklab, var(--color-red) 72%, var(--text-normal));
+  /* 主按钮的红底：深色主题里 --lp-red 往浅色正文里调，白字对比度只有 2.6；底色改往纸色里调（深色 ≥ 4.5，浅色不变） */
+  --lp-red-cta: var(--lp-red);
+  --lp-accent: var(--lp-red); --interactive-accent: var(--lp-red-cta); --interactive-accent-hover: color-mix(in oklab, var(--lp-red-cta) 88%, var(--text-normal));
+  --text-accent: var(--lp-red); --checkbox-color: var(--lp-red); --checkbox-color-hover: var(--lp-red);
+}
+
+body.planner-accent-red.theme-dark .lp-modal, body.planner-accent-red.theme-dark .lp-view { --lp-red-cta: color-mix(in oklab, var(--color-red) 70%, var(--background-primary)); }
+
+/* ---------- 窄栏：手机竖屏、窄分屏（12-22 用户真机：「手机端的效果非常糟糕」） ----------
+   共同的根：主区按桌面对开两页排，.lp-spread 保底 50em、整个 .lp-view 横向滚（连顶行一起晃）；顶行标题和按钮挤在一排，
+   窄到 36em 以下标题直接被藏掉；隐藏了 Obsidian 标题栏却没还回它预留的那截高度；底部没给浮动导航条让位。
+   PlannerView 按主区自己的宽度（不到 46em）给 .lp-planner-host 加 .lp-narrow，手机和桌面拖窄的分屏走同一套；宽屏一条不变。
+   参照：苹果日历、Google 日历手机版——标题一行、切换和翻页一行；月历 7 天等宽只画圆点和细条，点某天进那一周；
+   周按天竖排（Google 日历「日程」视图）；时间轴一屏三天、左右滑换天，钟点刻度跟着每栏走（Google 日历「3 天」视图）。 */
+body {
+  /* 宿主的安全区和底部导航条：Obsidian 1.15 手机端定义，桌面没有就是 0 */
+  --lp-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --lp-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --lp-nav-room: var(--view-bottom-spacing, 0px);
+  --lp-touch: var(--touch-size-m, 2.75em);
+}
+/* 平板竖屏（768px）也放得下对开两页，不再横向滚 */
+.lp-planner-host .lp-spread { min-width: 42em; }
+.lp-planner-host.lp-narrow .lp-spread { min-width: 0; }
+.lp-planner-host.lp-narrow .lp-view { overflow-x: hidden; padding: var(--lp-sp-2) var(--lp-sp-4) var(--lp-sp-3); }
+/* 只读提示要读得全，尤其是英文末尾的 read-only。读不到的笔记路径仍单行省略。 */
+.lp-planner-host.lp-narrow .lp-read-error.is-readonly { flex: none; }
+.lp-planner-host.lp-narrow .lp-read-error.is-readonly > span { white-space: normal; text-wrap: balance; }
+
+/* 顶部：手机上隐藏了 Obsidian 标题栏，宿主给它预留的 标题栏高 + 8px 还回来，只留状态栏的安全区（宿主同一条件下的变量） */
+body.is-phone:is(.is-floating-nav, .auto-full-screen) .workspace-leaf-content[data-type="lexdays-planner"] > .view-content { margin-top: var(--lp-safe-top); }
+/* 底部：浮动导航条压在视图上面，内容停在它上方（和 Obsidian 自己的 Bases 视图一样用 --view-bottom-spacing） */
+body.is-phone .lp-planner-host > .lp-view { padding-bottom: calc(var(--lp-sp-3) + var(--lp-nav-room)); }
+/* 平板没有浮动导航条，底部只让开系统手势条的安全区 */
+body.is-tablet .lp-planner-host > .lp-view { padding-bottom: calc(var(--lp-sp-4) + var(--lp-safe-bottom)); }
+/* 手机上 Obsidian 底栏已有「后退」，顶行不再重复 */
+body.is-phone .lp-planner-host .lp-view .lp-top > .lp-top-back.clickable-icon { display: none; }
+/* 内容放不下时只滚内容这一块（不连顶行），停在底部留白之上 */
+.lp-planner-host.lp-narrow .lp-pagewrap { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+
+/* 顶行分两行：标题（左）+ 专注、更多（右）；下一行 视图切换（左）… 翻页（右）。按钮一个不少，不重叠、不裁字 */
+.lp-planner-host.lp-narrow .lp-top { flex-wrap: wrap; align-items: center; gap: var(--lp-sp-1); min-height: 0; margin-bottom: var(--lp-sp-2); }
+.lp-planner-host.lp-narrow .lp-top .lp-actions { display: contents; }
+.lp-planner-host.lp-narrow .lp-top::before { content: ""; order: 7; flex: 1 1 0; }
+.lp-planner-host.lp-narrow .lp-top::after { content: ""; order: 4; flex: 0 0 100%; }
+.lp-planner-host.lp-narrow .lp-top > .lp-top-back { order: 0; }
+.lp-planner-host.lp-narrow .lp-top > .lp-top-title { display: block; order: 1; flex: 1 1 0; min-width: 0; max-width: none; overflow-x: clip; overflow-y: visible; }
+.lp-planner-host.lp-narrow .lp-top > :is(.lp-top-title.is-big, .lp-crumb) { display: flex; }
+/* 标题只占一行、不折出孤字：「第 52 周」这类附注放得下就跟在后面，放不下整个折到看不见的第二行（一行高、多出的裁掉） */
+.lp-planner-host.lp-narrow .lp-top > .lp-top-title:not(.is-big, .lp-crumb) { display: flex; flex-wrap: wrap; align-items: baseline; height: calc(var(--lp-lh-heading) * 1em); line-height: var(--lp-lh-heading); white-space: nowrap; overflow: hidden; }
+.lp-planner-host.lp-narrow .lp-top > .lp-top-title .lp-note-inline { flex: none; }
+.lp-planner-host.lp-narrow .lp-top .lp-timer, .lp-planner-host.lp-narrow .lp-top .lp-focus-active { order: 2; flex: none; margin-inline-end: 0; }
+.lp-planner-host.lp-narrow .lp-top .lp-top-more { order: 3; }
+.lp-planner-host.lp-narrow .lp-top .lp-seg-menu { order: 5; }
+.lp-planner-host.lp-narrow .lp-top .lp-actions .lp-wstyle { display: inline-flex; order: 6; margin: 0; }
+.lp-planner-host.lp-narrow .lp-top .lp-top-btn { order: 8; }
+.lp-planner-host.lp-narrow .lp-top .lp-top-prev { order: 9; }
+.lp-planner-host.lp-narrow .lp-top :is(.lp-top-today, .lp-tr-year) { order: 10; }
+.lp-planner-host.lp-narrow .lp-top .lp-top-next { order: 11; }
+.lp-planner-host.lp-narrow .lp-top > .lp-yr-figs { order: 12; flex: 1 0 100%; }
+.lp-planner-host.lp-narrow .lp-top .lp-mword2 { font-size: var(--lp-t-display); }
+.lp-planner-host.lp-narrow .lp-top .lp-yr-year { font-size: var(--lp-t-display); }
+/* 触屏：顶行每个按钮至少 44px 见方（Apple HIG 44pt；宿主的 --touch-size-m） */
+/* 只管顶行自己的按钮；专注面板这类挂在顶行里的浮层，按钮照原样左对齐（审查 B3） */
+body.is-mobile .lp-planner-host .lp-view .lp-top > .clickable-icon,
+body.is-mobile .lp-planner-host .lp-view .lp-top > .lp-actions > :is(.clickable-icon, .lp-tr-year),
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-timer > button.clickable-icon { min-width: var(--lp-touch); min-height: var(--lp-touch); display: inline-flex; align-items: center; justify-content: center; }
+/* 专注面板和进行中的暂停、完成：触屏点按至少 44px 高（按钮里的字和图标不变，选项照样左对齐） */
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-focus-panel button.clickable-icon,
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-timer .lp-focus-controls > button.clickable-icon { min-height: var(--lp-touch); }
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-timer .lp-focus-controls > button.clickable-icon,
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-focus-panel .lp-focus-modes > button.clickable-icon { min-width: var(--lp-touch); justify-content: center; }
+/* 专注进行中：窄栏顶行只留倒计时，不写待办标题，标题行的日期不被挤掉（审查 B6） */
+.lp-planner-host.lp-narrow .lp-top .lp-timer > button :is(.lp-focus-title, .lp-focus-symbol, .lp-focus-state) { display: none; }
+/* 带边框的按钮（视图切换、今天、新建…）外框做矮，热区用 ::after 上下各伸出半截补足 44px：点得到，看着不是一排大方块 */
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-actions button.lp-seg-menu:not(.clickable-icon),
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-actions button.lp-top-btn:not(.clickable-icon),
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn:not(.clickable-icon) {
+  position: relative; min-height: calc(var(--lp-touch) - var(--lp-sp-3)); min-width: var(--lp-touch); justify-content: center; }
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-actions .lp-wstyle button.lp-wstyle-btn:not(.clickable-icon) { width: var(--lp-touch); height: calc(var(--lp-touch) - var(--lp-sp-3) - var(--lp-sp-1)); }
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-actions :is(button.lp-seg-menu, button.lp-top-btn, .lp-wstyle button.lp-wstyle-btn)::after {
+  content: ""; position: absolute; left: 0; right: 0; top: calc(var(--lp-sp-3) / -2); bottom: calc(var(--lp-sp-3) / -2); }
+body.is-mobile .lp-planner-host .lp-view .lp-top .lp-crumb-back { min-height: var(--lp-touch); }
+
+/* 只有一页的视图（项目、旅行、书影音、贴纸、Todo）：本来就单栏，窄栏只收窄左右留白 */
+.lp-planner-host.lp-narrow .lp-spread > .lp-page::before, .lp-planner-host.lp-narrow .lp-spread > .lp-page::after { display: none; }
+
+/* 周·八格：按天竖排，一屏宽就是一天宽；本周重点在最前，打开时滚到今天（Planner.svelte revealDay） */
+.lp-planner-host.lp-narrow .lp-spread:has(.lp-grid2) { flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.lp-planner-host.lp-narrow .lp-spread:has(.lp-grid2) > .lp-page, .lp-planner-host.lp-narrow .lp-grid2 { display: contents; }
+.lp-planner-host.lp-narrow .lp-grid2 > .lp-cell { order: var(--lp-day, -1); flex: none; min-height: calc(var(--lp-row) * 6); padding: var(--lp-sp-3) 0; border-left: 0; overflow: visible; }
+.lp-planner-host.lp-narrow .lp-grid2 > .lp-cell[data-lp-tour="week-focus"] { border-top: 0; padding-top: 0; }
+.lp-planner-host.lp-narrow .lp-cell :is(.lp-rows, .lp-wmemo) { flex: none; max-height: none; overflow: visible; }
+/* 跨天的期间：每天画自己那一截，名字每天都写（竖排时左右两天不挨着，接不成一笔） */
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan { --lp-ext: 0px; --lp-gap: 0px; --lp-fold: 0px; }
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan.is-cont::before { display: block; }
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan.has-fold::after { display: none; }
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan.is-wide > span { left: 0; right: 0; }
+/* 竖排时期间压成一行字高（笔触跟着变细），占位的空道不留，今天的待办不被推下去 */
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan:not(.is-new) { height: var(--lp-row); line-height: var(--lp-row); margin: 0; }
+.lp-planner-host.lp-narrow .lp-cell :is(.lp-wspan.is-blank, .lp-sched-blank) { display: none; }
+.lp-planner-host.lp-narrow .lp-grid2 .lp-mnum { font-size: var(--lp-t-display); }
+.lp-planner-host.lp-narrow .lp-cell .lp-wspan.is-cont[title]::after { content: attr(title); position: relative; z-index: 2; display: inline-block; max-width: calc(100% - 1em); overflow: hidden; text-overflow: ellipsis; vertical-align: top;
+  padding: 0 .8em; /* lp-allow: 和 .lp-wspan span 同一个名字到笔头的留白 */ font-family: var(--lp-cn-font); }
+
+/* 周·时间轴：一屏三天，左右滑换天只滑这一块（顶行不动）；每栏都画钟点刻度，滑到哪天刻度都在 */
+.lp-planner-host.lp-narrow .lp-spread.lp-tl2 { column-gap: var(--lp-sp-2); align-items: flex-start; overflow: auto; scroll-snap-type: x mandatory; overscroll-behavior: contain; }
+.lp-planner-host.lp-narrow .lp-tl2 > .lp-page, .lp-planner-host.lp-narrow .lp-tl2-page { display: contents; }
+.lp-planner-host.lp-narrow .lp-spread.lp-tl2 { --lp-scale-w: 2.4em; scroll-padding-left: calc(var(--lp-scale-w) + var(--lp-sp-2)); }
+/* 每小时两行字高（审查 A1：原来按屏高均分，一小时只剩 16px，日程成了没字的色块）：钟点区整块上下滚，打开时停在现在附近（Planner revealDay）；
+   日期头和全天区一起钉在上面（第六轮：原来全天区跟着滚走，一打开时间轴全天条就躲到日期头后面；照苹果、谷歌日历周视图），刻度列钉在左边 */
+.lp-planner-host.lp-narrow .lp-tl2-day { min-height: 0; }
+.lp-planner-host.lp-narrow .lp-tl2-day > .lp-tl2-body { flex: none; height: calc(var(--lp-row) * 2 * 18); }
+.lp-planner-host.lp-narrow .lp-spread.lp-tl2 { --lp-tl2-hh: calc(var(--lp-t-display) * 1.6 + var(--lp-sp-3) + var(--border-width)); }
+/* 栏头、全天区压在钟点区的日程上面（选中的短日程是 6） */
+.lp-planner-host.lp-narrow .lp-tl2-day > .lp-tl2-head { position: sticky; top: 0; z-index: 7; height: var(--lp-tl2-hh); background: var(--lp-page); }
+.lp-planner-host.lp-narrow .lp-tl2-day > .lp-tl2-allday { position: sticky; top: var(--lp-tl2-hh); z-index: 7; background: var(--lp-page);
+  margin-inline: calc(var(--lp-sp-2) / -2); padding-inline: calc(var(--lp-sp-2) / 2); }
+/* 点开「+N」：全天区最多七行高，多的在里面滚（360×780 上钟点区还能看到 5 个多小时）；七栏一起滚（WeekTimeline syncAllday） */
+.lp-planner-host.lp-narrow .lp-tl2-allday.is-open { max-height: calc(7 * var(--lp-row-brush) + var(--lp-sp-2) + 2 * var(--border-width)); overflow-y: auto; overscroll-behavior: contain; }
+.lp-planner-host.lp-narrow .lp-tl2-scale > .lp-tl2-allday.is-open { overflow-y: hidden; }
+/* 每天里面都按最多那天的行数留足能滚的高度：条少的那天也跟得上，七栏一起滚，同一个期间不断开（第七轮复核） */
+.lp-planner-host.lp-narrow .lp-tl2-allday.is-open::after { content: ""; position: absolute; top: 0; left: 0; width: var(--border-width);
+  height: calc(var(--lp-ad-n, 1) * var(--lp-row-brush) + var(--lp-sp-2)); visibility: hidden; pointer-events: none; }
+/* 跨天的期间每天画自己那一截：笔头只在真正起止的那天，和前后两天相接的那头平切、伸进半道栏缝，不羽化，看上去仍是一笔 */
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan { --lp-ext: 0px; --lp-fold: 0px; }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.is-cont::before { display: block; }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.is-wide > span { left: 0; right: 0; }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.is-cont[title]::after { content: attr(title); position: relative; z-index: 2; display: inline-block; max-width: calc(100% - 1em); overflow: hidden; text-overflow: ellipsis; vertical-align: top;
+  padding: 0 .8em; /* lp-allow: 和 .lp-wspan span 同一个名字到笔头的留白 */ font-family: var(--lp-cn-font); }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan:is(.is-start, .is-join-l):is(.is-end, .is-join-r)::before { -webkit-mask-image: none; mask-image: none; }
+/* 相接的几截不加水彩笔触滤镜：滤镜把每截的边做毛，两截相接处会露出一道白缝 */
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan:is(.is-join-l, .is-join-r)::before { filter: none; }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.is-join-l:not(.is-end, .is-join-r)::before {
+  -webkit-mask-image: linear-gradient(90deg, var(--text-normal) 0%, var(--text-normal) calc(100% - 2.35em), color-mix(in oklab, var(--text-normal) 72%, transparent) calc(100% - 1.45em), color-mix(in oklab, var(--text-normal) 22%, transparent) calc(100% - .6em), transparent 100%);
+  mask-image: linear-gradient(90deg, var(--text-normal) 0%, var(--text-normal) calc(100% - 2.35em), color-mix(in oklab, var(--text-normal) 72%, transparent) calc(100% - 1.45em), color-mix(in oklab, var(--text-normal) 22%, transparent) calc(100% - .6em), transparent 100%); }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.is-join-r:not(.is-start, .is-join-l)::before {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--text-normal) 22%, transparent) .6em, color-mix(in oklab, var(--text-normal) 72%, transparent) 1.45em, var(--text-normal) 2.35em, var(--text-normal) 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--text-normal) 22%, transparent) .6em, color-mix(in oklab, var(--text-normal) 72%, transparent) 1.45em, var(--text-normal) 2.35em, var(--text-normal) 100%); }
+/* 相邻两天的栏头之间隔着一道栏缝，吸顶时缝里会透出下面的全天条：每个栏头往左用纸色补上这道缝（12-23 复核） */
+.lp-planner-host.lp-narrow .lp-tl2-day > .lp-tl2-head { box-shadow: calc(var(--lp-sp-2) * -1) 0 0 var(--lp-page); }
+.lp-planner-host.lp-narrow .lp-tl2-b { min-height: var(--lp-row); }
+.lp-planner-host.lp-narrow .lp-tl2-day:not(.lp-tl2-scale) .lp-tl2-now-t { display: none; }
+.lp-planner-host.lp-narrow .lp-tl2-scale .lp-tl2-now { border-top-color: transparent; }
+.lp-planner-host.lp-narrow .lp-tl2-scale .lp-tl2-now-t { left: auto; right: 0; padding: 0 var(--lp-sp-0); font-size: var(--lp-t-meta); }
+/* 全天区最多四行，多出来的那天最后一行是「+N」，点开七天一起展开 */
+.lp-planner-host.lp-narrow .lp-tl2-allday { position: relative; }
+body .lp-planner-host.lp-narrow .lp-view button.lp-tl2-more { flex: none; display: flex; width: 100%; height: var(--lp-row-brush); margin: 0; padding: 0;
+  align-items: center; justify-content: center; border: 0; border-radius: var(--lp-rd-0); box-shadow: none; background: transparent; color: var(--lp-accent); font-size: var(--lp-t-body); cursor: pointer; }
+body .lp-planner-host.lp-narrow .lp-view button.lp-tl2-more.is-less { position: absolute; left: 0; right: 0; bottom: 0; height: var(--lp-row); color: var(--lp-ink-2); font-size: var(--lp-t-meta); }
+.lp-planner-host.lp-narrow .lp-tl2-day { flex: 0 0 calc((100% - var(--lp-scale-w) - var(--lp-sp-2) * 3) / 3); scroll-snap-align: start; }
+.lp-planner-host.lp-narrow .lp-tl2-day.lp-tl2-week { flex-basis: calc(100% - var(--lp-scale-w) - var(--lp-sp-2)); }
+/* 刻度只有最左一列，钉住不跟着滑（Google 日历 3 天视图） */
+.lp-tl2-scale { display: none; }
+.lp-planner-host.lp-narrow .lp-tl2-scale { display: flex; flex: 0 0 var(--lp-scale-w); position: sticky; left: 0; z-index: 8; background: var(--lp-page); }
+/* 刻度列压在横滑过来的各天上面，也压在各天钉在顶上的栏头和全天区（7）上面 */
+.lp-planner-host.lp-narrow .lp-tl2-scale > :is(.lp-tl2-head, .lp-tl2-allday) { z-index: 9; }
+.lp-planner-host.lp-narrow .lp-tl2-scale > :is(.lp-tl2-head, .lp-tl2-allday) { border-bottom-color: transparent; background: var(--lp-page); }
+.lp-planner-host.lp-narrow .lp-tl2-scale .lp-tl2-hour { left: var(--lp-scale-w); right: 0; border: 0; background: none; }
+/* 短日程：点一下（选中）就撑开到能看见名字和钟点，盖在下面的格子上 */
+.lp-planner-host.lp-narrow .lp-tl2-b.is-picked { min-height: calc(var(--lp-row) * 2); z-index: 6; box-shadow: var(--shadow-s); }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan { --lp-gap: var(--lp-sp-2); --lp-fold: var(--lp-sp-2); }
+.lp-planner-host.lp-narrow .lp-tl2-allday .lp-wspan.has-fold::after { display: none; }
+
+/* 月：7 天同屏等宽；格子里只画圆点（待办）和细条（日程、期间），点某天进那一周看全；周数、农历收起 */
+.lp-planner-host.lp-narrow .lp-page.is-single { overflow-y: auto; overscroll-behavior: contain; }
+.lp-planner-host.lp-narrow .lp-page.is-single > .lp-cal2 { flex: none; overflow: visible; }
+/* 行高按内容走：空周压矮（能放日期和一排圆点），忙的一周照内容撑开 */
+.lp-planner-host.lp-narrow .lp-cal2 > .lp-mrow:not(.is-head) { min-height: calc(var(--lp-row) * 3); }
+.lp-planner-host.lp-narrow .lp-mrow { grid-template-columns: 0 repeat(7, minmax(0, 1fr)); }
+.lp-planner-host.lp-narrow .lp-mrow :is(.wk, .lp-lu) { display: none; }
+.lp-planner-host.lp-narrow .lp-mrow .h { padding: 0 0 var(--lp-sp-1); text-align: center; }
+.lp-planner-host.lp-narrow .lp-mrow .dh { flex-direction: column; gap: 0; padding: var(--lp-sp-1) 0 0; }
+.lp-planner-host.lp-narrow .lp-mrow .dh { align-items: center; }
+.lp-planner-host.lp-narrow .lp-mrow .dh > .lp-sticker { --lp-sticker-sm: 1.2em; margin: 0; }
+.lp-planner-host.lp-narrow .lp-mrow .dc { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: var(--lp-sp-0); padding: var(--lp-sp-0) var(--lp-sp-0) var(--lp-sp-1); }
+/* 待办圆点一排最多 4 个，多出来的收成一个「+」 */
+/* 第 5 条起收成「+」；正在输入的那一条不收（第八轮：待办多的那天点「添加待办」，框跟着被藏了） */
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-mt ~ .lp-mt ~ .lp-mt ~ .lp-mt ~ .lp-mt:not(.is-editing) { display: none; }
+.lp-planner-host.lp-narrow .lp-mrow .dc:has(> .lp-mt ~ .lp-mt ~ .lp-mt ~ .lp-mt ~ .lp-mt)::after { content: "+"; order: 1; font-size: var(--lp-t-meta); line-height: var(--lp-lh-tight); color: var(--lp-ink-3); }
+.lp-planner-host.lp-narrow .lp-mrow .dc > :is(.lp-mt, .lp-sched, .lp-pj-deadline, .lp-ext-more) { pointer-events: none; }
+/* 新建、改待办时的输入框：一格只有 50px 宽，框横跨这一整周、浮在上面（第七轮：原来挤在一格里，右边被隔壁那天盖住，也点不进去） */
+.lp-planner-host.lp-narrow .lp-mrow:has(.lp-mt.is-editing) { position: relative; overflow: visible; }
+.lp-planner-host.lp-narrow .lp-mrow .dc:has(> .lp-mt.is-editing) { position: static; overflow: visible; }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-mt.is-editing { position: absolute; left: 0; right: 0; z-index: 5; pointer-events: auto; padding-inline: var(--lp-sp-2); background: var(--lp-page); }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-mt:not(.is-editing) { flex: none; width: var(--lp-dot); height: var(--lp-dot); min-height: 0; border-radius: 50%; background: var(--lp-pc, var(--lp-ink-3)); }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-mt:is(.is-done, .is-cancel) { opacity: var(--lp-dim); }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-mt:not(.is-editing) > *,
+.lp-planner-host.lp-narrow .lp-mrow .dc > :is(.lp-sched, .lp-pj-deadline) > *,
+.lp-planner-host.lp-narrow .lp-mrow :is(.lp-span, .lp-mbar) > * { display: none; }
+.lp-planner-host.lp-narrow .lp-mrow .dc > :is(.lp-sched, .lp-pj-deadline) { flex: 0 0 100%; height: var(--lp-sp-1); min-height: 0; margin: 0; padding: 0; overflow: hidden; }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-pj-deadline { background: var(--lp-pc, var(--lp-ink-3)); border-radius: var(--lp-rd-pill); }
+.lp-planner-host.lp-narrow .lp-mrow .dc > .lp-ext-more { display: none; }
+/* 书影音封面章、照片贴纸缩成极小一枚，不丢 */
+.lp-planner-host.lp-narrow .lp-mcell-foot { flex: 0 0 100%; justify-content: center; margin-top: var(--lp-sp-0); padding-top: 0; font-size: var(--lp-t-meta); }
+.lp-planner-host.lp-narrow .lp-mrow :is(.lp-span, .lp-mbar) { height: var(--lp-sp-1); min-height: 0; margin: var(--lp-sp-0) 0; padding: 0; pointer-events: none; }
+.lp-planner-host.lp-narrow .lp-mrow :is(.lp-span, .lp-mbar)::before { top: 0; bottom: 0; }
+.lp-planner-host.lp-narrow .lp-mfoot { grid-template-columns: minmax(0, 1fr); row-gap: var(--lp-sp-4); }
+
+/* 年：没内容的月压成一行，一屏多看几个月 */
+.lp-planner-host.lp-narrow .lp-yr-month { min-height: 0; padding: var(--lp-sp-2) var(--lp-sp-1); }
+.lp-planner-host.lp-narrow .lp-yr-month.is-quiet { padding-block: var(--lp-sp-1); }
+
+/* 五年：一屏一天，五年竖排；左右划一下换一天（Planner.svelte swipe），上一页、下一页一次走一天，标题跟着是这一天 */
+.lp-planner-host.lp-narrow .lp-spread.lp-fv { touch-action: pan-y; }
+.lp-planner-host.lp-narrow .lp-fv > .lp-page.is-right { display: none; }
+.lp-planner-host.lp-narrow .lp-fv > .lp-page, .lp-planner-host.lp-narrow .lp-fv-page { display: contents; }
+.lp-planner-host.lp-narrow .lp-fv-deco { display: none; }
+.lp-planner-host.lp-narrow .lp-fv-day { flex: 1 1 100%; grid-template-rows: auto repeat(5, minmax(min-content, 1fr)); }
+/* 键盘弹起、主区变矮时每一年至少留两行字给正在写的那格，页面在里面滚（待真机 6：编辑框只剩 7px） */
+.lp-planner-host.lp-narrow .lp-fv-year .lp-fv-text { min-height: calc(var(--lp-row) * 2); }
+
+/* 手机「今天」抽屉：Obsidian 在抽屉视图底部叠了一道 48px 的渐隐（给能滚的列表用），会把钉在底部的输入框盖白；这一栏不要 */
+body.is-mobile.is-floating-nav .workspace-drawer .workspace-leaf-content[data-type="lexdays-today"]::after { display: none; }
+
+/* 手机「今天」抽屉：一屏放不下时整栏滚（桌面侧栏仍按 11-26 的约定各块自己缩、整栏不滚）；输入框贴在底边，拇指够得着 */
+body.is-phone .lp-today { overflow-y: auto; overscroll-behavior: contain; }
+body.is-phone .lp-today > :is(.lp-today-scroll, .lp-notes-dock) { flex: none; max-height: none; min-height: 0; overflow: visible; }
+body.is-phone .lp-today .lp-today-scroll > .lp-list, body.is-phone .lp-today .lp-today-scroll > .lp-list.is-grow { flex: none; overflow: visible; }
+body.is-phone .lp-today > .lp-compose { position: sticky; bottom: 0; z-index: 3; margin-top: auto; background: var(--mobile-sidebar-background, var(--lp-page)); }
+/* 选了纸色（Style Settings）时「今天」整栏是纸色，输入框底也跟着 */
+body.is-phone:is(.lp-paper-warm, .lp-paper-cream, .lp-paper-custom) .lp-today > .lp-compose { background: var(--lp-page); }
+
+/* ---------- 窄栏和触屏第三轮（12-22 独立审查 B / C） ---------- */
+/* B4：贴纸页工具条不折行，搜索框让出宽度；进入「选择」后操作单独一行靠右 */
+.lp-planner-host.lp-narrow .lp-stk-search { min-width: 0; flex: 1 1 auto; }
+.lp-planner-host.lp-narrow .lp-stk-page-actions { flex: none; flex-wrap: nowrap; }
+.lp-planner-host.lp-narrow .lp-stk-page-bar:has(.lp-stk-sel-count) { flex-wrap: wrap; }
+.lp-planner-host.lp-narrow .lp-stk-page-bar:has(.lp-stk-sel-count) .lp-stk-page-actions { flex: 1 0 100%; justify-content: flex-end; }
+/* C2：旅行、书影音、贴纸和别的页一样只用窄栏的左右留白，切页时左边线不跳 */
+.lp-planner-host.lp-narrow :is(.lp-md, .lp-stk-page) { padding-inline: 0; }
+.lp-planner-host.lp-narrow .lp-tr-root.is-narrow .lp-tr-mapwrap { padding-inline: 0; }
+/* 旅行总览的合计行、单篇的标题：左边和别的页一样从窄栏留白起，不再多缩 1.6em（复审顺手改） */
+.lp-planner-host.lp-narrow .lp-tr-root :is(.lp-tr-brow, .lp-tr-title) { padding-left: 0; }
+/* C1：窄屏旅行地图的「南海诸岛」英文名放不下就折行，不切字 */
+.lp-tr-root.is-narrow .lp-tr-inset span { white-space: normal; text-align: center; line-height: var(--lp-lh-heading); }
+/* C3：触屏上空状态的主按钮和项目页一样跟着「红色强调」，不再一页紫一页红 */
+body.is-mobile.planner-accent-red .lp-view button.mod-cta:not(.lp-stk-add-btn) { background-color: var(--lp-red-cta, var(--lp-accent)); color: var(--lp-on-accent); }
+/* C4：Todo 长文字折行后，条与条之间留出间距 */
+body.is-mobile .lp-tdo-board .lp-task { padding-block: var(--lp-sp-1); }
+/* B8：手机上宿主给输入框 24px 圆角，多行输入框滚动时把第一个字的左边切掉；这里清零 */
+body.is-mobile .lp-compose .lp-compose-box textarea { border-radius: 0; }
+/* B9：贴纸大图的标题行给右上角的 × 留出触屏宽度，「编辑」不被压住 */
+body.is-mobile .lp-stk-viewer-head { padding-right: calc(var(--lp-touch) + var(--lp-sp-2)); }
+/* B10：手机设置弹窗里宿主把按钮撑满整行，「添加」分类按钮回到自身宽度，整页不横滑 */
+body.is-phone .modal .setting-item.lp-cat-block button.lp-cat-add-btn:not(.clickable-icon) { width: auto; flex: none; }
+/* B12：底部提示条抬到浮动导航条上面 */
+body.is-phone .lp-toast { bottom: calc(var(--lp-sp-4) + var(--lp-nav-room)); max-width: calc(100vw - var(--lp-sp-6)); }
+/* ---------- 触屏可点区（12-22 复审第四轮：上一轮统一撑到 44px，盖住了相邻的条目、日期和字，勾错条、选错天） ----------
+   规则：可点区互不重叠、不盖相邻的字；高度不超过所在行；任何可点对象不小于 24×24；
+   只有旁边没有别的可点对象的单个按钮才扩到 44×44，而且只扩可点区（::after），不撑大样子、不撑高所在的行。
+   npm run test:mobile 逐页查重叠和 24×24。 */
+/* 输入框的 # / 待办 / 总结和心情：挨在一起，各自 24×24，不再撑到 44（上一轮把输入框从 105px 撑到 143px，盖住了习惯和待办） */
+body.is-mobile .lp-compose-bar .clickable-icon, body.is-mobile .lp-compose-mood .clickable-icon { min-width: var(--lp-row); min-height: var(--lp-row); justify-content: center; }
+/* 日期选择：每一列和格子一样宽，格子互不重叠；手机上一格最大 44px，360 宽也放得下七列；翻月箭头 32×32 */
+body.is-mobile :is(.lp-dp, .lp-dp-pop) { --lp-dp-cell: min(var(--lp-touch), calc((100vw - var(--lp-sp-3) * 2 - var(--lp-sp-4) * 2) / 7)); }
+/* 项目详情时间线里的日期（点了打开那天的日记）：手机上至少 24px 高，字的位置不变 */
+body.is-mobile .lp-view button.lp-pj-date:not(.clickable-icon) { min-height: var(--lp-row); }
+/* 项目页「各项目分布」、Todo 页的按钮（+、今天 / 明天 / 本周、→ 今天、项目名、全部改到今天）、书影音详情的星级：手机上至少 24×24 */
+body.is-mobile .lp-view .lp-pj button.lp-pj-share-item:not(.clickable-icon),
+body.is-mobile .lp-view :is(.lp-tdo-composer, .lp-tdo-board) button:not(.clickable-icon) { min-height: var(--lp-row); }
+body.is-mobile .lp-view .lp-tdo-composer .lp-tdo-plus { min-width: var(--lp-row); }
+body.is-mobile .lp-view .lp-md-stars button:not(.clickable-icon) { min-width: var(--lp-row); min-height: var(--lp-row); justify-content: center; }
+/* 日期选择的「今天」「清除日期」、各处的日期按钮：至少 24px 高 */
+body.is-mobile .lp-dp-pop button.lp-dp-act:not(.clickable-icon), body.is-mobile button.lp-dp-trigger:not(.clickable-icon) { min-height: var(--lp-row); min-width: var(--lp-row); }
+body.is-mobile .lp-dp-pop button.lp-dp-nav:not(.clickable-icon) { width: calc(var(--lp-touch) * 3 / 4); height: calc(var(--lp-touch) * 3 / 4); }
+/* 待办复选框只有 13–16px：行首一块（行这么高、宽到文字前面为止）点了也算点复选框（main.ts 里转给复选框）。
+   今天侧栏的待办行加到 32px，可点区就等于行高 */
+body.is-phone .lp-today .lp-task { min-height: calc(var(--lp-row) + var(--lp-sp-2)); }
+body.is-phone :is(.lp-task, .lp-row, .lp-tl2-chip, .lp-sub-row, .lp-focus-item, .lp-w100-row):has(> input.task-list-item-checkbox) { position: relative; }
+body.is-phone :is(.lp-task, .lp-row, .lp-tl2-chip, .lp-sub-row, .lp-focus-item, .lp-w100-row):has(> input.task-list-item-checkbox)::before {
+  content: ""; position: absolute; left: calc(var(--lp-sp-1) * -1); top: 0; bottom: 0; width: calc(var(--lp-box) + var(--lp-sp-3)); }
+/* 时间轴里带钟点的待办块：复选框只有 13px，块左上角复选框周围约 24×24 点了也算点复选框（shared.ts blockCheckboxZone）。
+   第八轮复核：原来整条左边都算，并排的窄块（41px）七成都是打勾区，点正中就勾上了。宽度最多到块的一半往里，点正中永远是选中 */
+body.is-phone .lp-tl2-b:has(> input.task-list-item-checkbox)::after { content: ""; position: absolute; left: 0; top: 0;
+  width: min(var(--lp-row), calc(50% - var(--lp-sp-1))); height: min(var(--lp-row), 100%); }
+/* 三条并排时块只有 28px 宽，复选框正好压在块的正中：复选框自己不接手指，一律按上面那一小块算 */
+body.is-phone .lp-tl2-b > input.task-list-item-checkbox { pointer-events: none; }
+/* 今天页顶上的专注、设置：单独放着的两个图标，只往上下扩到 44px，左右留在自己的宽度里，互不重叠 */
+body.is-phone .lp-today :is(.lp-big-settings, .lp-timer > button.clickable-icon) { position: relative; }
+body.is-phone .lp-today :is(.lp-big-settings, .lp-timer > button.clickable-icon)::after { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--lp-sp-2) * -1); bottom: calc(var(--lp-sp-2) * -1); }
+
+/* 弹窗主按钮行：手机键盘弹着、弹窗限了高在里面滚时，「建好」「新建项目」这一行贴在弹窗底，和输入框同时看得见（复审 2） */
+body.is-mobile .lp-modal :is(.setting-item:has(button.mod-cta), .modal-button-container) { position: sticky; bottom: 0; z-index: 1; background: var(--modal-background, var(--background-primary));
+  /* 吸底只贴到弹窗内边距上沿，下面那条内边距用同色补上，滚过去的内容不从按钮下面露出来 */
+  box-shadow: 0 var(--lp-sp-6) 0 var(--modal-background, var(--background-primary)); }
+
+/* 第七轮：新建期间时选分类的色点只有 11px。手机上色点之间留出间距，每个色点向四周扩成 24×24 的可点区（::after），
+   色点本身不变大；色点区上下留足，让可点区不被它自己的横滑裁掉 */
+/* 色点区和色点用同一个字号算间距和可点区（这几个尺寸都跟着字号走），相邻两个可点区正好相接 */
+body.is-phone .lp-pending-cats { font-size: var(--lp-t-meta); gap: calc(var(--lp-row) - var(--lp-box)); padding: calc((var(--lp-row) - var(--lp-box)) / 2); }
+body.is-phone .lp-view .lp-pending-bar button.lp-pending-dot:not(.clickable-icon) { position: relative; }
+body.is-phone .lp-view .lp-pending-bar button.lp-pending-dot:not(.clickable-icon)::after { content: ""; position: absolute; inset: calc((var(--lp-row) - var(--lp-box)) / -2); }

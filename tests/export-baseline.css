@@ -535,7 +535,7 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-today-scroll > .lp-list { flex: 0 1 auto; min-height: var(--lp-row); overflow-y: auto; scrollbar-width: thin; }
 .lp-today-scroll > .lp-list.is-grow { flex: 0 1 auto; }
 
-/* 拖动改期：拖到哪一格，那一格淡淡染上强调色（日记模板设计第八节） */
+/* 拖动改期：拖到哪一格，那一格淡淡染上强调色 */
 .lp-cell.is-drop { background: color-mix(in oklab, var(--lp-accent) 9%, transparent); }
 .lp-task[draggable="true"], .lp-row[draggable="true"], .lp-mt[draggable="true"] { cursor: grab; }
 .lp-row[draggable="true"] .lp-t, .lp-task[draggable="true"] .lp-tx { cursor: pointer; }
@@ -560,7 +560,7 @@ body.planner-fold .lp-page.is-right::after, body.planner-fold .lp-page.is-left::
 .lp-cal2::-webkit-scrollbar { display: none; }
 /* 周视图格子里的速记：用完格子剩下的高度，不再限在五分之二（11-26 用户第二次「太丑了」：下面还空着却出了滚动条、最后一条被切） */
 .lp-cell .lp-wmemo { flex: 1 3 auto; max-height: none; min-height: 0; overflow-y: auto; overflow-x: hidden; }
-/* LexDays 里任何能滚的地方都不露滚动条（同一类第二次被纠正，写进 AGENTS.md 第 15 条）：一条规则管全部，不再一处处补 */
+/* LexDays 里任何能滚的地方都不露滚动条 */
 .lp-view *, .lp-view, .lp-today *, .lp-today { scrollbar-width: none; }
 .lp-view *::-webkit-scrollbar, .lp-view::-webkit-scrollbar, .lp-today *::-webkit-scrollbar, .lp-today::-webkit-scrollbar { display: none; }
 

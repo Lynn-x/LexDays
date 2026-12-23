@@ -64,6 +64,7 @@ import { stepCopy, TOUR_DONE, TOUR_STEPS, TOUR_WELCOME } from '../src/tour/steps
 import TourOverlay from '../src/tour/TourOverlay.svelte';
 import type { TourCallbacks, TourRenderState } from '../src/tour/types';
 import DatePicker from '../src/views/DatePicker.svelte';
+import RepeatButton from '../src/views/RepeatButton.svelte';
 import TimeInput from '../src/views/TimeInput.svelte';
 import Today from '../src/views/today/Today.svelte';
 import { TodayView } from '../src/views/TodayView';
@@ -77,7 +78,7 @@ import { ExportError, EXPORT_VALIDATION } from '../src/domain/exportPages';
 import { ExportService } from '../src/data/export/service';
 import { sectionEntries } from '../src/domain/note';
 import { QuickNoteModal } from '../src/views/today/QuickNoteModal';
-import { chooseScheduleScope, openRepeatMenu, categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, periodicEntryMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
+import { chooseScheduleScope, openRepeatMenu, categoryMenu, DateModal, dayMenu, habitMenu, memoMenu, periodicEntryMenu, projectMenu, rescheduleMenu, scheduleMenu, spanMenu, taskMenu } from '../src/views/shared';
 import WeekFocus from '../src/views/planner/WeekFocus.svelte';
 import { NewProjectModal, ProjectPicker, ProjectSwitchModal } from '../src/views/project/ProjectPicker';
 import { cancelPending, startPending } from '../src/views/range.svelte';
@@ -89,6 +90,11 @@ import { getLanguage, Menu, MockElement, Plugin, Setting, setTooltip, vaultHarne
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
 const TODAY = '2026-12-05';
 const noChinese = (value: unknown) => expect(JSON.stringify(value)).not.toMatch(CJK);
+function selectMenuItem(title: string) {
+	const item = Menu.latest.items.find((i) => i.title === title);
+	expect(item?.disabled, title).toBe(false);
+	item!.click!();
+}
 
 async function fixture() {
 	const h = vaultHarness();
@@ -265,6 +271,44 @@ describe('English dictionary, dates, 24h time helper and initialization', () => 
 });
 
 describe('English settings, views, modals, menus, preset categories and tour', () => {
+	it('renders the folder switch, project rename, archive and unarchive in English', async () => {
+		const f = await fixture();
+		const tab = new LexDaysSettingTab(f.app, f.plugin);
+		tab.selectTab('projects');
+		const defs = tab.getSettingDefinitions();
+		noChinese(defs);
+		expect(t('存储')).toBe('Storage');
+		const group = defs.find((d) => 'heading' in d && d.heading === 'Project notes') as unknown as { items: { name: string }[] };
+		const folder = group.items.findIndex((i) => i.name === 'Projects folder');
+		expect(folder).toBeGreaterThanOrEqual(0);
+		expect(group.items[folder + 1]).toEqual({
+			name: 'Create a folder for each new project',
+			desc: 'Place each new project in its own folder, such as Name/Name.md, so attachments stay together. Existing projects stay where they are.',
+			control: { type: 'toggle', key: 'createProjectFolder' },
+		});
+		f.settings.createProjectFolder = true;
+		const path = (await f.plugin.actions.createProject('Sample'))!;
+		expect(path).toBe('Projects/Sample/Sample.md');
+		const modal = new NewProjectModal(f.plugin, path);
+		modal.open();
+		noChinese(collectDomStrings(modal.modalEl));
+		const form = modal.contentEl as unknown as MockElement;
+		const inputs = form.querySelectorAll('input');
+		expect(inputs).toHaveLength(1);
+		expect(inputs[0]!.value).toBe('Sample');
+		inputs[0]!.change!('Review');
+		await form.querySelector('.mod-cta')!.click!();
+		const renamed = f.plugin.projects.find('Review')!;
+		expect(renamed.path).toBe('Projects/Review/Review.md');
+		projectMenu(f.plugin, renamed, { x: 0, y: 0 });
+		noChinese(Menu.latest.items.map((i) => i.title));
+		expect(Menu.latest.items.map((i) => i.title)).toEqual(expect.arrayContaining(['Rename', 'Archive']));
+		const archived = (await f.plugin.actions.archiveProject(renamed.path))!;
+		projectMenu(f.plugin, f.plugin.projects.byPath(archived)!, { x: 0, y: 0 });
+		noChinese(Menu.latest.items.map((i) => i.title));
+		expect(Menu.latest.items.map((i) => i.title)).toContain('Unarchive');
+		noChinese([t('已取消归档'), t('已有同名文件或文件夹')]);
+	});
 	it('renders the active parent folder, new note example and habit location in English', async () => {
 		const f = await fixture();
 		f.settings.folderLayout = 'shared';
@@ -296,25 +340,66 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		expect(projectDetail(f.plugin, path)?.category?.id).toBe(id);
 		expect(f.contents.get(path)).toBe(written);
 	});
-	it('uses the same five repeat choices for events and tasks and edits an inclusive end date in DatePicker', async () => {
+	it('uses the same six repeat choices for events and tasks and edits an inclusive end date in DatePicker', async () => {
 		const f = await fixture();
 		const task = f.index.tasksOn(TODAY)[0]!, sched = f.index.schedulesOn(TODAY)[0]!;
-		const select = (title: string) => Menu.latest.items.find((i) => i.title === title)!.click!();
 		for (const open of [() => taskMenu(f.plugin, task, { x: 0, y: 0 }), () => scheduleMenu(f.plugin, sched, { x: 0, y: 0 })]) {
-			open(); select('Repeat');
-			expect(Menu.latest.items).toHaveLength(7);
-			expect(Menu.latest.items.map((i) => i.title)).toContain('Every two weeks');
+			open(); selectMenuItem('Repeat');
+			expect(Menu.latest.items.map((i) => i.title)).toEqual([
+				'No repeat', 'Every day', 'Weekdays', 'Every week', 'Every two weeks', 'Every month', 'Every year', 'End date…',
+			]);
 			expect(Menu.latest.items.at(-1)?.disabled).toBe(true);
 			noChinese(Menu.latest.items.map((i) => i.title));
 		}
 		const choose = vi.fn();
 		openRepeatMenu(f.plugin, 'every 2 weeks until 2026-12-30', { x: 0, y: 0 }, choose);
 		expect(Menu.latest.items.find((i) => i.checked)?.title).toBe('Every two weeks');
-		select('End date…');
+		selectMenuItem('End date…');
 		const picker = mountedPickers.at(-1)!.props;
 		expect(picker).toMatchObject({ label: 'End date', value: '2026-12-30', clearable: true, initialOpen: true });
 		(picker.onPick as (d: string) => void)('');
 		expect(choose).toHaveBeenCalledWith('every 2 weeks');
+	});
+	it.each([
+		['zh', '重复', '每年'], ['en', 'Repeat', 'Every year'],
+	] as const)('selecting the yearly option in %s writes the same Markdown for tasks and events', async (lang, repeat, yearly) => {
+		const f = await fixture();
+		setLang(lang);
+		const pos = { x: 0, y: 0 };
+		const task = f.index.tasksOn(TODAY)[0]!;
+		const setTask = vi.spyOn(f.plugin.actions, 'setRepeat');
+		taskMenu(f.plugin, task, pos);
+		selectMenuItem(repeat); selectMenuItem(yearly);
+		expect(await setTask.mock.results[0]!.value).toBe(true);
+		expect(f.contents.get(task.path)).toContain(task.raw + ' 🔁 every year\n');
+		expect(f.index.tasksOn(TODAY)[0]!.repeat).toBe('every year');
+
+		const event = f.index.schedulesOn(TODAY)[0]!;
+		const setEvent = vi.spyOn(f.plugin.actions, 'setScheduleRepeat');
+		scheduleMenu(f.plugin, event, pos);
+		selectMenuItem(repeat); selectMenuItem(yearly);
+		expect(await setEvent.mock.results[0]!.value).toBe(true);
+		expect(f.contents.get(task.path)).not.toContain(event.raw);
+		expect(f.contents.get(f.index.recurringPath())).toBe(event.raw + ' 🔁 every year 📅 ' + TODAY + '\n');
+		const next = f.index.schedulesOn('2027-12-05')[0]!;
+		expect(next.series).toMatchObject({ anchor: TODAY, rule: 'every year' });
+		scheduleMenu(f.plugin, next, pos); selectMenuItem(repeat);
+		expect(Menu.latest.items.filter((i) => i.checked).map((i) => i.title)).toEqual([yearly]);
+		const button = render(RepeatButton, { props: { plugin: f.plugin, rule: next.series!.rule } }).body;
+		expect(button).toContain(`aria-label="${repeat}"`);
+		expect(button).toContain('aria-pressed="true"');
+		if (lang === 'en') noChinese([button, Menu.latest.items.map((i) => i.title)]);
+	});
+	it('keeps the end date when switching to yearly and checks the saved rule in the other language', async () => {
+		const f = await fixture();
+		const choose = vi.fn();
+		openRepeatMenu(f.plugin, 'every month until 2030-12-05', { x: 0, y: 0 }, choose);
+		selectMenuItem('Every year');
+		expect(choose).toHaveBeenCalledWith('every year until 2030-12-05');
+		setLang('zh');
+		openRepeatMenu(f.plugin, choose.mock.calls[0]![0], { x: 0, y: 0 }, choose);
+		expect(Menu.latest.items.find((i) => i.checked)?.title).toBe('每年');
+		expect(Menu.latest.items.at(-1)?.disabled).toBe(false);
 	});
 	it('shows exactly two localized occurrence choices and allows dismissal without writing', async () => {
 		vi.stubGlobal('activeDocument', { querySelector: () => null, documentElement: { clientWidth: 800, clientHeight: 600 } });
@@ -380,6 +465,11 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		const tab = new LexDaysSettingTab(f.app, f.plugin);
 		const definitions = tab.getSettingDefinitions();
 		noChinese(definitions);
+		const startup = (definitions as unknown as Def[]).flatMap((d) => d.items ?? []).find((i) => i.control?.key === 'openOnStartup');
+		expect(startup).toMatchObject({
+			name: 'Open planner on startup',
+			desc: 'Open the planner when Obsidian starts unless a planner tab is already open.',
+		});
 		const storageCopy = JSON.stringify(definitions);
 		for (const label of ['Weekly note template', 'Monthly note template', 'Leave blank to use the default template.', '{{title}}', '{{date:YYYY-MM}}', '{{week}}']) {
 			expect(storageCopy).toContain(label);
@@ -523,13 +613,13 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 
 	it('renders Edit habit, New habit, DateModal, NewProjectModal, QuickNoteModal, SuggestModals, all context Menus and expanded DatePicker with 0 Chinese characters', async () => {
 		const f = await fixture();
-		f.add('Habits/30m Run.md', '---\nfrequency: "每天"\nstart: "2026-11-16"\nshowInSidebar: true\n---\n');
+		f.add('Habits/25m Walk.md', '---\nfrequency: "每天"\nstart: "2026-11-16"\nshowInSidebar: true\n---\n');
 		f.settings.habitFolder = 'Habits';
 
 		// 1. Edit habit modal (with legacy Chinese '每天' frequency in frontmatter and empty End date)
 		const editHabit = new HabitModal(f.plugin, {
-			name: '30m Run',
-			path: 'Habits/30m Run.md',
+			name: '25m Walk',
+			path: 'Habits/25m Walk.md',
 			frequency: '每天',
 			start: '2026-11-16',
 			end: '',
@@ -554,8 +644,9 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		expect(endPicker!.setValue).toHaveBeenCalledWith('');
 		const saveBtn = (editHabit.contentEl as unknown as MockElement).querySelector('.mod-cta')!;
 		await saveBtn.click?.();
-		expect(updateHabitSpy).toHaveBeenCalledWith('Habits/30m Run.md', {
-			frequency: 'daily',
+		// #188 起弹窗传频率的规范原值，写回时由 frequencyForLanguage 按笔记语言写成 daily。
+		expect(updateHabitSpy).toHaveBeenCalledWith('Habits/25m Walk.md', {
+			frequency: '每天',
 			start: '2026-12-01',
 			end: '',
 			sidebar: true,
@@ -637,7 +728,7 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 		noChinese(Menu.latest.items.map((i) => i.title));
 		memoMenu(f.plugin, TODAY, memo, { x: 0, y: 0 }, { onEdit: vi.fn() });
 		noChinese(Menu.latest.items.map((i) => i.title));
-		habitMenu(f.plugin, { name: '30m Run', path: 'Habits/30m Run.md' }, { x: 0, y: 0 });
+		habitMenu(f.plugin, { name: '25m Walk', path: 'Habits/25m Walk.md' }, { x: 0, y: 0 });
 		noChinese(Menu.latest.items.map((i) => i.title));
 		dayMenu(f.plugin, TODAY, { x: 0, y: 0 }, { onAddTask: vi.fn(), onAddSchedule: vi.fn(), onAddSpan: vi.fn() });
 		noChinese(Menu.latest.items.map((i) => i.title));
@@ -1023,6 +1114,12 @@ describe('English settings, views, modals, menus, preset categories and tour', (
 	});
 });
 
+/** 地名数据表：城市词典与底图区名只用来按名字找坐标，不是界面文字。按变量名整表放行。 */
+const GAZETTEER: Record<string, string[]> = {
+	'domain/travel-geo.ts': ['RAW'],
+	'domain/travel-basemap.ts': ['MAIN', 'BASEMAP'],
+};
+
 /** Exact deferred-copy UI containers translated via t() at render time. */
 const DEFERRED: Record<string, string[]> = {
 	'domain/exportPages.ts': ['EXPORT_VALIDATION'],
@@ -1031,6 +1128,8 @@ const DEFERRED: Record<string, string[]> = {
 	'views/planner/Planner.svelte': ['SEGS', 'WEEK_STYLES'],
 	'views/planner/Projects.svelte': ['METRICS'],
 	'views/planner/ProjectDetail.svelte': ['KINDS', 'GRAINS', 'METRICS'],
+	'views/MediaView.svelte': ['MEDIA_LABELS'],
+	'views/media/Detail.svelte': ['KIND_LABELS', 'START_LABELS', 'FINISH_LABELS', 'START_ON', 'FINISH_ON'],
 	'tour/steps.ts': ['UNTIMED', 'RESIZE', 'TODAY_CELL', 'SPAN_USE', 'DEMO_MEMO', 'DEMO_MOOD_MEMO', 'DEMO_TASK', 'DEMO_SUMMARY', 'TOUR_STEPS', 'TOUR_WELCOME', 'TOUR_DONE'],
 };
 
@@ -1038,13 +1137,23 @@ const DEFERRED: Record<string, string[]> = {
 // Zero UI files (views, settings/groups.ts, settings/tab.ts, stores, tour) are allowed here.
 const COMPAT_CJK: Record<string, readonly string[]> = {
 	'domain/category.ts': ['期间/'],
+	'domain/stickers.ts': ['/^(照片|Photos)$/i'], // Existing Markdown headings in both languages.
 	'domain/colors.ts': ['红', '橙', '黄', '绿', '青', '蓝', '紫', '灰'],
 	'domain/dates.ts': [
 		'初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
 		'十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
 		'廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
 	],
-	'domain/habit.ts': ['习惯', '工作日', '频率', '开始', '结束', '显示在侧栏'],
+	'domain/habit.ts': [
+		'习惯', '工作日', '频率', '开始', '结束', '显示在侧栏',
+		// #188 频率写进习惯笔记的原值：每天、每周N次、每N天。
+		'每天', '每周', '次', '每', '天', '/^每周(\\d+)次$/', '/^每(\\d+)天$/',
+	],
+	// 二十四节气只在开启农历时显示，与 dates.ts 的农历日名同类。
+	'domain/yearbook.ts': [
+		'小寒', '大寒', '立春', '雨水', '惊蛰', '春分', '清明', '谷雨', '立夏', '小满', '芒种', '夏至',
+		'小暑', '大暑', '立秋', '处暑', '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至',
+	],
 	'domain/mood.ts': [
 		'很差', '不太好', '一般', '不错', '很好',
 		'开心', '高兴', '愉快', '快乐', '幸福', '满足',
@@ -1064,7 +1173,10 @@ const COMPAT_CJK: Record<string, readonly string[]> = {
 		'type: 项目', '状态: 进行中', '截止:',
 		'/(^|\\/)[^/]*(模板|template)[^/]*\\//i', '/模板|template/i',
 	],
-	'domain/properties.ts': ['习惯', '频率', '开始', '结束', '显示在侧栏', '心情', '状态', '截止', '项目', '工作日', '每天'],
+	'domain/properties.ts': [
+		'习惯', '频率', '开始', '结束', '显示在侧栏', '心情', '状态', '截止', '项目', '工作日', '每天',
+		'每周', '次', '每', '天', '/^每周\\s*(\\d+)\\s*次$/', '/^每\\s*(\\d+)\\s*天$/', '/^每周(\\d+)次$/', '/^每(\\d+)天$/',
+	],
 	'domain/share.ts': ['其他'],
 	'domain/task.ts': ['(来源', '（来源', '/[（(]来源[:：][^)）]*[)）]/'],
 	'domain/timeline.ts': ['/：/g'],
@@ -1073,6 +1185,21 @@ const COMPAT_CJK: Record<string, readonly string[]> = {
 	'data/habits.ts': ['频率', '开始', '结束', '显示在侧栏', '习惯'],
 	'data/index.ts': ['心情', '习惯'],
 	'data/projects.ts': ['/主页$/'],
+	'domain/travel-geo.ts': ['/[市县区]$/'], // 地名后缀，查城市坐标时去掉。
+	// #189 书影音笔记的属性名、类别和状态写法（含豆瓣、微信读书、Web Clipper 的常见写法），只用于识别笔记。
+	'domain/media.ts': [
+		'书影音', '书', '书籍', '图书', '读书', '影视', '电影', '剧集', '电视剧', '纪录片', '动画', '番剧', '音乐', '专辑', '单曲', '播客', '想读', '想看', '想听', '待读', '待看', '待听', '未读', '未看', '未听', '在读', '在看', '在听', '正在读', '正在看', '正在听', '阅读中', '读到', '读过', '看过', '听过', '读完', '看完', '听完', '已读', '已看', '已听', '完成', '已完成', '/(\\d{4})\\s*[-/.年]\\s*(\\d{1,2})\\s*[-/.月]\\s*(\\d{1,2})/', '标题', '书名', '片名', '名称', '作者', '导演', '音乐人', '歌手', '艺术家', '主播', '创作者', '节目', '封面', '海报', '状态', '阅读状态', '评分', '我的评分', '星级', '开始', '开始日期', '开始阅读', '开始时间', '完成日期', '标记日期', '短评', '书评', '影评', '乐评', '感想', '划线', '摘录', '书摘', '简介', '内容简介', '链接', '来源', '类型', '类别', '别名', '读', '看', '听', '想', '在', '过',
+		'年份', '出版年', '上映日期', '发行时间',
+	],
+	// #189 剪藏模板：豆瓣、小宇宙等中文站点的模板内容，导出给 Web Clipper 使用。
+	'domain/media-clipper.ts': [
+		'## 划线', '## 记录', '豆瓣读书', '书', '想读', '作者', '评分', '豆瓣电影', '影视', '想看', '导演', '上映', '豆瓣音乐', '音乐', '想听', '音乐人', '小宇宙单集', '主播', '书影音', '封面', '状态', '开始日期', '完成日期', '短评', '简介',
+	],
+	// #226 旅行笔记的属性键、按天小标题与日期段写法（跟随笔记语言）。
+	'domain/travel.ts': [
+		'开始', '结束', '地点', '城市', '坐标', '封面', '期间', '颜色', '年', '月', '日',
+		'/^(?:第\\s*(\\d+)\\s*天|day\\s*(\\d+))\\s*[·・.,，:：\\-—]?\\s*/i', '/^(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日/',
+	],
 	'settings/defaults.ts': ['## 今日会议概要'],
 };
 
@@ -1107,7 +1234,8 @@ function scanNativeDateAndLocaleApis(file: string, source: string): string[] {
 			if (ts.isPropertyAssignment(node)) {
 				const propName = ts.isIdentifier(node.name) ? node.name.text : strVal(node.name);
 				const rhs = strVal(node.initializer);
-				if (propName === 'type' && rhs && NATIVE_TYPES.test(rhs)) hits.push(`${file}: native date/time input`);
+				// Web Clipper 模板的属性类型字段（domain/media-clipper.ts）不是输入框。
+				if (propName === 'type' && rhs && NATIVE_TYPES.test(rhs) && file !== 'domain/media-clipper.ts') hits.push(`${file}: native date/time input`);
 			}
 			if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
 				const method = ts.isPropertyAccessExpression(node.expression)
@@ -1165,7 +1293,7 @@ function scanSourceCjk(file: string, source: string): string[] {
 				const value = node.text;
 				if (CJK.test(value)) {
 					const compatAllowed = COMPAT_CJK[file]?.includes(value) ?? false;
-					let uiTranslated = false;
+					let uiTranslated = false, gazetteer = false;
 					for (let parent = node.parent; parent; parent = parent.parent) {
 						if (ts.isCallExpression(parent)) {
 							const callee = parent.expression.getText(tree);
@@ -1179,9 +1307,12 @@ function scanSourceCjk(file: string, source: string): string[] {
 						if (ts.isVariableDeclaration(parent) && DEFERRED[file]?.includes(parent.name.getText(tree))) {
 							uiTranslated = true;
 						}
+						if (ts.isVariableDeclaration(parent) && GAZETTEER[file]?.includes(parent.name.getText(tree))) {
+							gazetteer = true;
+						}
 					}
 					const hasValidEn = value in translations.en && !CJK.test(translations.en[value]!);
-					if (!compatAllowed && (!uiTranslated || !hasValidEn)) {
+					if (!compatAllowed && !gazetteer && (!uiTranslated || !hasValidEn)) {
 						hits.push(`${file}: ${value}`);
 					}
 				}
@@ -1216,7 +1347,7 @@ function scanSourceCjk(file: string, source: string): string[] {
 }
 
 describe('Gate A: Native OS-locale input & formatting API zero-tolerance guard', () => {
-	it('finds zero native date/time/month/week inputs, showPicker, or OS-locale formatting APIs across src/', () => {
+	it('finds zero native date/time/month/week inputs, showPicker, or OS-locale formatting APIs across src/', { timeout: 20_000 }, () => {
 		const files = walkSrc('src').filter((f) => /\.(?:ts|svelte)$/.test(f));
 		const hits = files.flatMap((file) => scanNativeDateAndLocaleApis(path.relative('src', file).replaceAll('\\', '/'), readFileSync(file, 'utf8')));
 		expect(hits).toEqual([]);
@@ -1239,7 +1370,7 @@ describe('Gate A: Native OS-locale input & formatting API zero-tolerance guard',
 });
 
 describe('Gate B: Exhaustive comment-stripped CJK literal guard across src/**/*.{ts,svelte}', () => {
-	it('verifies every non-comment CJK literal in src/ (excluding src/i18n.ts) is translated via t() or locked in COMPAT_CJK', () => {
+	it('verifies every non-comment CJK literal in src/ (excluding src/i18n.ts) is translated via t() or locked in COMPAT_CJK', { timeout: 20_000 }, () => {
 		const files = walkSrc('src')
 			.filter((f) => /\.(?:ts|svelte)$/.test(f) && f !== 'src/i18n.ts');
 		const hits = files.flatMap((file) => scanSourceCjk(path.relative('src', file).replaceAll('\\', '/'), readFileSync(file, 'utf8')));

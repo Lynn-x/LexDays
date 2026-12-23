@@ -2,16 +2,19 @@
 // 常规（手账怎么开）→ 外观（像不像纸本）→ 连接（接进哪些日历和工具）→ 项目 → 存储（笔记存哪、叫什么）。
 // 每个页签的清单在各自的模块里，这里只管页签切换和读写值。
 import { type App, PluginSettingTab, type SettingDefinitionItem, TFolder } from 'obsidian';
+import { stickerScale } from '../domain/stickers';
 import { t } from '../i18n';
 import type LexDaysPlugin from '../main';
-import { basicItems, sidebarGroup, tourGroup, viewsGroup } from './general';
+import { aboutGroup, basicItems, modulesGroup, sidebarGroup, tourGroup, viewsGroup } from './general';
 import { fontsGroup, layoutGroup, paperGroup } from './look';
+import { cleanupStickerSettings, stickersGroup } from './stickers';
 import { closeSlotPicker, colorsGroup } from './colors';
 import { projectsGroups, storageGroups } from './groups';
 import { cleanProjectWidgets, type BlockKey, type ProjectWidgetKey } from './defaults';
 import { cleanCategories } from '../domain/category';
 import { cleanSharedFolder, sharedHabitFolder } from './sharedFolders';
 import { skillPage } from './skillPage';
+import { mediaClipperItem } from './mediaClipper';
 import type { ConnectHost, ConnectState } from './caldavPage';
 import { connectGroups } from './connect';
 import { fullCalendarPage, type FullCalendarState } from './fullCalendarPage';
@@ -39,15 +42,37 @@ export class LexDaysSettingTab extends PluginSettingTab {
 
 	selectTab(tab: SettingsTab): void {
 		closeSlotPicker();
+		cleanupStickerSettings();
+		if (this.tab === 'connect' && tab !== 'connect') {
+			this.connectState.accountForm?.clear();
+			delete this.connectState.accountForm;
+			delete this.connectState.refreshSyncStatus;
+		}
 		this.tab = tab === 'planner' ? 'general' : tab;
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
+		cleanupStickerSettings();
+		const recovery: SettingDefinitionItem[] = this.plugin.settingsProblem ? [{
+			name: this.plugin.settingsProblem, searchable: false,
+			render: (setting) => {
+				setting.settingEl.addClass('lp-settings-recovery');
+				for (const reset of [false, true]) {
+					if (reset && !this.plugin.settingsProtected && !this.plugin.notesReadOnly) continue;
+					setting.addButton(b => b.setButtonText(reset ? t('恢复默认设置') : t('重新读取')).onClick(async () => {
+						await this.plugin.recoverSettings(reset);
+						this.update();
+					}));
+				}
+			},
+		}] : [];
+		if (this.plugin.settingsProtected) return recovery;
 		const s = () => this.plugin.settings;
 		const on = (tab: TabId, item: SettingDefinitionItem): SettingDefinitionItem => ({ ...item, visible: this.visibleOn(tab, item) });
 		const io = { app: this.app, get: (k: string) => this.getControlValue(k), set: (k: string, v: unknown) => this.setControlValue(k, v) };
 		const fullCalendar = fullCalendarPage(this.fullCalendarHost());
 		return [
+			...recovery,
 			{
 				name: 'LexDays',
 				searchable: false,
@@ -74,13 +99,16 @@ export class LexDaysSettingTab extends PluginSettingTab {
 			},
 			on('general', { type: 'group', items: basicItems() }),
 			on('general', viewsGroup()),
+			on('general', modulesGroup()),
 			on('general', sidebarGroup()),
 			on('general', tourGroup(this.plugin)),
+			on('general', aboutGroup()),
 			on('look', layoutGroup()),
-			on('look', paperGroup()),
+			on('look', paperGroup(s)),
 			on('look', fontsGroup(s, io)),
 			on('look', colorsGroup(this.plugin, io)),
-			...connectGroups(this.connectHost(), [skillPage(), fullCalendar]).map((item) => on('connect', item)),
+			on('look', stickersGroup(this.plugin)),
+			...connectGroups(this.connectHost(), [skillPage(), fullCalendar, mediaClipperItem(this.plugin)]).map((item) => on('connect', item)),
 			...projectsGroups().map((item) => on('projects', item)),
 			...storageGroups(this.app, s).map((item) => on('storage', item)),
 		];
@@ -94,7 +122,12 @@ export class LexDaysSettingTab extends PluginSettingTab {
 
 	hide(): void {
 		closeSlotPicker();
+		cleanupStickerSettings();
+		const previous = this.connectState;
+		previous.accountForm?.clear();
 		this.connectState = {};
+		// 旧宿主只转发同步结束通知。重开设置后取最新的状态行，不复用账号和密码草稿。
+		previous.refreshSyncStatus = () => this.connectState.refreshSyncStatus?.();
 		this.fullCalendarState = {};
 	}
 
@@ -105,8 +138,10 @@ export class LexDaysSettingTab extends PluginSettingTab {
 	private back(): void {
 		const setting = (this.app as unknown as { setting?: { closePage?: () => void } }).setting;
 		if (typeof setting?.closePage === 'function') {
-			setting.closePage();
-			return;
+			try {
+				setting.closePage();
+				return;
+			} catch { /* 原生返回不可用时，仍可用标题栏的返回按钮。 */ }
 		}
 		const doc = this.containerEl?.ownerDocument;
 		const buttons = doc ? Array.from(doc.querySelectorAll<HTMLElement>('.mod-settings .setting-page-back-button')) : [];
@@ -122,7 +157,8 @@ export class LexDaysSettingTab extends PluginSettingTab {
 		const p = this.plugin;
 		return {
 			settings: () => p.settings.caldav,
-			save: () => p.saveSettings(),
+			save: (options) => p.saveSettings(options),
+			refreshSettings: () => p.refreshSettings(),
 			update: () => this.update(),
 			back: () => this.back(),
 			getPassword: (account) => p.credentials.accountPassword(account),
@@ -160,6 +196,9 @@ export class LexDaysSettingTab extends PluginSettingTab {
 		const s = this.plugin.settings;
 		if (key.startsWith('blocks.')) return s.blocks[key.slice(7) as BlockKey];
 		if (key.startsWith('projectWidgets.')) return s.projectWidgets[key.slice(15) as ProjectWidgetKey];
+		if (key === 'stickers.diaryMode') return s.stickers.diaryMode;
+		if (key === 'stickers.defaultSize') return s.stickers.defaultSize;
+		if (key === 'stickers.defaultEdgeStyle') return s.stickers.defaultEdgeStyle;
 		if (key === 'showLunar') return this.plugin.showLunar();
 		if (key === 'weekStart') return String(s.weekStart);
 		if (key === 'skipHeadings' || key === 'inboxExclude') return s[key].join('\n');
@@ -189,6 +228,31 @@ export class LexDaysSettingTab extends PluginSettingTab {
 		}
 		if (key.startsWith('blocks.')) {
 			s.blocks[key.slice(7) as BlockKey] = value === true;
+		} else if (key === 'stickers.diaryMode') {
+			s.stickers = { ...s.stickers, diaryMode: value === 'auto' ? 'auto' : 'manual' };
+		} else if (key === 'stickers.defaultSize') {
+			const next = stickerScale(value) ?? 'md';
+			const plugin = this.plugin;
+			await plugin.actions.writer.run(t('已更改贴纸大小'), async (tx) => {
+				const previous = plugin.settings.stickers.defaultSize;
+				if (previous === next) return;
+				await tx.effect({
+					apply: async () => {
+						plugin.settings.stickers.defaultSize = next;
+						await plugin.saveSettings();
+					},
+					unchanged: () => plugin.settings.stickers.defaultSize === next,
+					revert: async () => {
+						// Re-read the live settings. Sync or another edit may have replaced the records.
+						plugin.settings.stickers.defaultSize = previous;
+						await plugin.saveSettings();
+						this.update();
+					},
+				});
+			});
+			return;
+		} else if (key === 'stickers.defaultEdgeStyle') {
+			s.stickers = { ...s.stickers, defaultEdgeStyle: value === 'pencil' || value === 'original' ? value : 'diecut' };
 		} else if (key.startsWith('projectWidgets.')) {
 			const widget = key.slice(15);
 			if (Object.prototype.hasOwnProperty.call(s.projectWidgets, widget)) s.projectWidgets = cleanProjectWidgets({ ...s.projectWidgets, [widget]: value === true });
@@ -201,15 +265,17 @@ export class LexDaysSettingTab extends PluginSettingTab {
 			if (key === 'inboxExclude') s.inboxExcludeCustomized = true;
 		} else {
 			const required = key.endsWith('Heading') || key.endsWith('Format') || key === 'spanPrefix';
-			if (!required || typeof value !== 'string' || value.trim()) (s as unknown as Record<string, unknown>)[key] = value;
+			if (required && (typeof value !== 'string' || !value.trim())) return;
+			(s as unknown as Record<string, unknown>)[key] = value;
 		}
-		await this.plugin.saveSettings();
+		await this.plugin.saveSettings({ edited: key });
 		// 分类在提交输入后重画；显示名变化不会改动笔记里的 id。
 		if (key === 'sharedFolder' || (key === 'dailyFormat' && s.folderLayout === 'shared')) {
 			// Rebuilding a focused native text field would interrupt typing its next character.
 			if (input && input === this.containerEl?.ownerDocument.activeElement) input.addEventListener('blur', this.updatePreview, { once: true });
 			else this.updatePreview();
-		} else if (key === 'language' || key === 'scriptFont' || key === 'dailyMode' || sharedChange || key === 'categories') {
+		} else if (key === 'language' || key === 'scriptFont' || key === 'dailyMode' || sharedChange || key === 'categories'
+			|| key === 'travelEnabled' || key === 'mediaEnabled') {
 			this.update();
 		}
 	}

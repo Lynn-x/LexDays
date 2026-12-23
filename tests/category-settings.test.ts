@@ -29,7 +29,7 @@ describe('SSOT 设置迁移', () => {
 	it('历史版本迁移保持已有行为，输入嵌套配置不变', () => {
 		const blocks = { todo: false, evening: true, mood: true };
 		const out = migrateSettings({ version: 1, weekendColor: false, blocks, inkScale: 140 });
-		expect(out.blocks).toEqual({ todo: false, inbox: true }); expect(blocks).toEqual({ todo: false, evening: true, mood: true });
+		expect(out.blocks).toEqual({ todo: false, inbox: true, stickers: true }); expect(blocks).toEqual({ todo: false, evening: true, mood: true });
 		expect(out.weekendColor).toBeUndefined(); expect(out.inkScale).toBe(140);
 	});
 	it('新装、默认与每次迁移的对象互不共享引用', () => {

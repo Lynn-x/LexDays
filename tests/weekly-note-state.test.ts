@@ -28,7 +28,7 @@ describe('周 Store 状态与只读范围', () => {
 		const h = fixture(); h.add('无关.md', '正文'); await h.index.build(); h.cachedRead.mockClear();
 		const process = vi.spyOn(h.rawApp.vault, 'process'), create = vi.spyOn(h.rawApp.vault, 'create');
 		const state = await loadWeeklyNote(h.plugin, '2026-12-09');
-		expect(state).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: false, focusEntries: [] });
+		expect(state).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: false, focusEntries: [], summary: '' });
 		expect(weekModel(h.plugin, '2026-12-09')).toMatchObject({ expectedWeeklyPath: state.expectedWeeklyPath, weeklyNoteExists: false });
 		expect(h.cachedRead).not.toHaveBeenCalled(); expect(process).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
 	});
@@ -38,7 +38,7 @@ describe('周 Store 状态与只读范围', () => {
 		await h.index.build(); h.cachedRead.mockClear();
 		const list = vi.spyOn(h.rawApp.vault, 'getMarkdownFiles');
 		const before = new Map(h.contents), state = await loadWeeklyNote(h.plugin, '2026-12-09');
-		expect(state).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: content !== null, focusEntries: [] });
+		expect(state).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: content !== null, focusEntries: [], summary: '' });
 		expect(list).not.toHaveBeenCalled();
 		expect(h.cachedRead.mock.calls.map(([file]) => file.path)).toEqual(content === null ? [] : ['周记/2026-W50.md']);
 		expect(h.contents).toEqual(before);
@@ -69,8 +69,16 @@ describe('周 Store 状态与只读范围', () => {
 	it('沙盒不泄漏真实重点，不读周记或月记正文', async () => {
 		const h = fixture(); h.add('周记/2026-W50.md', '## 本周重点\n真实重点\n'); h.add('旧/2026-W50.md', '旧周记');
 		await h.index.build(); h.index.enterSandbox([]); h.cachedRead.mockClear();
-		expect(await loadWeeklyNote(h.plugin, '2026-12-09')).toMatchObject({ focusEntries: [] });
+		expect(await loadWeeklyNote(h.plugin, '2026-12-09')).toMatchObject({ focusEntries: [], summary: '' });
 		expect(await loadMonthlyGoals(h.plugin, '2026-12-09')).toEqual([]); expect(h.cachedRead).not.toHaveBeenCalled();
+	});
+	it('读取本周总结：优先命中配置标题与别名，跳过表格；无小节时兜底读取文首引语摘要', async () => {
+		const h = fixture();
+		h.add('周记/2026-W50.md', '## 本周重点\n1. 发布 1.4.0\n\n## 本周总结\n\n**发布收口顺利。**\n- 完成全量验收\n\n| 列 | 值 |\n|---|---|\n| a | 1 |\n');
+		await h.index.build();
+		expect((await loadWeeklyNote(h.plugin, '2026-12-09')).summary).toBe('**发布收口顺利。**\n- 完成全量验收');
+		h.add('周记/2026-W51.md', '# 2026-W51（12-14 ~ 12-20）\n\n> [!abstract] 一句话定调\n> **河岸的芦苇开花了。**\n> 白鹭也回来了。\n\n## 详细复盘\n长文内容\n');
+		expect((await loadWeeklyNote(h.plugin, '2026-12-16')).summary).toBe('**河岸的芦苇开花了。**\n白鹭也回来了。');
 	});
 });
 

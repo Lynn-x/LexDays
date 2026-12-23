@@ -75,7 +75,8 @@ describe('各视图共用分类取色', () => {
 		const f = fixture({ '项目/00. 示例主页.md': '---\ntype: 项目\n---\n' });
 		expect(scheduleParts('评审 [[00. 示例主页]]', f.projects)).toEqual({ text: '评审', project: '示例', tags: [] });
 		expect(scheduleParts('[[00. 示例主页|别名]] 评审', f.projects)).toEqual({ text: '评审', project: '别名', tags: [] });
-		expect(scheduleParts('[[未知]]', f.projects)).toEqual({ text: '未知', tags: [] });
+		// #229：标题只剩一条非项目内链时，带上 link 供点开那篇笔记。
+		expect(scheduleParts('[[未知]]', f.projects)).toEqual({ text: '未知', tags: [], link: '未知' });
 		expect(scheduleParts('评审 #工作 #紧急 [[00. 示例主页]]', f.projects, f.settings.categories)).toEqual({ text: '评审', project: '示例', tags: ['紧急'] });
 		expect(scheduleParts('评审 [[00. 示例主页]] #工作', f.projects, f.settings.categories)).toEqual({ text: '评审', project: '示例', tags: [] });
 		expect(taskParts({ description: '09:00 评审 #工作 #紧急', display: '评审 #工作 #紧急' }, f.settings.categories)).toEqual({ text: '评审', tags: ['紧急'] });

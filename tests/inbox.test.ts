@@ -51,7 +51,7 @@ describe('收集箱默认值与第 7 版迁移', () => {
 		expect(out).toMatchObject({ ...saved, version: SETTINGS_VERSION, inboxExclude: ['习惯集', '模板'], inboxHidden: [], blocks: { notes: false, inbox: true } });
 		expect(saved).toEqual(before);
 		const explicit = migrateSettings({ ...saved, inboxExclude: [], inboxHidden: ['隐藏.md'], blocks: { inbox: false } });
-		expect(explicit.inboxExclude).toEqual([]); expect(explicit.inboxHidden).toEqual(['隐藏.md']); expect(explicit.blocks).toEqual({ inbox: false });
+		expect(explicit.inboxExclude).toEqual([]); expect(explicit.inboxHidden).toEqual(['隐藏.md']); expect(explicit.blocks).toEqual({ inbox: false, stickers: true });
 		expect(migrateSettings(explicit)).toEqual(explicit);
 	});
 });

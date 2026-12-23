@@ -90,6 +90,25 @@ export interface CalendarInfo {
 	readOnly?: boolean;
 }
 
+/** 只有完整读到日历列表后，才把实际通过认证的用户名交给设置页保存。 */
+export interface CalendarDiscovery {
+	username: string;
+	calendars: CalendarInfo[];
+}
+
+/** 邮箱只去首尾空白。手机号的不同写法只用于 iCloud 首次认证，不改已保存的同步凭据。 */
+export function icloudUsernames(value: string): string[] {
+	const user = value.trim();
+	if (user.includes('@')) {
+		return /^[^\s@:.]+(?:\.[^\s@:.]+)*@[^\s@:.]+(?:\.[^\s@:.]+)+$/.test(user) ? [user] : [];
+	}
+	const phone = user.replace(/[\s()（）-]/g, '');
+	if (!/^\+?\d{7,15}$/.test(phone)) return [];
+	const mainland = /^(?:\+?86)?(1[3-9]\d{9})$/.exec(phone)?.[1];
+	if (mainland) return ['+86' + mainland, mainland, '86' + mainland];
+	return phone.startsWith('+') ? [phone, phone.slice(1)] : [phone];
+}
+
 export interface RemoteEvent {
 	href: string;
 	etag?: string;
@@ -228,13 +247,20 @@ function rethrowIfSignedOut(e: unknown): void {
 	if (e instanceof CalDavError && e.code === 'auth' && e.status === 401) throw e;
 }
 
+/** iCloud 手机号只在入口核验。重定向保留当前用户名，也占用一次入口请求。 */
+interface PhoneEntry {
+	requestsLeft: number;
+	redirected: boolean;
+}
+
 export class CalDavClient {
 	constructor(private transport: Transport, private timeoutMs = 30_000) {}
 
 	/** 发请求：跟随重定向（最多 5 次）、超时、把认证失败和网络不通归类。返回最终地址。 */
-	private async send(account: CalDavAccount, password: string, req: HttpRequest): Promise<HttpResponse & { url: string }> {
+	private async send(account: CalDavAccount, password: string, req: HttpRequest, entry?: PhoneEntry): Promise<HttpResponse & { url: string }> {
 		let url = req.url;
 		for (let hop = 0; hop < 6; hop++) {
+			if (entry && entry.requestsLeft-- <= 0) throw new CalDavError('not-caldav');
 			assertSecureUrl(url);
 			const headers = { ...req.headers, Authorization: basicAuth(account.username, password) };
 			let res: HttpResponse;
@@ -253,6 +279,7 @@ export class CalDavClient {
 				if (new URL(url).protocol === 'https:' && target.protocol !== 'https:') throw new CalDavError('insecure-url', res.status);
 				assertSecureUrl(next);
 				if (!redirectAllowed(account.preset, url, next)) throw new CalDavError('not-caldav', res.status);
+				if (entry) entry.redirected = true;
 				url = next;
 				continue;
 			}
@@ -269,21 +296,24 @@ export class CalDavClient {
 		});
 	}
 
-	private async propfind(account: CalDavAccount, password: string, url: string, depth: '0' | '1', body: string): Promise<{ url: string; items: DavResponse[] } | null> {
+	private async propfind(account: CalDavAccount, password: string, url: string, depth: '0' | '1', body: string, entry?: PhoneEntry): Promise<{ url: string; items: DavResponse[] } | null> {
 		const res = await this.send(account, password, {
 			url, method: 'PROPFIND', headers: { Depth: depth, 'Content-Type': 'application/xml; charset=utf-8' }, body,
-		});
-		if (res.status !== 207) {
-			if (res.status >= 500) throw new CalDavError('server', res.status);
+		}, entry);
+		if (res.status !== 207 && !(account.preset === 'icloud' && res.status === 200)) {
+			if (res.status >= 500 || res.status === 429) throw new CalDavError('server', res.status);
+			if (account.preset === 'icloud') throw new CalDavError('not-caldav', res.status);
 			return null;
 		}
 		const items = parseMultistatus(res.text);
+		// 200 也可能是普通网页，不能当作认证失败再换账号，或当作空日历列表。
+		if (!items && account.preset === 'icloud') throw new CalDavError('not-caldav', res.status);
 		return items ? { url: res.url, items } : null;
 	}
 
 	/** 账号下所有能放事件（VEVENT）的日历。 */
-	async discoverCalendars(account: CalDavAccount, password: string): Promise<CalendarInfo[]> {
-		const home = await this.findHome(account, password);
+	async discoverCalendars(input: CalDavAccount, password: string): Promise<CalendarDiscovery> {
+		const { home, account } = await this.findHome(input, password);
 		const listing = await this.propfind(account, password, home, '1', PROPFIND_CALENDARS);
 		if (!listing) throw new CalDavError('not-caldav');
 		const homePath = new URL(listing.url).pathname.replace(/\/+$/, '');
@@ -303,28 +333,46 @@ export class CalDavClient {
 				.some((p) => p.children.some((c) => c.ns === NS.dav && ['write', 'write-content', 'all', 'bind'].includes(c.name)));
 			out.push({ url, name, ...(color ? { color } : {}), ...(ctag ? { ctag } : {}), ...(canWrite ? {} : { readOnly: true }) });
 		}
-		return out;
+		return { username: account.username, calendars: out };
 	}
 
 	/**
 	 * 找日历主目录：current-user-principal → calendar-home-set。入口按 RFC 6764：
 	 * 只给了域名（或根路径、或内置服务商）时先试 /.well-known/caldav，不行再试根路径；给了具体路径时先试它，再试 /.well-known/caldav。
-	 * 入口回 403 / 404 / 405 / 501 只说明「这里不是入口」，换下一个；回 401 才算账号密码不对（两个入口都 403 也算）。
+	 * iCloud 只走 well-known，只有该入口直接回 401 才能试下一种手机号写法。
+	 * 其他服务商的入口回 403 / 404 / 405 / 501 时换下一个，两个入口都 403 也算认证失败。
 	 * 实测（2026-12）：企业微信 / 403、well-known 401；钉钉 / 405、well-known 302 → /dav/principals/；飞书 well-known 404、/ 401；iCloud 两处都 401。
 	 */
-	private async findHome(account: CalDavAccount, password: string): Promise<string> {
+	private async findHome(input: CalDavAccount, password: string): Promise<{ home: string; account: CalDavAccount }> {
+		const icloud = input.preset === 'icloud';
+		const usernames = icloud ? icloudUsernames(input.username) : [input.username];
+		const entry = icloud && !input.username.includes('@') ? { requestsLeft: usernames.length, redirected: false } : undefined;
+		const username = usernames.shift();
+		if (!username) throw new CalDavError('auth');
+		const account = { ...input, username };
 		const base = account.preset === 'custom' ? normalizeServer(account.serverUrl) : PRESET_SERVERS[account.preset];
 		if (!base) throw new CalDavError(hasUserInfo(account.serverUrl) ? 'insecure-url' : 'not-caldav');
 		const root = new URL('/', base).href;
 		const wellKnown = new URL('/.well-known/caldav', base).href;
-		const tries = new URL(base).pathname.replace(/\/+$/, '') === '' ? [wellKnown, root] : [base, wellKnown];
+		const atRoot = new URL(base).pathname.replace(/\/+$/, '') === '';
+		const tries = icloud ? [wellKnown] : atRoot ? [wellKnown, root] : [base, wellKnown];
+		const findPrincipal = async (start: string) => {
+			for (;;) {
+				try {
+					return await this.propfind(account, password, start, '0', PROPFIND_PRINCIPAL, entry);
+				} catch (e) {
+					if (!entry || entry.redirected || !(e instanceof CalDavError) || e.code !== 'auth' || e.status !== 401 || !usernames.length) throw e;
+					account.username = usernames.shift()!;
+				}
+			}
+		};
 		let forbidden = 0;
 		for (const start of tries) {
 			let first: Awaited<ReturnType<CalDavClient['propfind']>>;
 			try {
-				first = await this.propfind(account, password, start, '0', PROPFIND_PRINCIPAL);
+				first = await findPrincipal(start);
 			} catch (e) {
-				if (e instanceof CalDavError && (e.status === 403 || e.status === 501)) {
+				if (!icloud && e instanceof CalDavError && (e.status === 403 || e.status === 501)) {
 					if (e.status === 403) forbidden++;
 					continue;
 				}
@@ -333,17 +381,17 @@ export class CalDavClient {
 			if (!first) continue;
 			const own = first.items[0];
 			const directHome = own && hrefIn(propOf(own, NS.caldav, 'calendar-home-set'));
-			if (directHome) return new URL(directHome, first.url).href;
+			if (directHome) return { home: new URL(directHome, first.url).href, account };
 			const principalHref = own && hrefIn(propOf(own, NS.dav, 'current-user-principal'));
 			if (principalHref) {
 				const principal = new URL(principalHref, first.url).href;
 				const second = await this.propfind(account, password, principal, '0', PROPFIND_HOME);
 				const home = second?.items[0] && hrefIn(propOf(second.items[0], NS.caldav, 'calendar-home-set'));
-				if (home && second) return new URL(home, second.url).href;
-				if (second) return principal;
+				if (home && second) return { home: new URL(home, second.url).href, account };
+				if (second) return { home: principal, account };
 			}
 			// 给的地址本身就是日历主目录（Radicale 等）
-			if (start !== wellKnown) return first.url;
+			if (start !== wellKnown) return { home: first.url, account };
 		}
 		if (forbidden === tries.length) throw new CalDavError('auth', 403);
 		throw new CalDavError('not-caldav');

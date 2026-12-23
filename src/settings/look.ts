@@ -11,8 +11,6 @@ export interface SettingIO {
 	set: (key: string, value: unknown) => Promise<void>;
 }
 
-const percent = (v: number) => `${v}%`;
-
 /** 字体输入框：能手填，点开有本机字体的下拉（11-27 用户：「字体为什么不做成可以下拉选择的」） */
 function fontItem(io: SettingIO, name: string, desc: string, key: string, placeholder: string, visible?: () => boolean): SettingGroupItem {
 	return {
@@ -33,14 +31,14 @@ export function layoutGroup(): SettingDefinitionItem {
 		type: 'group',
 		heading: t('版面与缩放'),
 		items: [
-			{ name: t('手账大小'), control: { type: 'slider', key: 'mainZoom', min: 80, max: 140, step: 5, displayFormat: percent } },
-			{ name: t('侧栏大小'), control: { type: 'slider', key: 'sideZoom', min: 80, max: 140, step: 5, displayFormat: percent } },
+			{ name: t('手账大小'), control: { type: 'slider', key: 'mainZoom', min: 80, max: 140, step: 5 } },
+			{ name: t('侧栏大小'), control: { type: 'slider', key: 'sideZoom', min: 80, max: 140, step: 5 } },
 			{ name: t('中缝折痕'), control: { type: 'toggle', key: 'fold' } },
 		],
 	};
 }
 
-export function paperGroup(): SettingDefinitionItem {
+export function paperGroup(s: () => LexDaysSettings): SettingDefinitionItem {
 	return {
 		type: 'group',
 		heading: t('纸本样式'),
@@ -49,6 +47,10 @@ export function paperGroup(): SettingDefinitionItem {
 			{ name: t('周六周日着色'), desc: t('周六用蓝，周日和节假日用红'), control: { type: 'toggle', key: 'weekendColor' } },
 			{ name: t('红色强调'), control: { type: 'toggle', key: 'accentRed' } },
 			{ name: t('月份和星期用英文手写体'), control: { type: 'toggle', key: 'scriptWords' } },
+			{
+				name: t('书影音书架样式'), desc: t('选择书影音总览页的陈列外观'), visible: () => s().mediaEnabled !== false,
+				control: { type: 'dropdown', key: 'mediaShelfStyle', options: { vellum: t('半透硫酸纸插袋'), frosted: t('水彩雾面亚克力'), rail: t('纸色细搁条'), acrylic: t('立体亚克力陈列架') } },
+			},
 		],
 	};
 }
@@ -64,7 +66,7 @@ export function fontsGroup(s: () => LexDaysSettings, io: SettingIO): SettingDefi
 			{ name: t('手写字体'), desc: t('用于月份和星期'), control: { type: 'dropdown', key: 'scriptFont', options } },
 			fontItem(io, t('本机字体名'), '', 'localScriptFont', 'LHF Stanford Script', () => s().scriptFont === 'local'),
 			fontItem(io, t('内容字体'), t('用于待办、日程、笔记等你写的内容；留空跟随界面字体'), 'cnFont', t('微软雅黑')),
-			{ name: t('内容字体大小'), control: { type: 'slider', key: 'inkScale', min: 80, max: 180, step: 5, displayFormat: percent } },
+			{ name: t('内容字体大小'), control: { type: 'slider', key: 'inkScale', min: 80, max: 180, step: 5 } },
 			{ name: t('内容字体加粗'), control: { type: 'toggle', key: 'inkBold' } },
 			fontItem(io, t('日期数字字体'), t('留空跟随界面字体'), 'numberFont', ''),
 		],

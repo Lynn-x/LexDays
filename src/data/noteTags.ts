@@ -1,6 +1,30 @@
-import { parseYaml } from 'obsidian';
+import { getFrontMatterInfo, parseYaml } from 'obsidian';
 import { noteTagError, noteTagNames, tagName } from '../domain/category';
 import { t } from '../i18n';
+
+export class PropertyFormatError extends Error {
+	constructor() { super(t('笔记开头的属性格式有误，请检查后重试')); }
+}
+
+/** 只读时允许缺属性，不能让一处格式错误挡住正文。 */
+export function noteProperties(text: string): Record<string, unknown> {
+	try { return propertiesForEdit(text); }
+	catch { return {}; }
+}
+
+/** 改属性前先核实原文。坏掉的属性区不能当成空白再交给宿主改写。 */
+export function propertiesForEdit(text: string): Record<string, unknown> {
+	const body = text.replace(/^\uFEFF/, '');
+	const block = getFrontMatterInfo(body);
+	if (!block.exists && /^---[ \t]*\r?(?:\n|$)/.test(body)) throw new PropertyFormatError();
+	if (!block.frontmatter.trim()) return {};
+	let value: unknown;
+	try { value = parseYaml(block.frontmatter); }
+	catch { throw new PropertyFormatError(); }
+	if (value === undefined) return {};
+	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PropertyFormatError();
+	return value as Record<string, unknown>;
+}
 
 /** 对新文件的初稿合并标签。只拼接标签所在的文本，保留模板的正文、其他属性和换行。 */
 export function withNoteTags(content: string, input = ''): string {

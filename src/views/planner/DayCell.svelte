@@ -1,9 +1,11 @@
 <script lang="ts">
+	import TripPin from '../TripPin.svelte';
 	import { spanDisplayName, withSpanName, categoryTone } from '../../domain/category';
 	// 周视图的一天（native_views.day）：日期、星期、农历；期间、日程、待办、快速笔记；
 	// 纸上点哪写哪：单击待办/日程/速记原地改，空白右键/长按出菜单（添加待办/新建日程/新建期间/打开日记）。
 	import { tick as nextTick } from 'svelte';
 	import type LexDaysPlugin from '../../main';
+	import type { SummaryDraft } from '../../data/actions';
 	import type { PlannerView } from '../PlannerView';
 	import { PLANNER_VIEW } from '../PlannerView';
 	import type { Task } from '../../data/index';
@@ -13,13 +15,15 @@
 	import type { WeekDay } from '../../stores/week';
 	import { weekSource } from '../../stores/labels';
 	import { dayDeadlines } from '../../stores/projects';
-	import { todayYmd } from '../../domain/dates';
+	import { addDays, todayYmd } from '../../domain/dates';
+	import { pendingSegment, pendingSpanWidth, WEEK_GRID_LAYOUT } from '../../domain/spans';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
+	import { taskInput } from '../taskInput';
 	import { isCancelled, isDone, newTaskLine, setText } from '../../domain/task';
 	import { t, words } from '../../i18n';
 	import { MOODS } from '../../domain/mood';
 	import {
-		dayMenu, editableTaskText, icon, longpress, memoMenu, schedTone, scheduleMenu, scheduleParts,
+		actualLabel, dayMenu, editableTaskText, icon, longpress, memoMenu, schedTone, scheduleComparison, scheduleMenu, scheduleParts,
 		spanMenu, taskMenu, taskParts, taskTone, toneOf, type MenuTrigger, openProjectOf } from '../shared';
 	import ProjectDot from '../ProjectDot.svelte';
 	import SubBadge from '../SubBadge.svelte';
@@ -27,27 +31,43 @@
 	import { isSubOpen, startSubAdd, toggleSubOpen } from '../subState';
 	import ExternalSched from './ExternalSched.svelte';
 	import TagPills from '../TagPills.svelte';
+	import TaskTitle from '../TaskTitle.svelte';
+	import SchedTitle from '../SchedTitle.svelte';
 	import { dropOn, endDrag, isDragging, startDrag, startDragSchedule } from '../drag';
 	import { finishRange, inPending, inRange, pending, range, startPending } from '../range.svelte';
 	import PendingInput from './PendingInput.svelte';
 	import RepeatButton from '../RepeatButton.svelte';
 	import TimeInput from '../TimeInput.svelte';
 	import InlineText from '../InlineText.svelte';
+	import StickerStampStack, { STICKER_BUTTON } from '../stickers/StickerStampStack.svelte';
+	import { importStickerFiles, openDayStickerPicker } from '../stickers/popovers';
+	import { hasFileTransfer, isEditableTarget, readStickersByDate, weekStickerSpace } from '../stickers/shared';
+	import MediaPosters from '../media/Posters.svelte';
 
 	let dropOver = $state(false);
 
-	let { plugin, view, day, readonly = false }: { plugin: LexDaysPlugin; view?: PlannerView; day: WeekDay; readonly?: boolean } = $props();
+	let { plugin, view, day, col, readonly = false, tick = 0, picked = null }: { plugin: LexDaysPlugin; view?: PlannerView; day: WeekDay; col?: number; readonly?: boolean; tick?: number;
+		/** 随便翻一天抽中的那天：格子标出来 */
+		picked?: string | null } = $props();
 
 	const key = (x: Task) => `${x.path}:${x.line}`;
 	const skey = scheduleKey;
 
 	let editKey = $state<string | null>(null);
 	let editValue = $state('');
+	const editInput = taskInput();
 	let editNewProjects = new Set<string>();
 	/** 正在输入的新待办：anchor＝接在哪条后面（null＝接在那天日记「## 待办」最后）；sub＝按了 Tab，写成上一条的子待办 */
 	let draft = $state<{ anchor: Task | null; value: string; sub?: boolean } | null>(null);
 	let draftNewProjects = new Set<string>();
 	const deadlines = $derived(plugin.index.sandboxed ? [] : dayDeadlines(plugin, day.date, todayYmd()));
+	const finishedMedia = $derived.by(() => plugin.settings.mediaEnabled === false || plugin.settings.mediaPosters === false || plugin.index.sandboxed ? [] : plugin.media?.finishedOn(day.date) ?? []);
+	const pendingSeg = $derived.by(() => {
+		const ds = pending.dates;
+		if (readonly || !ds || col === undefined || !ds.includes(day.date)) return null;
+		const selected = Array.from({ length: WEEK_GRID_LAYOUT.length }, (_, i) => ds.includes(addDays(day.date, i - col)));
+		return pendingSegment(col, selected, WEEK_GRID_LAYOUT.rowBreaks, WEEK_GRID_LAYOUT.foldCols);
+	});
 	let busy = false;
 	let busyRows = $state<Record<string, boolean>>({});
 
@@ -63,11 +83,14 @@
 
 	// 快速笔记原地编辑
 	let editMemoLine = $state<number | null>(null);
+	let memoOriginal: FileMemo;
 	let editMemoValue = $state('');
 	let memoBusy = false;
 
 	// 今日总结原地编辑
 	let editSummary = $state(false);
+	let summaryOriginal: SummaryDraft | null = null;
+	const unavailable = $derived.by(() => { void tick; return plugin.index.dayUnreadable(day.date); });
 	let editSummaryValue = $state('');
 	let summaryBusy = false;
 
@@ -94,8 +117,8 @@
 		schedEdit = null;
 		schedNewProjects = new Set();
 		spanRename = null;
-		editMemoLine = null;
-		editSummary = false;
+		if (!memoBusy) editMemoLine = null;
+		if (!summaryBusy) editSummary = false;
 	}
 
 	async function toggleTask(task: Task) {
@@ -127,8 +150,9 @@
 		editNewProjects = new Set();
 		let raw = task.raw;
 		if (v.trim() && v.trim() !== orig.trim()) {
-			const ok = await plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects } : undefined);
-			if (ok) raw = setText(task.raw, v) ?? task.raw;
+			const origins = editInput.read(v);
+			const ok = await plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects, origins } : origins);
+			if (ok) raw = setText(task.raw, v, origins, task.isDaily) ?? task.raw;
 		}
 		if (thenNew) draft = { anchor: { ...task, raw, description: v }, value: '' };
 		await nextTick();
@@ -270,7 +294,9 @@
 
 	// 快速笔记原地编辑
 	function startMemoEdit(m: FileMemo) {
+		if (unavailable) return;
 		clearInline();
+		memoOriginal = m;
 		editMemoLine = m.line;
 		editMemoValue = m.text;
 	}
@@ -278,10 +304,12 @@
 	async function commitMemoEdit(m: FileMemo) {
 		if (memoBusy || editMemoLine !== m.line) return;
 		const val = editMemoValue;
-		editMemoLine = null;
-		if (val.trim() === m.text.trim()) return;
+		const opened = memoOriginal;
+		if (val.trim() === opened.text.trim()) { editMemoLine = null; return; }
 		memoBusy = true;
-		try { await plugin.actions.editMemo(day.date, m, val); } finally { memoBusy = false; }
+		try {
+			if (await plugin.actions.editMemo(day.date, opened, val) && opened === memoOriginal && val === editMemoValue) editMemoLine = null;
+		} finally { memoBusy = false; }
 	}
 
 	function memoKeydown(e: KeyboardEvent, m: FileMemo) {
@@ -292,6 +320,8 @@
 
 	// 今日总结原地编辑
 	function startSummaryEdit() {
+		summaryOriginal = plugin.actions.beginSummary(day.date, day.summary);
+		if (!summaryOriginal) return;
 		clearInline();
 		editSummary = true;
 		editSummaryValue = day.summary;
@@ -300,10 +330,13 @@
 	async function commitSummaryEdit() {
 		if (summaryBusy || !editSummary) return;
 		const val = editSummaryValue;
-		editSummary = false;
-		if (val.trim() === day.summary.trim()) return;
+		const opened = summaryOriginal;
+		if (!opened || val.trim() === (opened.original ?? '').trim()) { editSummary = false; return; }
 		summaryBusy = true;
-		try { await plugin.actions.setSummary(day.date, val); } finally { summaryBusy = false; }
+		try {
+			const ok = await plugin.actions.setSummary(day.date, val, opened);
+			if (opened === summaryOriginal && ok && val === editSummaryValue) editSummary = false;
+		} finally { summaryBusy = false; }
 	}
 
 	function summaryKeydown(e: KeyboardEvent) {
@@ -320,7 +353,98 @@
 		});
 	}
 
-	const BLANK_IGNORE = '.lp-row, .lp-pj-deadline, .lp-add, .lp-dnum, .lp-sched, .lp-sched-edit, .lp-wspan, .lp-tl-item, .lp-wsum, .lp-pending, input, textarea';
+	const BLANK_IGNORE = `.lp-row, .lp-pj-deadline, .lp-add, .lp-dnum, .lp-sched, .lp-sched-edit, .lp-wspan, .lp-tl-item, .lp-wsum, .lp-pending, ${STICKER_BUTTON}, input, textarea`;
+
+	const stickers = $derived(plugin.index.sandboxed ? [] : (readStickersByDate(plugin).get(day.date) ?? []));
+	let cellEl = $state<HTMLElement | null>(null);
+	let hovered = false;
+	let freeSpace = $state(999);
+	let cellWidth = $state(400);
+	let cellEm = $state(15);
+	let stickerBottom = $state(12);
+	let measured = $state(false);
+	const space = $derived(weekStickerSpace(cellWidth, freeSpace, cellEm, stickers.length));
+	const useBadge = $derived(stickers.length > 0 && measured && space.badge);
+
+	function measureStickerSpace() {
+		if (!cellEl || !stickers.length || typeof cellEl.getBoundingClientRect !== 'function') return;
+		const win = cellEl.ownerDocument?.defaultView ?? window;
+		const cellRect = cellEl.getBoundingClientRect();
+		if (!cellRect.height) return;
+		cellWidth = cellRect.width || 400;
+		const css = win.getComputedStyle(cellEl);
+		const em = parseFloat(css.fontSize) || 15;
+		cellEm = em;
+		const padBottom = parseFloat(css.paddingBottom) || em;
+		const sumEl = cellEl.querySelector<HTMLElement>(':scope > .lp-wsum');
+		const sumRect = sumEl ? sumEl.getBoundingClientRect() : null;
+		const floorY = sumRect ? sumRect.top : cellRect.bottom - padBottom;
+		stickerBottom = sumRect ? Math.max(padBottom, (cellRect.bottom - sumRect.top) + em) : padBottom;
+		let contentBottom = cellRect.top;
+		const parts = [
+			cellEl.querySelector<HTMLElement>(':scope > .lp-dh'),
+			cellEl.querySelector<HTMLElement>(':scope > .lp-wextra'),
+			cellEl.querySelector<HTMLElement>(':scope > .lp-rows'),
+			cellEl.querySelector<HTMLElement>(':scope > .lp-wmemo'),
+		];
+		for (const el of parts) {
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (el.classList.contains('lp-wmemo') || el.classList.contains('lp-rows')) {
+				const inner = el.classList.contains('lp-wmemo') ? el.querySelector<HTMLElement>('.lp-tl') : null;
+				const bottom = inner ? inner.getBoundingClientRect().bottom : r.top + el.scrollHeight;
+				contentBottom = Math.max(contentBottom, bottom);
+			} else {
+				contentBottom = Math.max(contentBottom, r.bottom);
+			}
+		}
+		// Hover reveals the add row. Keep its space available so the stamp stays under the pointer.
+		const add = cellEl.querySelector<HTMLElement>(':scope > .lp-rows > .lp-add');
+		const pendingAdd = add && !add.offsetHeight ? parseFloat(win.getComputedStyle(add).minHeight) || 0 : 0;
+		freeSpace = floorY - contentBottom - pendingAdd;
+		measured = true;
+	}
+
+	$effect(() => {
+		void stickers.length;
+		void day.tasks.length;
+		void day.memos.length;
+		void day.daySchedules.length;
+		void day.schedGrid.length;
+		void day.spanGrid.length;
+		void day.summary;
+		const el = cellEl;
+		if (!el || !stickers.length) {
+			measured = false;
+			return;
+		}
+		measureStickerSpace();
+		const win = el.ownerDocument?.defaultView ?? window;
+		const raf = win.requestAnimationFrame?.(() => measureStickerSpace());
+		const RO = (win as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+		const ro = RO ? new RO(() => measureStickerSpace()) : null;
+		ro?.observe(el);
+		for (const part of el.querySelectorAll(':scope > .lp-dh, :scope > .lp-wextra, :scope > .lp-rows, :scope > .lp-wmemo > .lp-tl, :scope > .lp-wsum')) ro?.observe(part);
+		return () => {
+			if (raf !== undefined) win.cancelAnimationFrame?.(raf);
+			ro?.disconnect();
+		};
+	});
+
+	$effect(() => {
+		if (readonly) return;
+		const doc = cellEl?.ownerDocument;
+		if (!doc) return;
+		const onPaste = (e: ClipboardEvent) => {
+			if (!hovered || !plugin.stickers || isEditableTarget(e.target) || !e.clipboardData) return;
+			const files = plugin.stickers.transferredPhotos(e.clipboardData, 'clipboard');
+			if (!files.length) return;
+			e.preventDefault();
+			void importStickerFiles(plugin, files, { date: day.date });
+		};
+		doc.addEventListener('paste', onPaste);
+		return () => doc.removeEventListener('paste', onPaste);
+	});
 
 	function openBlankMenu(at: MenuTrigger, target: EventTarget | null) {
 		if ((target as HTMLElement | null)?.closest(BLANK_IGNORE)) return;
@@ -328,6 +452,7 @@
 			onAddTask: () => { clearInline(); draft = { anchor: null, value: '' }; },
 			onAddSchedule: startNewSchedule,
 			onAddSpan: () => { clearInline(); startPending([day.date], plugin); },
+			onAddSticker: () => openDayStickerPicker(plugin, day.date, at, cellEl?.ownerDocument ?? activeDocument),
 		});
 	}
 
@@ -354,6 +479,13 @@
 	);
 </script>
 
+{#snippet editTimes()}
+	<!-- 回车保存后输入框卸载也会触发 blur，此时编辑状态已经清空。 -->
+	<TimeInput bind:value={() => schedEdit?.start ?? '', (v) => { if (schedEdit) schedEdit.start = v; }} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
+	<span class="lp-time-sep">–</span>
+	<TimeInput bind:value={() => schedEdit?.end ?? '', (v) => { if (schedEdit) schedEdit.end = v; }} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, false)} />
+{/snippet}
+
 {#snippet draftRow()}
 	<div class="lp-row is-editing" class:is-sub={draft!.sub}>
 		<input type="checkbox" class="task-list-item-checkbox" disabled />
@@ -363,22 +495,38 @@
 	</div>
 {/snippet}
 
-<div class="lp-cell" data-lp-tour="day-cell" data-date={day.date} class:is-today={day.today} class:is-editing={!readonly && (editKey !== null || draft !== null)} class:is-drop={!readonly && dropOver} class:is-range={!readonly && inRange(day.date)} role="group"
+<div class="lp-cell" bind:this={cellEl} data-lp-tour="day-cell" data-date={day.date} style:--lp-day={col ?? null} class:is-today={day.today} class:is-picked={picked === day.date} class:is-editing={!readonly && (editKey !== null || draft !== null)} class:is-drop={!readonly && dropOver} class:is-range={!readonly && inRange(day.date)} role="group"
 	onpointerdown={readonly ? undefined : rangeDown} onpointerenter={readonly ? undefined : rangeEnter} onpointerup={readonly ? undefined : rangeUp}
+	onmouseenter={readonly ? undefined : () => { hovered = true; }} onmouseleave={readonly ? undefined : () => { hovered = false; }}
 	oncontextmenu={readonly ? undefined : (e) => openBlankMenu(e, e.target)}
 	use:longpress={readonly ? null : (pos, e) => openBlankMenu(pos, e.target)}
-	ondragover={readonly ? undefined : (e) => { if (isDragging()) { e.preventDefault(); dropOver = true; } }}
+	ondragover={readonly ? undefined : (e) => { if (isDragging() || hasFileTransfer(e.dataTransfer)) { e.preventDefault(); dropOver = true; } }}
 	ondragleave={readonly ? undefined : (e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropOver = false; }}
-	ondrop={readonly ? undefined : (e) => { e.preventDefault(); dropOver = false; dropOn(plugin, day.date); }}>
+	ondrop={readonly ? undefined : (e) => {
+		e.preventDefault();
+		dropOver = false;
+		if (hasFileTransfer(e.dataTransfer) && plugin.stickers) {
+			const files = plugin.stickers.transferredPhotos(e.dataTransfer!, 'file');
+			if (files.length) void importStickerFiles(plugin, files, { date: day.date });
+			return;
+		}
+		dropOn(plugin, day.date);
+	}}>
 	<div class="lp-dh">
 		<span class="lp-dnum {day.cls}" class:is-today={day.today} role="link" tabindex="-1"
 			onmouseover={readonly ? undefined : hoverDate} onfocus={readonly ? undefined : () => {}}
 			onclick={readonly ? undefined : (e) => void plugin.actions.openDaily(day.date, e.ctrlKey || e.metaKey)} onkeydown={readonly ? undefined : () => {}}>{day.n}</span>
-		<div>
+		<div class="lp-dh-meta">
 			<div class="lp-wd">{words.weekday(day.wd)}</div>
 			{#if day.lunar}<div class="lp-lunar">{day.lunar}</div>{/if}
 		</div>
 		{#if day.today}<span class="lp-todaytag">{t('今天')}</span>{/if}
+		{#if finishedMedia.length}<MediaPosters {plugin} items={finishedMedia} max={2} variant="week" {readonly} />{/if}
+		{#if useBadge}
+			<div class="lp-dh-right">
+				<StickerStampStack {plugin} items={stickers} size={160} variant="badge" fit {readonly} />
+			</div>
+		{/if}
 	</div>
 	{#if hasExtra}
 		<div class="lp-wextra">
@@ -397,6 +545,7 @@
 						{:else if c.cols}
 							<span class="lp-ink">{spanDisplayName(c.name)}</span>
 						{/if}
+						{#if c.tail}<TripPin {plugin} name={c.name} {readonly} {tick} />{/if}
 					</div>
 				{:else}
 					<div class="lp-wspan is-blank"></div>
@@ -408,23 +557,22 @@
 				{#if c && c.cols && sc}
 					{#if !readonly && schedEdit?.key === skey(sc)}
 						<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
-							<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
-							<span class="lp-time-sep">–</span>
-							<TimeInput bind:value={schedEdit.end} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, false)} />
+							{@render editTimes()}
 							<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
 								use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
 								onkeydown={(e) => schedKeydown(e, false)} />
 						</div>
 					{:else}
-						{@const lbl = scheduleParts(sc.title, plugin.projects, plugin.settings.categories)}
-						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title, sc.path)}" class:is-cont-l={!c.start} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={readonly ? undefined : `${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
+						{@const lbl = scheduleParts(sc, plugin.projects, plugin.settings.categories)}
+						<div class="lp-sched lp-sbar lp-sbar-wide {schedTone(plugin, sc.title, sc.path)}" class:is-cont-l={!c.start} class:lp-focus-row={!!sc.actualRanges?.length} style:--lp-cols={c.cols} style:--lp-folds={c.folds || null} title={readonly ? undefined : scheduleComparison(sc) ?? `${sc.start}${sc.end ? `–${sc.end}` : ''} ${lbl.text}`.trim()}
 							role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 							onclick={readonly ? undefined : () => startEditSchedule(sc)}
 							onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(sc)}
 							ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, sc)} ondragend={readonly ? undefined : endDrag}
 							oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, sc, e, { onEdit: () => startEditSchedule(sc) })}
 							use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, sc, pos, { onEdit: () => startEditSchedule(sc) })}>
-							<b>{c.start ? sc.start : '→'}</b><span class="t">{lbl.text}{#if sc.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc.title} name={lbl.project} {readonly} />{/if}
+							<b>{c.start ? sc.start : '→'}</b><span class="t"><SchedTitle {plugin} text={lbl.text} link={lbl.link} sourcePath={sc.path ?? ''} {readonly} />{#if sc.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={sc} name={lbl.project} {readonly} />{/if}
+							{#if sc.actualRanges?.length && c.start}<span class="lp-actual-label">{actualLabel(sc)}</span>{/if}
 						</div>
 					{/if}
 				{:else}
@@ -434,22 +582,21 @@
 			{#each day.daySchedules as s (skey(s))}
 				{#if !readonly && schedEdit?.key === skey(s)}
 					<div class="lp-sched-edit" role="group" onfocusout={(e) => schedFocusout(e, false)} onpointerdown={(e) => e.stopPropagation()}>
-						<TimeInput bind:value={schedEdit.start} label={t('开始')} onkeydown={(e) => schedKeydown(e, false)} />
-						<span class="lp-time-sep">–</span>
-						<TimeInput bind:value={schedEdit.end} label={t('结束')} allowEnd24 onkeydown={(e) => schedKeydown(e, false)} />
+						{@render editTimes()}
 						<input type="text" bind:value={schedEdit.title} placeholder={t('名称')} use:focusEl
 							use:projectSuggest={{ plugin, sourcePath: schedEdit.path, onApply: (next, created) => { if (schedEdit) schedEdit.title = next; if (created) schedNewProjects.add(created); } }}
 							onkeydown={(e) => schedKeydown(e, false)} />
 					</div>
 				{:else}
-					{@const lbl = scheduleParts(s.title, plugin.projects, plugin.settings.categories)}
-					<div class="lp-sched {schedTone(plugin, s.title, s.path)}" title={readonly ? undefined : `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
+					{@const lbl = scheduleParts(s, plugin.projects, plugin.settings.categories)}
+					<div class="lp-sched {schedTone(plugin, s.title, s.path)}" class:lp-focus-row={!!s.actualRanges?.length} title={readonly ? undefined : scheduleComparison(s) ?? `${s.start}${s.end ? `–${s.end}` : ''} ${lbl.text}`.trim()} role="button" tabindex={readonly ? -1 : 0} draggable={!readonly}
 						onclick={readonly ? undefined : () => startEditSchedule(s)}
 						onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEditSchedule(s)}
 						ondragstart={readonly ? undefined : (e) => startDragSchedule(e, plugin, s)} ondragend={readonly ? undefined : endDrag}
 						oncontextmenu={readonly ? undefined : (e) => scheduleMenu(plugin, s, e, { onEdit: () => startEditSchedule(s) })}
 						use:longpress={readonly ? null : (pos) => scheduleMenu(plugin, s, pos, { onEdit: () => startEditSchedule(s) })}>
-						<b>{s.start}</b><span class="t">{lbl.text}{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s.title} name={lbl.project} {readonly} />{/if}
+						<b>{s.start}{#if s.end && s.actualRanges?.length}<span class="lp-plan-end">–{s.end}</span>{/if}</b><span class="t"><SchedTitle {plugin} text={lbl.text} link={lbl.link} sourcePath={s.path ?? ''} {readonly} />{#if s.series}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}<TagPills {plugin} tags={lbl.tags} /></span>{#if lbl.project}<ProjectDot {plugin} source={s} name={lbl.project} {readonly} />{/if}
+						{#if s.actualRanges?.length}<span class="lp-actual-label">{actualLabel(s)}</span>{/if}
 					</div>
 				{/if}
 			{/each}
@@ -468,8 +615,8 @@
 			{/if}
 			{#if !readonly && inPending(day.date)}
 				{@const ds = pending.dates!}
-				<div class="lp-wspan is-new lp-pc-{pending.color}" class:is-start={day.date === ds[0]} class:is-end={day.date === ds[ds.length - 1]} class:is-one={ds.length === 1}>
-					{#if day.date === ds[0]}<PendingInput {plugin} />{:else}<span class="lp-ink">{pending.value || '\u00a0'}</span>{/if}{#if day.date === ds[ds.length - 1]}<i></i>{/if}
+				<div class="lp-wspan is-new lp-pc-{pending.color}" class:is-start={day.date === ds[0]} class:is-end={day.date === ds[ds.length - 1]} class:is-one={ds.length === 1} class:is-fold-l={pendingSeg?.foldL ?? false} class:is-fold-r={pendingSeg?.foldR ?? false}>
+					{#if day.date === ds[0]}<PendingInput {plugin} width={pendingSeg ? pendingSpanWidth(pendingSeg) : undefined} />{:else if pendingSeg?.isSegStart}<div class="lp-pending-wrap is-preview" style:width={pendingSpanWidth(pendingSeg)}><span class="lp-ink">{pending.value || '\u00a0'}</span></div>{/if}{#if day.date === ds[ds.length - 1]}<i></i>{/if}
 				</div>
 			{/if}
 		</div>
@@ -498,8 +645,8 @@
 					aria-label={done || cancel ? t('标为没做完') : t('做完')}
 					onclick={readonly ? undefined : (e) => { e.preventDefault(); void toggleTask(task); }} />
 				{#if !readonly && editKey === key(task)}
-					<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:focusEl
-						use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editValue = next; if (created) editNewProjects.add(created); } }}
+					<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:editInput.track use:focusEl
+						use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created, caret, range) => { editInput.replace(next, caret, range); editValue = next; if (created) editNewProjects.add(created); } }}
 						onkeydown={(e) => editKeydown(e, task)} onblur={() => void commitEdit(task, false)} />
 				{:else}
 					{#if task.milestone}
@@ -508,7 +655,7 @@
 					{/if}
 					<span class="lp-t" role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
 						onclick={readonly ? undefined : () => startEdit(task)} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startEdit(task)}
-					>{#if task.time}<span class="lp-time lp-ink">{task.time}</span>{/if}<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
+					>{#if task.time}<span class="lp-time lp-ink">{task.time}</span>{/if}<span class="lp-ink"><TaskTitle {plugin} text={shown.text} sourcePath={task.path} {readonly} /></span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}</span>
 					<SubBadge {task} open={!readonly && isSubOpen('week', task)} onToggle={readonly ? undefined : () => toggleSubOpen('week', task)} />
 					{#if owner}<ProjectDot {plugin} source={task} {readonly} />{:else}<span class="lp-src">{weekSource(task)}</span>{/if}
 				{/if}
@@ -548,17 +695,23 @@
 			</div>
 		</div>
 	{/if}
+	{#if unavailable && !readonly}<span class="lp-empty is-error">{t('无法读取这天的日记，暂时无法编辑')}</span>{/if}
 	{#if day.summary || (!readonly && editSummary)}
 		<div class="lp-wsum" class:is-editing={!readonly && editSummary} title={readonly || editSummary ? undefined : day.summary}>
 			<span class="lp-lead lp-wsum-ic" aria-hidden="true" use:icon={'quote'}></span>
 			{#if !readonly && editSummary}
-				<textarea class="lp-wsum-edit lp-ink-box" rows={Math.min(4, Math.max(1, editSummaryValue.split('\n').length))} bind:value={editSummaryValue} use:focusArea
+				<textarea class="lp-wsum-edit lp-ink-box" readonly={unavailable} rows={Math.min(4, Math.max(1, editSummaryValue.split('\n').length))} bind:value={editSummaryValue} use:focusArea
 					onpointerdown={(e) => e.stopPropagation()}
 					onkeydown={summaryKeydown} onblur={() => void commitSummaryEdit()}></textarea>
 			{:else}
-				<span class="lp-wsum-tx lp-ink" class:is-list={isListSummary(day.summary)} role="textbox" tabindex={readonly ? -1 : 0} aria-readonly={readonly ? 'true' : 'false'}
-					onclick={readonly ? undefined : startSummaryEdit} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startSummaryEdit()}>{#if isListSummary(day.summary)}<SummaryLines text={day.summary} />{:else}{day.summary}{/if}</span>
+				<span class="lp-wsum-tx lp-ink" class:is-list={isListSummary(day.summary)} role="textbox" tabindex={readonly || unavailable ? -1 : 0} aria-readonly={readonly || unavailable}
+					onclick={readonly ? undefined : startSummaryEdit} onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && startSummaryEdit()}><SummaryLines {plugin} text={day.summary} sourcePath={day.dailyPath ?? ''} source={PLANNER_VIEW} hoverParent={view} {readonly} /></span>
 			{/if}
+		</div>
+	{/if}
+	{#if stickers.length > 0 && !useBadge}
+		<div class="lp-wcell-stickers" style:--lp-stk-side={`${space.side}px`} style:bottom={`${Math.round(stickerBottom)}px`}>
+			<StickerStampStack {plugin} items={stickers} size={256} variant="week" max={space.max} showLabel={space.label} {readonly} />
 		</div>
 	{/if}
 </div>

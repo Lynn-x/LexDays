@@ -11,7 +11,9 @@
 	import DatePicker from '../DatePicker.svelte';
 	import ProjectDot from '../ProjectDot.svelte';
 	import TagPills from '../TagPills.svelte';
+	import TaskTitle from '../TaskTitle.svelte';
 	import { extractPendingNewProjects, projectSuggest } from '../project/linkSuggest';
+	import { taskInput } from '../taskInput';
 	import { endDrag, startDrag } from '../drag';
 	import SubBadge from '../SubBadge.svelte';
 	import SubItems from '../SubItems.svelte';
@@ -37,6 +39,7 @@
 	let busy = $state(false);
 	let editing = $state(false);
 	let editValue = $state('');
+	const editInput = taskInput();
 	let editNewProjects = new Set<string>();
 	let clickTimer: number | null = null;
 
@@ -79,7 +82,8 @@
 		const newProjects = extractPendingNewProjects(v, editNewProjects);
 		editing = false;
 		editNewProjects = new Set();
-		if (v && v !== orig) await runRow(() => plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects } : undefined));
+		const origins = editInput.read(v);
+		if (v && v !== orig) await runRow(() => plugin.actions.editTaskText(task, v, newProjects.length ? { newProjects, origins } : origins));
 	}
 
 	function editKeydown(e: KeyboardEvent) {
@@ -120,6 +124,7 @@
 	onpointerleave={() => (hover = false)}
 	oncontextmenu={(e) => taskMenu(plugin, task, e, { inbox: variant === 'inbox', onAddSub })}
 	use:longpress={(pos) => taskMenu(plugin, task, pos, { inbox: variant === 'inbox', onAddSub })}
+
 >
 	<input
 		type="checkbox"
@@ -131,8 +136,8 @@
 		onclick={(e) => { e.preventDefault(); void runRow(() => plugin.actions.toggle(task)); }}
 	/>
 	{#if editing}
-		<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:focusEl
-			use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created) => { editValue = next; if (created) editNewProjects.add(created); } }}
+		<input class="lp-edit lp-ink" type="text" bind:value={editValue} use:editInput.track use:focusEl
+			use:projectSuggest={{ plugin, sourcePath: task.path, onApply: (next, created, caret, range) => { editInput.replace(next, caret, range); editValue = next; if (created) editNewProjects.add(created); } }}
 			onkeydown={editKeydown} onblur={() => void commitEdit()} />
 	{:else}
 		{#if task.milestone}
@@ -141,7 +146,7 @@
 		{/if}
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<span class="lp-tx" role="link" tabindex="-1" onclick={onTextClick} ondblclick={onTextDblClick}>
-			<span class="lp-ink">{shown.text}</span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}
+			<span class="lp-ink"><TaskTitle {plugin} text={shown.text} sourcePath={task.path} /></span><TagPills {plugin} tags={shown.tags} />{#if task.repeat}<span class="lp-rep" aria-label={t('重复')} use:icon={'repeat'}></span>{/if}
 		</span>
 		<SubBadge {task} open={subOpen} onToggle={() => toggleSubOpen(scope, task)} />
 		{#if !todo && hover && open}
@@ -165,7 +170,6 @@
 			{#if showProject && mark}
 				<button type="button" class="lp-tdo-pj {mark.tone}" onclick={(e) => openProjectOf(plugin, task, e)}><span>{mark.name}</span></button>
 			{/if}
-			{#if meta}<span class="lp-meta" class:is-warn={warn}>{meta}</span>{/if}
 			{#if open && scheduleTo}
 				<div class="lp-tdo-push">
 					{#each scheduleTo as option (option.label)}
@@ -180,6 +184,7 @@
 					<button type="button" aria-label={t('更多')} onclick={(e) => taskMenu(plugin, task, e, { onAddSub })}>…</button>
 				</div>
 			{/if}
+			{#if meta && task.date}<time class="lp-task-date" class:is-warn={warn} datetime={task.date}>{meta}</time>{/if}
 		{:else}
 			<ProjectDot {plugin} source={task} />
 		{/if}

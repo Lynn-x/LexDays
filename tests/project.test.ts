@@ -5,9 +5,12 @@ import {
 	progressOf, projectProperties, projectTemplate, stalledDays, startOf, statusLabel, statusOf, statusValue, timeRatio, upcomingNodes, upcomingSchedules, withGoal, withMilestone,
 	type FeedItem,
 } from '../src/domain/project';
-import { scalarProperty, setScalarProperty } from '../src/domain/properties';
+import { scalarProperty, setScalarProperty as writeScalar } from '../src/domain/properties';
+import { parseYaml } from './support/obsidian';
 import { parseScheduleLine, scheduleMinutes, type Schedule } from '../src/domain/schedule';
 import { linkTargets, parseTaskLine } from '../src/domain/task';
+
+const setScalarProperty = writeScalar.bind(null, parseYaml);
 
 describe('是不是项目、状态、截止、开始（中英双认）', () => {
 	it('type 是「项目」或 project，去空格、不分大小写；别的都不是', () => {

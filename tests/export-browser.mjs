@@ -1,18 +1,53 @@
 // Optional real Chromium/Edge acceptance: node tests/export-browser.mjs <browser executable>
-// All generated evidence and the isolated browser profile stay under scratch/.
+// Append --pagination to run the vector page-break and PDF content checks separately.
+// PDFs, screenshots, bundle and browser profile live only for this run.
 import { build } from 'esbuild';
 import svelte from 'esbuild-svelte';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { snapshotReflowRegression } from './export-snapshot-browser.mjs';
+import { createRun } from './scratch.mjs';
+import { renderStyles } from '../scripts/build-styles.mjs';
 
-const dir = path.resolve('scratch/export-browser');
-await mkdir(dir, { recursive: true });
-await build({
-  stdin: { contents: `
+const baseline = await readFile(new URL('./export-baseline.css', import.meta.url), 'utf8');
+const workspace = await createRun();
+const dir = workspace.dir;
+const profile = path.join(dir, 'profile');
+let browser, socket, command, closed, browserError;
+let stderr = '';
+const interrupt = () => {
+  browser?.kill();
+  process.exit(1); // IPC closes and the owner removes this run's directory.
+};
+process.once('SIGINT', interrupt);
+process.once('SIGTERM', interrupt);
+try {
+  await prepare();
+  await run();
+} finally {
+  try {
+    if (command) await Promise.race([command('Browser.close').catch(() => {}), closed, delay(1500, null, { ref: false })]);
+    socket?.close();
+    if (browser && !browserError) {
+      await Promise.race([closed, delay(1500, null, { ref: false })]);
+      if (browser.exitCode === null && browser.signalCode === null) browser.kill();
+      await closed;
+      browser.stderr.destroy(); // Edge's crash reporter can keep the inherited pipe open.
+    }
+  } finally {
+    await workspace.dispose();
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
+  }
+}
+
+async function prepare() {
+  await build({
+    stdin: { contents: `
 import { createExportContainer } from './src/data/export/stage';
 import { toPng } from './src/data/export/raster';
 import { toPdf } from './src/data/export/pdf';
@@ -25,21 +60,21 @@ import { Platform } from 'obsidian';
 import { waitForExportFrame } from './src/data/export/runtime';
 Object.assign(window, { engine: { createExportContainer, toPng, toPdf, snapshot, applyAppearance, DEFAULT_SETTINGS, mount, MoodSticker, Platform, waitForExportFrame } });
 `, resolveDir: process.cwd(), loader: 'ts' },
-  bundle: true, format: 'iife', platform: 'browser', conditions: ['browser'], mainFields: ['svelte', 'browser', 'module', 'main'],
-  outfile: path.join(dir, 'engine.js'),
-  plugins: [svelte({ compilerOptions: { css: 'external' } }), {
-    name: 'host-stub', setup(b) {
-      b.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'stub' }));
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const Platform = { isDesktopApp: false };' }));
-    },
-  }],
-});
-// Frozen 1.0.3 styles travel with the tests, including in an isolated public checkout.
-const baseline = await readFile(new URL('./export-baseline.css', import.meta.url), 'utf8');
-await writeFile(path.join(dir, 'baseline.css'), baseline);
-const styles = await readFile('styles.css', 'utf8');
-const appCss = process.env.EXPORT_APP_CSS ? await readFile(process.env.EXPORT_APP_CSS, 'utf8') : '';
-await writeFile(path.join(dir, 'index.html'), `<!doctype html><meta charset="utf-8"><style>${appCss}</style><style>
+    bundle: true, format: 'iife', platform: 'browser', conditions: ['browser'], mainFields: ['svelte', 'browser', 'module', 'main'],
+    outfile: path.join(dir, 'engine.js'),
+    plugins: [svelte({ compilerOptions: { css: 'external' } }), {
+      name: 'host-stub', setup(b) {
+        b.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'stub' }));
+        b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const Platform = { isDesktopApp: false };' }));
+      },
+    }],
+  });
+  const styles = await readFile('styles.css', 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return renderStyles(); // A clean checkout needs no persistent build output.
+  });
+  const appCss = process.env.EXPORT_APP_CSS ? await readFile(process.env.EXPORT_APP_CSS, 'utf8') : '';
+  await writeFile(path.join(dir, 'index.html'), `<!doctype html><meta charset="utf-8"><style>${appCss}</style><style>
 body { --font-ui-medium:16px; --font-interface:Arial,sans-serif; --font-text:Arial; --font-text-size:16px; --interactive-accent:#4260a0;
 --color-red:#bf6060; --color-orange:#b08050; --color-yellow:#a09040; --color-green:#509060; --color-cyan:#508090; --color-blue:#5060a0; --color-purple:#8060a0;
 --border-width:1px; --background-modifier-border:#aaaaaa; font-family:Arial,sans-serif; background:var(--background-primary); }
@@ -49,18 +84,16 @@ body { --font-ui-medium:16px; --font-interface:Arial,sans-serif; --font-text:Ari
 @media print { body > :not(.print) { display: none !important; } }
 </style><style id="plugin-css">${styles}</style><body class="theme-dark"><script src="engine.js"></script>`);
 
-const profile = path.join(dir, `profile-${Date.now()}`);
-const browser = spawn(process.argv[2] ?? process.env.EXPORT_BROWSER ?? 'msedge', [
-  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
-  `--user-data-dir=${profile}`, 'about:blank',
-], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-let stderr = '';
-browser.stderr.on('data', (data) => { stderr += data; });
-let browserError;
-browser.on('error', (error) => { browserError = error; });
-let socket;
-let command;
-try {
+  browser = spawn(process.argv[2] ?? process.env.EXPORT_BROWSER ?? 'msedge', [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, 'about:blank',
+  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  closed = new Promise(resolve => browser.once('exit', resolve));
+  browser.stderr.on('data', (data) => { stderr += data; });
+  browser.on('error', (error) => { browserError = error; });
+}
+
+async function run() {
   let port;
   for (let i = 0; i < 200 && !port; i++) {
     if (browserError) throw browserError;
@@ -73,6 +106,10 @@ try {
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   let id = 0;
   const pending = new Map();
+  socket.onclose = () => {
+    for (const request of pending.values()) request.reject(new Error('Browser disconnected'));
+    pending.clear();
+  };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const number = ++id; pending.set(number, { resolve, reject }); socket.send(JSON.stringify({ id: number, method, params }));
   });
@@ -125,6 +162,60 @@ try {
     } finally { engine.Platform.isDesktopApp = wasDesktop; stage.dispose(); }
   })()`);
   assert.deepEqual(portraitPages, { pages: 1, fonts: true });
+  // R10-4. Pin competing text boxes at the original A4 cut and forbid fallback.
+  const sliced = await evaluate(`(async () => {
+    const stage = await engine.createExportContainer(document, 'light');
+    const wasDesktop = engine.Platform.isDesktopApp;
+    try {
+      engine.Platform.isDesktopApp = true;
+      const page = stage.element;
+      page.dataset.lpExportKind = 'week';
+      page.style.minHeight = '2178px';
+      const add = (text, left, top, cls) => {
+        const line = document.createElement('div');
+        line.className = cls;
+        line.style.cssText = 'position:absolute;white-space:nowrap;font:16px/24px Arial;left:'+left+'px;top:'+top+'px';
+        line.textContent = text;
+        page.append(line);
+      };
+      add('First sheet',32,40,'');
+      add('Before break',32,1080,'');
+      add('22:10 Plain',32,1123,'lp-tl2-b');
+      add('22:15 Actual',350,1119,'lp-actual');
+      add('21:00 Tick',650,1125,'');
+      add('All day 42',950,1126,'lp-tl2-chip');
+      add('Line above\\nLine below',1280,1094,'');
+      page.lastElementChild.style.whiteSpace = 'pre';
+      for (let i=1; i<=35; i++) add('Detail '+i,32,1170+i*26,'lp-focus-detail');
+      const before = page.outerHTML;
+      let sheets;
+      const bytes = await engine.toPdf([page], {
+        getPrinter: () => ({ printToPDF: options => new Promise((resolve, reject) => {
+          sheets = [...document.querySelectorAll('.lp-export-sheet')].map(sheet => ({
+            text: sheet.innerText, height: sheet.getBoundingClientRect().height,
+            offset: parseFloat(sheet.style.getPropertyValue('--lp-export-offset')),
+          }));
+          window.printResolve = resolve; window.printReject = reject; nativePrint(JSON.stringify(options));
+        }) }),
+        onVectorFailure: error => { throw error; },
+      });
+      const clean = !document.querySelector('.lp-export-print') && !document.documentElement.classList.contains('lp-export-printing') && before === page.outerHTML;
+      let data = '';
+      for (let i=0; i<bytes.length; i+=8192) data += String.fromCharCode(...bytes.subarray(i,i+8192));
+      return { sheets, clean, data:btoa(data) };
+    } finally { engine.Platform.isDesktopApp = wasDesktop; stage.dispose(); }
+  })()`);
+  assert.equal(sliced.clean, true);
+  assert.equal(sliced.sheets.length, 2);
+  const [first, second] = sliced.sheets;
+  assert.ok(first.height > 1100 && first.height < 1125 && first.height === -second.offset);
+  assert.ok(first.text.includes('Before break') && !first.text.includes('22:10 Plain'));
+  assert.ok(second.text.includes('22:10 Plain') && !second.text.includes('Before break'));
+  await writeFile(path.join(dir, 'slicedVectorPdf.pdf'), Buffer.from(sliced.data, 'base64'));
+  if (process.argv.includes('--pagination')) {
+    execFileSync('python', ['tests/export-pdf-artifacts.py', dir, '--pagination'], { stdio: 'inherit' });
+    return;
+  }
   const themeRegression = await evaluate(`(async () => {
     const style = document.getElementById('plugin-css'), current = style.textContent;
     const baseline = ${JSON.stringify(baseline)};
@@ -269,4 +360,4 @@ try {
   assert.deepEqual(results.periodicLayout, { wrapped: true, bounded: true, separate: true });
   assert.deepEqual(results.summaryLayout, { textInsideBox: true, textInsideCell: true, separateFromNextDay: true });
   console.log(JSON.stringify(results, null, 2));
-} finally { if (command) await command('Browser.close').catch(() => {}); socket?.close(); browser.kill(); }
+}

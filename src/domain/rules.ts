@@ -1,15 +1,16 @@
-// 什么时候显示、什么算过期（纯函数）。日记模板设计第三节、PRD 不做清单。
+// 什么时候显示、什么算过期（纯函数）。
 import { isOpen } from './task';
 
-/** 待办在哪天显示：写了 📅 就是那天；没写时日记里的＝那篇日记的日期，别处的＝无日期 */
+/** 显式日期优先，没写时日记里的待办继承所在日记的日期。 */
 export function taskDate(due: string | undefined, isDaily: boolean, noteDate: string | undefined): string | undefined {
 	return due ?? (isDaily ? noteDate : undefined);
 }
 
-/** 已过期：日期在今天以前、还开着，且不早于「从哪天算起」（不批量迁移旧待办，从装插件那天起算） */
-export function isOverdue(t: { date?: string; status: string }, today: string, since: string): boolean {
-	return !!t.date && t.date < today && (!since || t.date >= since) && isOpen(t.status);
+/** 日期链接从支持它的版本首次运行那天起算，其他待办仍从安装日算起。 */
+export function isOverdue(t: { date?: string; status: string; dueFromLink?: boolean }, today: string, since: string, linkSince?: string): boolean {
+	const start = t.dueFromLink && linkSince ? linkSince : since;
+	return !!t.date && t.date < today && (!start || t.date >= start) && isOpen(t.status);
 }
 
-/** 侧栏「已过期」默认显示几条，多的折叠（docs/BACKLOG.md 11-26） */
+/** 侧栏「已过期」默认显示几条，多的折叠 */
 export const OVERDUE_PREVIEW = 3;

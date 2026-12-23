@@ -15,6 +15,7 @@ const BLOCKS: [BlockKey, string, string][] = [
 	['todo', '待办', 'list-checks'],
 	['habit', '习惯', 'repeat'],
 	['inbox', '收集箱', 'inbox'],
+	['stickers', '贴纸', 'sticker'],
 	['notes', '快速笔记', 'pencil'],
 ];
 
@@ -53,6 +54,8 @@ export class TodayView extends ItemView implements HoverParent {
 			menu.addItem((i) => i.setSection('lexdays').setTitle(t(name)).setIcon(ic).setChecked(s.blocks[k])
 				.onClick(async () => { s.blocks[k] = !s.blocks[k]; await this.plugin.saveSettings(); }));
 		}
+		menu.addItem((i) => i.setSection('lexdays-settings').setTitle(t('随便翻一天')).setIcon('shuffle')
+			.onClick(() => void this.plugin.randomPastDay()));
 		menu.addItem((i) => i.setSection('lexdays-settings').setTitle(t('手账设置')).setIcon('settings-2')
 			.onClick(() => this.plugin.openSettings()));
 		super.onPaneMenu(menu, source);

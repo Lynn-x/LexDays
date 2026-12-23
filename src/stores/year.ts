@@ -1,4 +1,5 @@
 import { TFile } from 'obsidian';
+import { readForDisplay } from '../data/periodicNotes';
 import type LexDaysPlugin from '../main';
 import type { DayInfo } from '../data/index';
 import { habitFolders, listHabits } from '../data/habits';
@@ -7,6 +8,7 @@ import { addDays, todayYmd, type Ymd } from '../domain/dates';
 import { moodSticker } from '../domain/mood';
 import type { StatsTask } from '../domain/project-stats';
 import { isCancelled } from '../domain/task';
+import { effectiveRanges } from '../domain/schedule';
 import { capSpans, doneTasksByMonth, monthSummarySentence, moodTrendStops, yearTimedMinutes, yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans,
 	type YearFigures, type YearMonthRow, type YearShare, type YearSpan, type YearHabitRow, type YearAllocation } from '../domain/year';
 import { displayCategoryName, getLang, MONTHLY_SUMMARY_FALLBACKS, t } from '../i18n';
@@ -68,12 +70,12 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 		tasks.push(task);
 		const date = task.date ?? task.noteDate;
 		presence(date, task.eventEndDate);
-		if (!date || !task.time || isCancelled(task.status)) return;
+		if (!date || !task.time || task.focusRecorded || isCancelled(task.status)) return;
 		addTimed(task.path, task.body, date, task.time, task.end, task.eventEndDate);
 	});
 	idx.eachSchedule((sc, path) => {
 		presence(sc.date, sc.endDate);
-		addTimed(path, sc.title, sc.date, sc.start, sc.end, sc.endDate);
+		for (const r of effectiveRanges(sc)) addTimed(path, sc.title, sc.date, r.start, r.end, r.endDate);
 	}, { from, to: cutoff });
 	const infos = new Map<Ymd, DayInfo>(), names = new Set<string>();
 	let occupied = 0;
@@ -116,7 +118,7 @@ export function yearModel(plugin: LexDaysPlugin, anchor: Ymd): YearModel {
 }
 
 export interface YearMonthNote { month: number; path: string; exists: boolean; sentence: string }
-export async function loadYearNotes(plugin: LexDaysPlugin, year: number): Promise<YearMonthNote[]> {
+export async function loadYearNotes(plugin: LexDaysPlugin, year: number, missing?: string[]): Promise<YearMonthNote[]> {
 	const empty = (): YearMonthNote[] => Array.from({ length: 12 }, (_, m) => ({ month: m + 1, path: '', exists: false, sentence: '' }));
 	if (plugin.index.sandboxed) return empty();
 	await plugin.index.refreshStorageSettings();
@@ -126,8 +128,8 @@ export async function loadYearNotes(plugin: LexDaysPlugin, year: number): Promis
 		const month = m + 1, path = plugin.index.periodicPath('monthly', `${year}-${String(month).padStart(2, '0')}-01`);
 		const file = plugin.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) return { month, path, exists: false, sentence: '' };
-		const content = await plugin.app.vault.cachedRead(file);
-		return { month, path, exists: true, sentence: monthSummarySentence(content, headings) };
+		const content = await readForDisplay(plugin.app, file, missing);
+		return { month, path, exists: true, sentence: content === undefined ? '' : monthSummarySentence(content, headings) };
 	}));
 	return plugin.index.sandboxed ? empty() : notes;
 }

@@ -2,7 +2,8 @@ import esbuild from 'esbuild';
 import esbuildSvelte from 'esbuild-svelte';
 import process from 'process';
 import { builtinModules } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { checkSize } from './scripts/check-size.mjs';
 import { buildStyles } from './scripts/build-styles.mjs';
 
 const runtimeNotices = ['SVELTE-MIT.txt', 'CLSX-MIT.txt', 'ESM-ENV-MIT.txt'].map((name) =>
@@ -23,17 +24,35 @@ const stylesPlugin = {
 	},
 };
 
+// Bundle the local image pipeline as an isolated worker. Rebuild it on source edits in dev.
+const stickerWorker = {
+	name: 'sticker-worker',
+	setup(build) {
+		build.onLoad({ filter: /[\\/]stickers[\\/]renderer\.ts$/ }, async ({ path }) => {
+			const worker = await esbuild.build({
+				stdin: { resolveDir: process.cwd(), contents: `import { renderPhoto } from './src/data/stickers/cutout';
+					self.onmessage = ({ data }) => { try { self.postMessage(renderPhoto(data)); } catch { self.postMessage(null); } };` },
+				bundle: true, write: false, minify: true, target: 'es2021', metafile: true,
+			});
+			return { loader: 'ts', contents: readFileSync(path, 'utf8').replace('declare const STICKER_WORKER: string;',
+				() => 'const STICKER_WORKER = ' + JSON.stringify(worker.outputFiles[0].text) + ';'),
+				watchFiles: Object.keys(worker.metafile.inputs).filter(p => p !== '<stdin>') };
+		});
+	},
+};
+
 const context = await esbuild.context({
 	banner: {
 		js: banner,
 	},
 	entryPoints: ['src/main.ts'],
+	define: { LEXDAYS_WORKER_BUILD: 'true' },
 	bundle: true,
 	plugins: [
 		esbuildSvelte({
 			compilerOptions: { css: 'external' },
 		}),
-		stylesPlugin,
+		stylesPlugin, stickerWorker,
 	],
 	external: [
 		'obsidian',
@@ -54,6 +73,7 @@ const context = await esbuild.context({
 	mainFields: ['svelte', 'browser', 'module', 'main'],
 	conditions: ['svelte', 'browser'],
 	format: 'cjs',
+	charset: 'utf8',
 	target: 'es2021',
 	logLevel: 'info',
 	sourcemap: prod ? false : 'inline',
@@ -64,6 +84,7 @@ const context = await esbuild.context({
 
 if (prod) {
 	await context.rebuild();
+	checkSize(statSync('main.js').size, statSync('styles.css').size);
 	process.exit(0);
 } else {
 	await context.watch();

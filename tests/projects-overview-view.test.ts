@@ -95,6 +95,18 @@ afterEach(() => {
 });
 
 describe('Projects.svelte 四段总览版式、优雅降级与写回交互', () => {
+	it('只剩已归档的同名文件夹项目时，仍能展开归档分区和访问详情', async () => {
+		const path = '项目/归档/青禾/青禾.md';
+		const f = await setupVault({ [path]: '## 里程碑\n- [ ] 校稿', '项目/归档/青禾/会议.md': '会议正文' });
+		const html = await renderOverview(f.plugin);
+		expect(html).toContain('已归档');
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).not.toContain('还没有项目');
+		const detail = await renderOverview(f.plugin, { path });
+		expect(detail).toContain('青禾');
+		expect(detail).toContain('已归档');
+		expect(detail).toContain('校稿');
+	});
 	it('空项目库：只渲染空状态与新建入口，不出关键数字、图表或近期栏目', async () => {
 		const f = await setupVault();
 		const html = await renderOverview(f.plugin);
@@ -113,10 +125,10 @@ describe('Projects.svelte 四段总览版式、优雅降级与写回交互', () 
 			'日记/2026-12-04.md': '## 待办\n- [ ] 约技术对接口 [[青禾]] 📅 2026-12-07\n',
 		});
 		const html = await renderOverview(f.plugin);
-		// ① 关键数字只出非零项：「进行中 2」+「没做完的待办 1」
+		// ① 关键数字只出非零项：「进行中 2」+「未完成的待办 1」
 		expect(html).toContain('lp-pj-figs');
 		expect(html).toContain('进行中');
-		expect(html).toContain('没做完的待办');
+		expect(html).toContain('未完成的待办');
 		expect(html).not.toContain('本周活跃');
 		// ② 趋势图保留空柱位并独占整行，占比条和胶囊切换都不出
 		expect(html).toContain('lp-pj-trend');
@@ -133,7 +145,7 @@ describe('Projects.svelte 四段总览版式、优雅降级与写回交互', () 
 		expect(html).toContain('约技术对接口');
 		expect(html).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*?<input\b[^>]*type="checkbox"/);
 
-		// 若连没做完的待办也是 0，只剩「进行中」一项，关键数字整排收起避免与分区标题重复
+		// 若连未完成的待办也是 0，只剩「进行中」一项，关键数字整排收起避免与分区标题重复
 		const emptyProjectsOnly = await setupVault({
 			'项目/青禾.md': '---\ntype: 项目\n状态: 进行中\n---\n',
 		});
@@ -169,7 +181,7 @@ describe('Projects.svelte 四段总览版式、优雅降级与写回交互', () 
 
 		const html = await renderOverview(f.plugin);
 		// ① 五个关键数字齐全；点号两侧带正常空格不粘连；占比条右上角只留「近 30 天」，不重复合计
-		for (const label of ['进行中', '没做完的待办', '完成待办', '投入时长', '本周活跃']) expect(html).toContain(label);
+		for (const label of ['进行中', '未完成的待办', '完成待办', '投入时长', '本周活跃']) expect(html).toContain(label);
 		expect(html).toContain('<span class="lp-pj-fig-span"> · 近 30 天</span>');
 		expect(html).toContain('<span class="lp-pj-viz-note">近 30 天</span>');
 

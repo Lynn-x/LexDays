@@ -1,3 +1,6 @@
+import { travelEnabled } from '../domain/travel';
+import { modalKeyboard } from './keyboard';
+import ExportStage from './export/ExportStage.svelte';
 // 导出弹窗（参照 Apple 日历「打印 / 存储为 PDF」、Obsidian「导出为 PDF…」与 GoodNotes「导出页面」）：
 // 按用户心里的问题顺序排成原生 Modal + Setting 行：内容 →（日期范围时：开始、结束、页面）→ 格式 → 取消 / 导出。
 import { Modal, Setting } from 'obsidian';
@@ -5,7 +8,7 @@ import { mount, tick, unmount } from 'svelte';
 import type LexDaysPlugin from '../main';
 import type { Project } from '../data/projects';
 import type { ExportRenderer } from '../data/export/service';
-import { waitForExportFrame } from '../data/export/runtime';
+import { exportDeadline, waitForExportFrame } from '../data/export/runtime';
 import { addDays, daysInMonth, todayYmd, weekStart } from '../domain/dates';
 import {
 	EXPORT_VALIDATION,
@@ -13,32 +16,35 @@ import {
 	validateExport,
 	type ExportErrorCode,
 	type ExportFormat,
-	type ExportPage,
 	type ExportScope,
 	type WeekStyle,
 	type ExportWeekOptions,
 } from '../domain/exportPages';
-import type { SectionEntry } from '../domain/note';
-import type { WeeklyNoteState } from '../data/periodicNotes';
 import { t, yearMonth } from '../i18n';
-import { loadWishes } from '../data/my100';
-import { loadMonthlyGoals } from '../stores/month';
-import { loadYearNotes, type YearMonthNote } from '../stores/year';
-import { loadWeeklyNote, weekTitle } from '../stores/week';
+import { weekTitle } from '../stores/week';
+import { preloadPageData } from './export/preload';
 import { DateFieldGroup } from './dateField';
 import type { PlannerMode } from './PlannerView';
+import type { MediaKind } from '../domain/media';
+import { waitForExportStickers } from './stickers/exportWait';
+import { validYearbookYear, YEARBOOK_MAX_YEAR, YEARBOOK_MIN_YEAR, type YearbookContent } from '../domain/yearbook';
+import { ExportCancelled } from '../data/export/yearbook';
+import { runYearbookExport } from './export/yearbook';
 
 export interface ExportContext extends ExportWeekOptions {
 	mode?: PlannerMode;
 	date?: string;
 	weekStyle?: WeekStyle;
 	project?: string | null;
+	trip?: string | null;
 	scope?: ExportScope;
 	format?: ExportFormat;
 	doc?: Document;
+	/** 书影音视图当前在哪一层（Item 189） */
+	media?: { kind: MediaKind | null; path: string | null };
 }
 
-type ContentChoice = 'my100' | 'week' | 'month' | 'year' | 'this-project' | 'project-overview' | 'range' | `project:${string}`;
+type ContentChoice = 'travel' | 'my100' | 'week' | 'month' | 'year' | 'media' | 'this-project' | 'project-overview' | 'range' | 'yearbook' | `project:${string}`;
 
 function sortedProjects(plugin: LexDaysPlugin): Project[] {
 	const rank = { active: 0, paused: 1, done: 2 } as const;
@@ -52,25 +58,10 @@ function monthBounds(anchor: string): { startDate: string; endDate: string } {
 	return { startDate: `${ym}-01`, endDate: `${ym}-${String(last).padStart(2, '0')}` };
 }
 
-async function preloadPageData(
-	plugin: LexDaysPlugin,
-	page: ExportPage,
-): Promise<{ initialWeekly?: WeeklyNoteState; initialGoals?: SectionEntry[]; initialNotes?: YearMonthNote[]; initialWishes?: Awaited<ReturnType<typeof loadWishes>> }> {
-	if (page.kind === 'week') {
-		return { initialWeekly: await loadWeeklyNote(plugin, page.date, { weekStart: page.weekStart ?? plugin.settings.weekStart }) };
-	}
-	if (page.kind === 'month') {
-		return { initialGoals: await loadMonthlyGoals(plugin, page.date) };
-	}
-	if (page.kind === 'my100') return { initialWishes: await loadWishes(plugin, page.date.slice(0, 4)) };
-	if (page.kind === 'year') return { initialNotes: await loadYearNotes(plugin, Number(page.date.slice(0, 4))) };
-	return {};
-}
-
 /** 按页规划挂载离屏只读舞台，供 ExportService 光栅化或打印后统一释放。 */
 export function createStageRenderer(plugin: LexDaysPlugin, doc: Document = activeDocument): ExportRenderer {
 	return async (pages, theme) => {
-		const { default: ExportStage } = await import('./export/ExportStage.svelte');
+		if (plugin.stickers) await exportDeadline(plugin.stickers.font.load(doc), 'ASSET_TIMEOUT', 20000);
 		const hosts: Awaited<ReturnType<typeof plugin.exporter.createContainer>>[] = [];
 		const mounted: ReturnType<typeof mount>[] = [];
 		const dispose = async () => {
@@ -90,7 +81,9 @@ export function createStageRenderer(plugin: LexDaysPlugin, doc: Document = activ
 			}
 			await tick();
 			if (doc.defaultView) await waitForExportFrame(doc.defaultView);
-			return { pages: hosts.map((host) => host.element), dispose };
+			const elements = hosts.map((host) => host.element);
+			await waitForExportStickers(elements);
+			return { pages: elements, dispose };
 		} catch (error) {
 			await dispose();
 			throw error;
@@ -121,7 +114,19 @@ export class ExportModal extends Modal {
 	private exportDoc?: Document;
 
 	private offerWishes = false;
+	private travelPath: string | null = null;
+	private offerTravel = false;
+	private media: { kind: MediaKind | null; path: string | null } | null = null;
 	private exporting = false;
+	private bookYear: number;
+	private bookContent: YearbookContent = 'records';
+	private bookAbort: AbortController | null = null;
+	private progress = '';
+	private yearRow: Setting | null = null;
+	private bookRow: Setting | null = null;
+	private actionsRow: Setting | null = null;
+	private yearInput: HTMLInputElement | null = null;
+	private bookSelect: HTMLSelectElement | null = null;
 	private runtimeError = '';
 	private runtimeErrorCode: ExportErrorCode | null = null;
 
@@ -139,8 +144,11 @@ export class ExportModal extends Modal {
 
 	constructor(private plugin: LexDaysPlugin, context: ExportContext = {}) {
 		super(plugin.app);
+		// LexDays 自己的弹窗：红色强调时主按钮跟着变红
+		this.modalEl?.addClass('lp-modal');
 		const validAnchor = context.date && /^\d{4}-\d{2}-\d{2}$/.test(context.date) ? context.date : todayYmd();
 		this.anchor = validAnchor;
+		this.bookYear = Number(validAnchor.slice(0, 4));
 		this.weekStyle = context.weekStyle ?? plugin.settings.weekStyle;
 		this.firstDay = context.weekStart ?? context.firstDay ?? plugin.settings.weekStart;
 		this.currentProjectPath = context.project ?? null;
@@ -150,10 +158,16 @@ export class ExportModal extends Modal {
 		this.format = context.format ?? 'png';
 		this.exportDoc = context.doc;
 		this.offerWishes = context.scope?.kind === 'my100';
+		this.offerTravel = travelEnabled(plugin.settings) && (context.mode === 'travel' || context.scope?.kind === 'travel');
+		this.travelPath = context.trip ?? (context.scope?.kind === 'travel' ? context.scope.tripPath ?? null : null);
+		this.media = context.mode === 'media' && context.media ? context.media : null;
 
 		if (context.scope) {
 			const scope = context.scope;
-			if (scope.kind === 'week') {
+			if (scope.kind === 'travel') {
+				this.content = this.offerTravel ? 'travel' : 'week';
+				this.anchor = scope.date;
+			} else if (scope.kind === 'week') {
 				this.firstDay = scope.weekStart ?? scope.firstDay ?? this.firstDay;
 				this.content = 'week';
 				this.anchor = scope.date;
@@ -169,6 +183,10 @@ export class ExportModal extends Modal {
 				this.includeWeeks = scope.includeWeeks !== false;
 				this.includeMonths = scope.includeMonths !== false;
 				if (scope.weekStyle) this.weekStyle = scope.weekStyle;
+			} else if (scope.kind === 'media') {
+				this.content = 'media';
+				this.anchor = scope.date;
+				this.media = { kind: scope.mediaKind ?? null, path: scope.mediaPath ?? null };
 			} else if (scope.projectOverview) {
 				this.content = 'project-overview';
 			} else if (!scope.projectPath?.trim()) {
@@ -178,6 +196,8 @@ export class ExportModal extends Modal {
 			} else {
 				this.content = `project:${scope.projectPath}`;
 			}
+		} else if (context.mode === 'travel') {
+			this.content = this.offerTravel ? 'travel' : 'week';
 		} else if (context.mode === 'month') {
 			this.content = 'month';
 		} else if (context.mode === 'year') {
@@ -186,15 +206,22 @@ export class ExportModal extends Modal {
 			this.content = 'range';
 		} else if (context.mode === 'projects') {
 			this.content = this.currentProjectPath ? 'this-project' : 'project-overview';
+		} else if (this.media) {
+			this.content = 'media';
 		} else {
 			this.content = 'week';
 		}
 	}
 
 	buildScope(): ExportScope {
+		if (this.content === 'travel') {
+			const name = this.travelPath?.split('/').pop()?.replace(/\.md$/i, '');
+			return { kind: 'travel', date: this.anchor, ...(this.travelPath ? { tripPath: this.travelPath } : {}), ...(name ? { tripName: name } : {}) };
+		}
 		if (this.content === 'week') return { kind: 'week', date: this.anchor, weekStyle: this.weekStyle, weekStart: this.firstDay };
 		if (this.content === 'month') return { kind: 'month', date: this.anchor };
 		if (this.content === 'my100') return { kind: 'my100', date: this.anchor };
+		if (this.content === 'media') return { kind: 'media', date: this.anchor, mediaKind: this.media?.kind ?? null, mediaPath: this.media?.path ?? null };
 		if (this.content === 'year') return { kind: 'year', date: this.anchor };
 		if (this.content === 'range') {
 			return {
@@ -217,10 +244,13 @@ export class ExportModal extends Modal {
 		return this.content === 'range' ? 'pdf' : this.format;
 	}
 
+	private offKeyboard: (() => void) | null = null;
 	onOpen(): void {
 		this.dates.destroy();
 		this.contentEl.empty();
 		this.setTitle(t('导出'));
+		this.offKeyboard?.();
+		this.offKeyboard = modalKeyboard(this.modalEl);
 		const c = this.contentEl;
 		const firstDay = this.firstDay;
 		const today = todayYmd();
@@ -244,6 +274,8 @@ export class ExportModal extends Modal {
 			dd.addOption('month', monthLabel);
 			dd.addOption('year', yearLabel);
 			if (this.offerWishes) dd.addOption('my100', t('My wishes 100'));
+			if (this.offerTravel) dd.addOption('travel', this.travelPath ? this.travelPath.split('/').pop()!.replace(/\.md$/i, '') : t('旅行'));
+			if (this.media) dd.addOption('media', t('书影音'));
 			if (this.currentProjectPath) {
 				dd.addOption('this-project', t('这个项目'));
 			}
@@ -258,6 +290,7 @@ export class ExportModal extends Modal {
 				else if (!projects.some((p) => p.path === chosen)) dd.addOption(this.content, t('项目 {name}', { name: chosen.split('/').pop()?.replace(/\.md$/i, '') ?? chosen }));
 			}
 			dd.addOption('range', t('日期范围'));
+			dd.addOption('yearbook', t('全年计划本 PDF'));
 			dd.setValue(this.content);
 			dd.onChange((value) => this.selectContent(value as ContentChoice));
 		});
@@ -285,6 +318,24 @@ export class ExportModal extends Modal {
 		this.weekCheck = this.buildCheckbox(pagesWrap, t('周'), this.includeWeeks, (checked) => this.setPageTypes(checked, this.includeMonths));
 		this.monthCheck = this.buildCheckbox(pagesWrap, t('月'), this.includeMonths, (checked) => this.setPageTypes(this.includeWeeks, checked));
 
+		this.yearRow = new Setting(c).setName(t('年份')).addText((text) => {
+			this.yearInput = text.inputEl;
+			text.inputEl.type = 'number';
+			text.inputEl.min = String(YEARBOOK_MIN_YEAR);
+			text.inputEl.max = String(YEARBOOK_MAX_YEAR);
+			text.inputEl.step = '1';
+			text.setValue(String(this.bookYear));
+			text.onChange((value) => this.setBookYear(Number(value)));
+		});
+
+		this.bookRow = new Setting(c).setName(t('页面')).addDropdown((dd) => {
+			this.bookSelect = dd.selectEl;
+			dd.addOption('records', t('包含已有记录'));
+			dd.addOption('blank', t('空白计划本（适合打印或手写）'));
+			dd.setValue(this.bookContent);
+			dd.onChange((value) => this.setBookContent(value as YearbookContent));
+		});
+
 		this.formatRow = new Setting(c).setName(t('格式')).addDropdown((dd) => {
 			this.formatSelect = dd.selectEl;
 			dd.addOption('png', t('图片（PNG）'));
@@ -293,11 +344,12 @@ export class ExportModal extends Modal {
 			dd.onChange((value) => this.selectFormat(value as ExportFormat));
 		});
 
-		new Setting(c)
+		this.actionsRow = new Setting(c)
 			.addButton((b) => {
 				this.cancelButton = b;
 				b.setButtonText(t('取消')).onClick(() => {
-					if (!this.exporting) this.close();
+					if (this.bookAbort) this.bookAbort.abort();
+					else if (!this.exporting) this.close();
 				});
 			})
 			.addButton((b) => {
@@ -353,12 +405,32 @@ export class ExportModal extends Modal {
 		this.syncState();
 	}
 
+	setBookYear(year: number): void {
+		this.bookYear = year;
+		this.clearRuntimeError();
+		this.syncState();
+	}
+
+	setBookContent(next: YearbookContent): void {
+		this.bookContent = next;
+		if (this.bookSelect) this.bookSelect.value = next;
+		this.clearRuntimeError();
+		this.syncState();
+	}
+
 	private clearRuntimeError(): void {
 		this.runtimeError = '';
 		this.runtimeErrorCode = null;
 	}
 
 	private syncState(): void {
+		if (this.content === 'yearbook') {
+			this.syncBookState();
+			return;
+		}
+		this.yearRow?.settingEl.hide();
+		this.bookRow?.settingEl.hide();
+		setRowDesc(this.actionsRow, '');
 		const isRange = this.content === 'range';
 		if (isRange) {
 			this.startRow?.settingEl.show();
@@ -401,8 +473,71 @@ export class ExportModal extends Modal {
 		this.submitButton?.setDisabled(disabled);
 	}
 
+	private syncBookState(): void {
+		this.startRow?.settingEl.hide();
+		this.endRow?.settingEl.hide();
+		this.pagesRow?.settingEl.hide();
+		this.formatRow?.settingEl.hide();
+		this.yearRow?.settingEl.show();
+		this.bookRow?.settingEl.show();
+		setRowDesc(this.contentRow, '');
+		const valid = validYearbookYear(this.bookYear);
+		setRowDesc(this.yearRow, valid ? '' : t('请输入 {min}–{max} 之间的年份', { min: YEARBOOK_MIN_YEAR, max: YEARBOOK_MAX_YEAR }), !valid);
+		setRowDesc(this.actionsRow, this.runtimeError || this.progress, Boolean(this.runtimeError));
+		if (this.contentSelect) this.contentSelect.disabled = this.exporting;
+		if (this.yearInput) this.yearInput.disabled = this.exporting;
+		if (this.bookSelect) this.bookSelect.disabled = this.exporting;
+		this.cancelButton?.setDisabled(false);
+		this.submitButton?.setButtonText(this.exporting ? t('导出中…') : t('导出'));
+		this.submitButton?.setDisabled(this.exporting || !valid);
+	}
+
+	private async submitBook(): Promise<boolean> {
+		if (!validYearbookYear(this.bookYear)) {
+			this.syncState();
+			return false;
+		}
+		const abort = new AbortController();
+		this.bookAbort = abort;
+		this.exporting = true;
+		this.clearRuntimeError();
+		this.progress = '';
+		this.syncState();
+		try {
+			await runYearbookExport(this.plugin, {
+				year: this.bookYear,
+				content: this.bookContent,
+				doc: this.exportDoc ?? activeDocument,
+				signal: abort.signal,
+				onProgress: (name, page, count) => {
+					this.progress = t('正在生成 {name}（第 {k} / {n} 页）…', { name, k: page, n: count });
+					this.syncState();
+				},
+			});
+			this.finishBook();
+			this.close();
+			return true;
+		} catch (error) {
+			this.finishBook();
+			if (!(error instanceof ExportCancelled)) {
+				console.error('[LexDays] Export failed:', error);
+				this.runtimeErrorCode = error instanceof ExportError ? error.code : null;
+				this.runtimeError = this.plugin.exporter.errorMessage(error);
+			}
+			this.syncState();
+			return false;
+		}
+	}
+
+	private finishBook(): void {
+		this.exporting = false;
+		this.bookAbort = null;
+		this.progress = '';
+	}
+
 	async submit(): Promise<boolean> {
 		if (this.exporting) return false;
+		if (this.content === 'yearbook') return this.submitBook();
 		const scope = this.buildScope();
 		if (validateExport(scope)) {
 			this.syncState();
@@ -428,6 +563,9 @@ export class ExportModal extends Modal {
 	}
 
 	onClose(): void {
+		this.offKeyboard?.();
+		this.offKeyboard = null;
+		this.bookAbort?.abort();
 		this.dates.destroy();
 		this.contentEl.empty();
 	}

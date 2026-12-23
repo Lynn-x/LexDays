@@ -1,24 +1,34 @@
 <script lang="ts">
+	import ReadError from '../ReadError.svelte';
 	// 侧栏「今天」（make_native.today_panel）：上面一栏含日期、本周条、已过期、今天、习惯、收集箱；
 	// 下面贴快速笔记；最底输入框独立常驻（关掉快速笔记块仍保留输入框）。
 	import { onDestroy, onMount } from 'svelte';
+	import { keepAboveKeyboard } from '../keyboard';
 	import type LexDaysPlugin from '../../main';
 	import { TODAY_VIEW, type ComposerPreview, type TodayView } from '../TodayView';
 	import { isListSummary, type FileMemo } from '../../domain/note';
 	import SummaryLines from '../SummaryLines.svelte';
 	import { todayModel } from '../../stores/today';
 	import { dayDeadlines } from '../../stores/projects';
-	import { sidebarMeta } from '../../stores/labels';
+	import { sidebarMeta, taskDateLabel } from '../../stores/labels';
 	import { OVERDUE_PREVIEW } from '../../domain/rules';
 	import { MOODS } from '../../domain/mood';
 	import { getLang, t, todayMonth, words } from '../../i18n';
 	import Word from '../Word.svelte';
 	import InlineText from '../InlineText.svelte';
 	import TaskLine from './TaskLine.svelte';
+	import FocusBar from '../FocusBar.svelte';
+	import ProjectDot from '../ProjectDot.svelte';
+	import TagPills from '../TagPills.svelte';
+	import SchedTitle from '../SchedTitle.svelte';
+	import { scheduleKey, schedulePath, type Schedule } from '../../domain/schedule';
 	import Composer from './Composer.svelte';
-	import { habitMenu, habitTone, icon, longpress, memoMenu, openLine } from '../shared';
+	import { actualLabel, habitMenu, habitTone, icon, longpress, memoMenu, openLine, schedTone, scheduleComparison, scheduleMenu, scheduleParts } from '../shared';
 	import { categoryTone } from '../../domain/category';
 	import { HabitModal } from './HabitModal';
+	import StickerStampStack from '../stickers/StickerStampStack.svelte';
+	import { importStickerFiles } from '../stickers/popovers';
+	import { hasFileTransfer, isEditableTarget, readStickersByDate } from '../stickers/shared';
 
 	let { plugin, view: host }: { plugin: LexDaysPlugin; view?: TodayView } = $props();
 
@@ -26,6 +36,8 @@
 	// 界面语言换了，整块重画（t() 取的文字不是响应式的）
 	let lang = $state(getLang());
 	onMount(() => plugin.onRefresh(() => { tick++; lang = getLang(); }));
+	// 手机键盘弹起：底部输入框连同发送按钮抬到键盘上面（只在真被挡住时）
+	onMount(() => todayEl ? keepAboveKeyboard(todayEl, { lift: (el) => el.closest<HTMLElement>('.lp-compose'), extra: (el) => el.closest('.lp-compose')?.querySelector<HTMLElement>('.lp-send') ?? null }) : undefined);
 
 	const view = $derived.by(() => {
 		void tick;
@@ -48,13 +60,39 @@
 	// 快速笔记写在今天的日记里，里面的链接从这篇算起
 	const memoPath = $derived(plugin.index.dailyPath(view.today) ?? '');
 
-	const shortDate = (s: string) => s.slice(5);
+	function openSchedule(s: Schedule) {
+		const path = schedulePath(s, plugin.index);
+		if (path) void openLine(plugin.app, path, s.line);
+	}
 
 	let composer: Composer | undefined = $state();
 	/** 新手引导：把输入框摆成某个样子给人看（null＝恢复） */
 	export function previewComposer(next: ComposerPreview | null): void { composer?.showPreview(next); }
 	let composeMode = $state<'memo' | 'task' | 'summary'>('memo');
 	let dock: HTMLElement | undefined = $state();
+	let todayEl = $state<HTMLElement | null>(null);
+	let todayHovered = false;
+	let dropOver = $state(false);
+	const todayStickers = $derived(plugin.index.sandboxed ? [] : (readStickersByDate(plugin).get(view.today) ?? []));
+
+	function handleTodayPaste(e: ClipboardEvent) {
+		if (!plugin.stickers || isEditableTarget(e.target) || !e.clipboardData) return;
+		const files = plugin.stickers.transferredPhotos(e.clipboardData, 'clipboard');
+		if (!files.length) return;
+		e.preventDefault();
+		void importStickerFiles(plugin, files, {}, todayEl);
+	}
+
+	$effect(() => {
+		const doc = todayEl?.ownerDocument;
+		if (!doc) return;
+		const onPaste = (e: ClipboardEvent) => {
+			if (!todayHovered) return;
+			handleTodayPaste(e);
+		};
+		doc.addEventListener('paste', onPaste);
+		return () => doc.removeEventListener('paste', onPaste);
+	});
 	// 最新一条挨着输入框：快速笔记多了，滚到最底
 	$effect(() => {
 		void view.memos.length;
@@ -71,6 +109,7 @@
 
 	// 快速笔记：单击去原行（延迟 220ms 区分双击），双击原地多行编辑（回车保存、Shift+回车换行、Esc 放弃、清空保存=删）
 	let editMemoLine = $state<number | null>(null);
+	let memoOriginal: FileMemo;
 	let editMemoValue = $state('');
 	let memoBusy = false;
 	let memoClickTimer: number | null = null;
@@ -85,6 +124,8 @@
 	}
 
 	function startMemoEdit(memo: FileMemo) {
+		if (plugin.index.dayUnreadable(view.today)) return;
+		memoOriginal = memo;
 		if (memoClickTimer !== null) { window.clearTimeout(memoClickTimer); memoClickTimer = null; }
 		editMemoLine = memo.line;
 		editMemoValue = memo.text;
@@ -93,10 +134,12 @@
 	async function commitMemoEdit(memo: FileMemo) {
 		if (memoBusy || editMemoLine !== memo.line) return;
 		const val = editMemoValue;
-		editMemoLine = null;
-		if (val.trim() === memo.text.trim()) return;
+		const opened = memoOriginal;
+		if (val.trim() === opened.text.trim()) { editMemoLine = null; return; }
 		memoBusy = true;
-		try { await plugin.actions.editMemo(view.today, memo, val); } finally { memoBusy = false; }
+		try {
+			if (await plugin.actions.editMemo(view.today, opened, val) && opened === memoOriginal && val === editMemoValue) editMemoLine = null;
+		} finally { memoBusy = false; }
 	}
 
 	function memoKeydown(e: KeyboardEvent, memo: FileMemo) {
@@ -119,7 +162,32 @@
 </script>
 
 {#key lang}
-<div class="lp-today">
+<div
+	class="lp-today"
+	class:is-drop={dropOver}
+	bind:this={todayEl}
+	role="region"
+	aria-label={t('今天')}
+	onmouseenter={() => { todayHovered = true; }}
+	onmouseleave={() => { todayHovered = false; }}
+	ondragover={(e) => {
+		if (hasFileTransfer(e.dataTransfer)) {
+			e.preventDefault();
+			dropOver = true;
+		}
+	}}
+	ondragleave={(e) => {
+		if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropOver = false;
+	}}
+	ondrop={(e) => {
+		if (!hasFileTransfer(e.dataTransfer) || !plugin.stickers) return;
+		e.preventDefault();
+		dropOver = false;
+		const files = plugin.stickers.transferredPhotos(e.dataTransfer!, 'file');
+		if (files.length) void importStickerFiles(plugin, files, {}, todayEl);
+	}}
+>
+	<ReadError index={plugin.index} {tick} openSettings={() => plugin.openSettings()} />
 	<div class="lp-today-scroll">
 		<div class="lp-big">
 			<div class="lp-big-main" role="button" tabindex="0"
@@ -133,6 +201,7 @@
 					<div class="lp-l2">{todayMonth(view.m, view.lunar)}</div>
 				</div>
 			</div>
+			<FocusBar {plugin} {tick} placement="icon" />
 			<button
 				type="button"
 				class="lp-big-settings"
@@ -151,21 +220,35 @@
 			{/each}
 		</div>
 
-		{#if view.error}
-			<div class="lp-empty is-error">{view.error}</div>
+		<FocusBar {plugin} {tick} placement="strip" />
+		{#if view.schedules.length}
+			<div class="lp-sec">{t('日程')}</div>
+			{#each view.schedules as s (scheduleKey(s))}
+				{@const lbl = scheduleParts(s, plugin.projects, plugin.settings.categories)}
+				<div class="lp-sched lp-focus-row {schedTone(plugin, s.title, s.path)}" title={scheduleComparison(s) ?? lbl.text}
+					role="button" tabindex="0" onclick={() => openSchedule(s)} onkeydown={(e) => e.key === 'Enter' && openSchedule(s)}
+					oncontextmenu={(e) => scheduleMenu(plugin, s, e)} use:longpress={(pos) => scheduleMenu(plugin, s, pos)}>
+					<b>{s.start}{#if s.end}<span class="lp-plan-end">–{s.end}</span>{/if}</b>
+					<span class="t"><SchedTitle {plugin} text={lbl.text} link={lbl.link} sourcePath={s.path ?? ''} /><TagPills {plugin} tags={lbl.tags} /></span>
+					{#if lbl.project}<ProjectDot {plugin} source={s} name={lbl.project} />{/if}
+					{#if s.actualRanges?.length}<span class="lp-actual-label">{actualLabel(s)}</span>{/if}
+				</div>
+			{/each}
 		{/if}
 
 		{#if view.blocks.todo}
 			{#if view.overdue.length}
 				<div class="lp-sec">
 					<span>{t('已过期')} {view.overdue.length}</span>
+					{#if view.overdue.some(task => plugin.index.canMoveTask(task))}
 					<span class="lp-act" role="button" tabindex="0"
 						onclick={() => void plugin.actions.rescheduleAll(view.overdue, view.today)}
 						onkeydown={(e) => e.key === 'Enter' && void plugin.actions.rescheduleAll(view.overdue, view.today)}>{t('全部改到今天')}</span>
+					{/if}
 				</div>
 				<div class="lp-list">
 				{#each overdueShown as task (task.path + ':' + task.line)}
-					<TaskLine {plugin} {task} meta={shortDate(task.date ?? '')} warn overdue />
+					<TaskLine {plugin} {task} meta={taskDateLabel(task.date, view.today)} warn overdue />
 				{/each}
 				</div>
 				{#if view.overdue.length > OVERDUE_PREVIEW}
@@ -251,6 +334,17 @@
 				{/if}
 			</div>
 		{/if}
+		{#if view.blocks.stickers && todayStickers.length > 0}
+			<div class="lp-today-stickers">
+				<div class="lp-sec">
+					<span>{t('贴纸')}</span>
+					<span class="lp-act" role="button" tabindex="0"
+						onclick={() => void plugin.openPlanner(view.today, { mode: 'stickers', todo: false })}
+						onkeydown={(e) => e.key === 'Enter' && void plugin.openPlanner(view.today, { mode: 'stickers', todo: false })}>{t('全部')}</span>
+				</div>
+				<StickerStampStack {plugin} items={todayStickers} size={512} variant="today" max={4} showLabel={true} />
+			</div>
+		{/if}
 	</div>
 
 	{#if view.blocks.notes}
@@ -289,7 +383,7 @@
 			onclick={() => composer?.editSummary()}
 			onkeydown={(e) => e.key === 'Enter' && composer?.editSummary()}>
 			<span class="lp-lead lp-wsum-ic" aria-hidden="true" use:icon={'quote'}></span>
-			<span class="lp-tsum-tx lp-ink" class:is-list={isListSummary(view.summary)}>{#if isListSummary(view.summary)}<SummaryLines text={view.summary} />{:else}{view.summary}{/if}</span>
+			<span class="lp-tsum-tx lp-ink" class:is-list={isListSummary(view.summary)}><SummaryLines {plugin} text={view.summary} sourcePath={memoPath} source={TODAY_VIEW} hoverParent={host} /></span>
 		</div>
 	{/if}
 	<Composer bind:this={composer} bind:mode={composeMode} {plugin} mood={view.mood} />

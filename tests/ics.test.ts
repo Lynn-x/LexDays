@@ -3,7 +3,7 @@ import {
 	escapeText, foldLine, icsContentHash, isLexDaysUid, lexDaysEvents, lexDaysUid, parseContentLine, parseIcsEvents,
 	repeatToRrule, serializeScheduleToIcs, unescapeText, unfoldIcs, type LexDaysIcsEvent,
 } from '../src/domain/ics';
-import { occurrences } from '../src/domain/recurringSchedule';
+import { occurrences, parseRecurringSchedules } from '../src/domain/recurringSchedule';
 import type { Schedule } from '../src/domain/schedule';
 
 const SH = { timeZone: 'Asia/Shanghai' };
@@ -164,6 +164,24 @@ describe('序列化', () => {
 	it('单次日程往返一致，链接只留显示文字', () => {
 		const back = parseIcsEvents(serializeScheduleToIcs([one], opts), WIN, SH);
 		expect(back).toEqual([{ uid: lexDaysUid(one.identity), title: '评审 A 项目', date: '2026-12-02', start: '09:30', end: '11:00', allDay: false }]);
+	});
+
+	it('CalDAV 年度日程从 Markdown 转成 YEARLY，读回时保留闰日、跳过日期和结束日', () => {
+		const rows = parseRecurringSchedules([
+			'- 09:00 - 10:00 年检 🔁 every year 📅 2026-07-01',
+			'- 18:00 - 19:00 生日 🔁 every year until 2028-02-29 📅 2024-02-29',
+			'\t- ❌ 2026-02-28',
+		].join('\n'), 'r.md');
+		const events = lexDaysEvents([], rows, 'vault', opts.timeZone);
+		const ics = serializeScheduleToIcs(events, opts);
+		expect(unfoldIcs(ics).filter((line) => line.startsWith('RRULE:'))).toEqual([
+			'RRULE:FREQ=YEARLY',
+			'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1;UNTIL=20280229T155959Z',
+		]);
+		const back = parseIcsEvents(ics, { from: '2024-01-01', to: '2029-12-31' }, SH);
+		const dates = (title: string) => back.filter((e) => e.title === title).map((e) => e.date);
+		expect(dates('年检')).toEqual(['2026-07-01', '2027-07-01', '2028-07-01', '2029-07-01']);
+		expect(dates('生日')).toEqual(['2024-02-29', '2025-02-28', '2027-02-28', '2028-02-29']);
 	});
 
 	it('跨天日程往返一致；没写结束按 1 小时', () => {

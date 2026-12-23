@@ -2,14 +2,13 @@
 	// 待办、日程行尾的项目标记：平时只是一枚项目色的小圆点，不占正文的宽度；
 	// 鼠标停在圆点上，上方浮出项目名，点一下进这个项目的详情页。没有所属项目就什么都不画。
 	import type LexDaysPlugin from '../main';
-	import type { Task } from '../data/index';
-	import { openProjectOf, projectMark } from './shared';
+	import { openProjectOf, projectMark, type ProjectSource } from './shared';
 	import { projectTip } from './projectTip';
 
 	let { plugin, source, name, readonly = false }: {
 		plugin: LexDaysPlugin;
-		/** 待办，或日程的标题原文 */
-		source: Task | string;
+		/** 待办或日程，保留原笔记路径。 */
+		source: Exclude<ProjectSource, string>;
 		/** 链接里写了别名时，用别名当项目名 */
 		name?: string;
 		readonly?: boolean;

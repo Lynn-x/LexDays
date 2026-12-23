@@ -297,6 +297,10 @@ function createMiniDom() {
 		blur() { if (this.ownerDocument?.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
 		click(extra: Record<string, unknown> = {}) { return this.dispatchDomEvent('click', { bubbles: true, button: 0, ...extra }); }
 
+		closest(sel: string): MiniElement | null {
+			for (let cur: MiniNode | null = this; cur; cur = cur.parentNode) if (cur.nodeType === 1 && matchesSelector(cur as MiniElement, sel)) return cur as MiniElement;
+			return null;
+		}
 		querySelector(sel: string): MiniElement | null { return this.querySelectorAll(sel)[0] ?? null; }
 		querySelectorAll(sel: string): MiniElement[] {
 			const out: MiniElement[] = [];
@@ -1091,13 +1095,13 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		bundle.flushSync();
 		expect(segMenuBtn.textContent.trim()).toBe('年');
 		expect(host.querySelector('.lp-yr-year')?.textContent).toBe('2028');
-		expect(onDate).toHaveBeenLastCalledWith('2028-02-29', 'year', null, false);
+		expect(onDate).toHaveBeenLastCalledWith('2028-02-29', 'year', null, false, null, { kind: null, path: null });
 
 		// 3. 年视图翻页一次翻 12 个月（闰日 2028-02-29 → 2027-02-28），点「今天」回到今年 2026
 		host.querySelector('[aria-label="上一页"]')!.click();
 		bundle.flushSync();
 		expect(host.querySelector('.lp-yr-year')?.textContent).toBe('2027');
-		expect(onDate).toHaveBeenLastCalledWith('2027-02-28', 'year', null, false);
+		expect(onDate).toHaveBeenLastCalledWith('2027-02-28', 'year', null, false, null, { kind: null, path: null });
 
 		const todayBtn = host.querySelector('.lp-actions')!.querySelectorAll('button').find((b) => b.textContent === '今天')!;
 		todayBtn.click();
@@ -1107,12 +1111,12 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		// 4. 年视图「更多」菜单：Todo（带勾）在第一项，其余是低频全局操作（导出、新手引导、手账设置），每项都有图标
 		host.querySelector('[aria-label="更多"]')!.click();
 		expect(Menu.latest.items.map((i) => [i.title, i.icon, i.checked])).toEqual([
-			['Todo', 'list-todo', false], ['导出…', 'download', false], ['新手引导', 'compass', false], ['手账设置', 'settings-2', false],
+			['Todo', 'list-todo', false], ['贴纸', 'sticker', false], ['书影音', 'library', false], ['导出…', 'download', false], ['新手引导', 'compass', false], ['手账设置', 'settings-2', false],
 		]);
 		Menu.latest.items[0]!.click!();
 		bundle.flushSync();
 		expect(host.querySelectorAll('.lp-w100-row')).toHaveLength(100);
-		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'year', null, true);
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'year', null, true, null, { kind: null, path: null });
 		const seg = () => host.querySelector('.lp-seg')!.querySelectorAll('span');
 		expect(seg().filter((el) => el.className.includes('is-active')).map((el) => el.textContent)).toEqual(['年']);
 		host.querySelector('[aria-label="更多"]')!.click();
@@ -1120,11 +1124,11 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		// Todo 打开时点「项目」：换成项目的 Todo，不离开 Todo
 		seg()[4]!.click();
 		bundle.flushSync();
-		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'projects', null, true);
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'projects', null, true, null, { kind: null, path: null });
 		expect(host.querySelector('.lp-tdo-main')).toBeTruthy();
 		host.querySelector('.lp-seg')!.querySelectorAll('span')[3]!.click();
 		bundle.flushSync();
-		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'five', null, false);
+		expect(onDate).toHaveBeenLastCalledWith(TODAY, 'five', null, false, null, { kind: null, path: null });
 		expect(host.querySelector('.lp-tdo')).toBeNull();
 
 		// 5. PlannerView 右侧浮动月份签在年视图下不高亮任何单月，点击跳对应月视图
@@ -1142,8 +1146,8 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		(realView as unknown as { buildTabs: () => void }).buildTabs();
 		const tabsEl = (realView as unknown as { tabs: obsidianMock.MockElement }).tabs;
 		const tabSpans = tabsEl.querySelectorAll('span');
-		expect(tabSpans).toHaveLength(13);
-		expect(tabSpans[0]!.textContent).toBe('Todo');
+		// 书口签：Todo → 1–12 月 → 书影音（#189）
+		expect(tabSpans.map((s) => s.textContent)).toEqual(['Todo', ...Array.from({ length: 12 }, (_, i) => String(i + 1)), '书影音']);
 		expect(tabSpans.filter((s) => s.className.includes('is-active'))).toHaveLength(0);
 		tabSpans[5]!.dispatch('click');
 		expect(setDateSpy).toHaveBeenCalledWith('2026-05-01', 'month');
@@ -1181,10 +1185,52 @@ describe('Year.svelte & Planner.svelte 真实客户端交互与零误建文件�
 		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Week', 'Month', 'Year', '5 Years', 'Projects']);
 		expect(enHost.querySelector('.lp-seg')!.querySelectorAll('span').map((el) => el.textContent)).toEqual(['Week', 'Month', 'Year', '5 Years', 'Projects']);
 		enHost.querySelector('[aria-label="More"]')!.click();
-		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', 'Export…', 'Tour', 'Planner settings']);
+		expect(Menu.latest.items.map((i) => i.title)).toEqual(['Todo', 'Stickers', 'Media', 'Export…', 'Tour', 'Planner settings']);
 
 		await enMounted.destroy();
 		await mounted.destroy();
+	});
+
+	it('从项目详情切到已关闭的旅行时回到周，再切书影音，不带项目面包屑', async () => {
+		const f = await setupVault({ 'Alpha.md': '---\ntype: project\n---' });
+		// 空书架：书影音只看顶栏
+		(f.plugin as unknown as Record<string, unknown>).media = { list: () => [], entries: () => [], byPath: () => undefined, coverSrc: () => '', finishedOn: () => [] };
+		const dom = installMiniDom();
+		// 项目详情、旅行的图表按容器宽度排版；这里只看顶栏，给一个什么也不做的 ResizeObserver
+		const NoResize = class { observe() {} unobserve() {} disconnect() {} };
+		vi.stubGlobal('ResizeObserver', NoResize);
+		vi.stubGlobal('Path2D', class { addPath() {} moveTo() {} lineTo() {} closePath() {} });
+		(globalThis.window as unknown as Record<string, unknown>).ResizeObserver = NoResize;
+		const docStub = dom.doc as unknown as Record<string, unknown>;
+		docStub.fonts ??= { addEventListener() {}, removeEventListener() {} };
+		docStub.createRange ??= () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 0 }) });
+		// 旅行地图拿不到画布时按「全是海」处理，顶栏照常画
+		const createElement = dom.doc.createElement.bind(dom.doc);
+		docStub.createElement = (tag: string) => Object.assign(createElement(tag), tag === 'canvas' ? { getContext: () => null } : {});
+		const bundle = await loadClientBundle();
+		bundle.setLang('zh');
+		const host = dom.doc.createElement('div');
+		dom.doc.body.appendChild(host);
+		const viewStub = { contentEl: { ownerDocument: dom.doc } } as unknown as PlannerView;
+		const mounted = bundle.mountPlanner(host, {
+			plugin: f.plugin, view: viewStub, initial: TODAY, initialMode: 'projects', initialProject: 'Alpha.md', onDate: vi.fn(),
+		});
+		const title = () => host.querySelector('.lp-top')!.querySelector('.lp-top-title')!;
+		try {
+			bundle.flushSync();
+			expect(title().className).toContain('lp-crumb');
+			expect(title().textContent).toContain('所有项目');
+			const show = mounted.instance.show as (o: Record<string, unknown>) => void;
+			for (const mode of ['travel', 'media'] as const) {
+				show({ mode });
+				bundle.flushSync();
+				expect(title().className, mode).not.toContain('lp-crumb');
+				if (mode === 'media') expect(title().textContent.trim()).toBe('书影音');
+				else expect(host.textContent).not.toContain('旅行');
+				expect(host.querySelector('.lp-top')!.textContent, mode).not.toContain('所有项目');
+				expect(host.querySelector('.lp-top')!.textContent, mode).not.toContain('Alpha');
+			}
+		} finally { await mounted.destroy(); docStub.createElement = createElement; }
 	});
 
 	it('年页使用容器宽度排月，导出固定三列，顶栏继续使用原窄屏菜单', () => {

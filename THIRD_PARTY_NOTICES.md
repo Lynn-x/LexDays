@@ -26,3 +26,12 @@ All four font files are distributed unmodified under SIL Open Font License 1.1 a
 ## Build configuration
 
 Build and configuration files derive from the [Obsidian sample plugin](https://github.com/obsidianmd/obsidian-sample-plugin). Its [0BSD notice](licenses/OBSIDIAN-SAMPLE-0BSD.txt) is preserved.
+
+## Optional downloads
+
+These files are installed separately. The graph runs in a dedicated TypeScript and WebGL2 implementation.
+
+| Resource | Origin and changes | Files | License |
+| --- | --- | --- | --- |
+| U2NETP | [U²-Net, Xuebin Qin et al.](https://github.com/xuebinqin/U-2-Net) and [ONNX distribution](https://github.com/danielgatis/rembg/releases/tag/v0.0.0). LexDays converts the first saliency output to TensorFlow.js GraphModel and stores floating weights as float16 without retraining | `model.json`, `weights.bin`, `LICENSE-u2netp.txt` | [Apache-2.0, full notice and modifications](licenses/LICENSE-u2netp.txt) |
+| LexDays Kai | [LXGW WenKai v1.530 Regular](https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530). LexDays subsets TGH 2013 (8,105) union GB2312 (6,763), Latin and punctuation, converts to WOFF2 and renames the internal family to LexDays Kai. Original outlines unchanged | `lexdays-kai.woff2`, `OFL-lxgw-wenkai.txt` | [SIL OFL 1.1, complete original notice and modifications](licenses/OFL-lxgw-wenkai.txt) |

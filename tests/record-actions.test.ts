@@ -33,13 +33,282 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+describe('跨篇读写故障', () => {
+	const dates = ['2026-11-30', '2026-12-01', '2026-12-02'];
+	const [from, to, third] = dates.map(d => '日记/' + d + '.md') as [string, string, string];
+	const head = '## 待办\n', a = head + '- [ ] 买票\n', b = head + '- [ ] 取件\n';
+	async function open(create = false) {
+		const f = fixture({ [from]: a, [third]: b, ...(!create && { [to]: head }) });
+		await f.index.build();
+		return f;
+	}
+
+	for (const type of ['跨日', '批量', '期间']) it.each(['写后', '撤销后'])(type + ' %s重读失败只等待补读，不影响已写内容', async phase => {
+		const f = await open(), before = new Map(f.contents);
+		const reads: Map<string, string>[] = [];
+		const interrupt = () => f.cachedRead.mockImplementationOnce(async () => {
+			reads.push(new Map(f.contents));
+			throw new Error('offline');
+		});
+		if (phase === '写后') interrupt();
+		const tasks = dates.flatMap(d => f.index.tasksOn(d));
+		const done = type === '期间' ? await f.actions.addSpan('假期', dates)
+			: type === '批量' ? await f.actions.rescheduleAll(tasks, dates[1]!) : await f.actions.reschedule(tasks[0]!, dates[1]!);
+		expect(done).toBe(true);
+		if (phase === '撤销后') { interrupt(); await undo(); expect(f.contents).toEqual(before); }
+		else expect(f.contents).not.toEqual(before);
+		expect(reads).toEqual([f.contents]);
+		expect(f.index.failedPaths).toHaveLength(1);
+		await f.index.retryFailed();
+		expect(f.index.ready).toBe(true);
+		if (phase === '写后') await undo();
+		expect(f.contents).toEqual(before);
+		f.index.dispose();
+	});
+
+	it('撤销时原日记一直写不了，不能先删掉目标里的唯一一份', async () => {
+		const f = await open();
+		expect(await f.actions.reschedule(f.index.tasksOn(dates[0]!)[0]!, dates[1]!)).toBe(true);
+		const moved = new Map(f.contents);
+		let blocked = false;
+		const process = f.rawApp.vault.process;
+		vi.spyOn(f.rawApp.vault, 'process').mockImplementation(async (file, fn) => {
+			if (file.path === from) blocked = true;
+			if (blocked) throw new Error('disk full');
+			await process(file, fn);
+		});
+		await undo();
+		expect(f.contents).toEqual(moved);
+		f.index.dispose();
+	});
+	it.each(['已有目标', '新建目标', '目标移入回收站失败', '目标写失败', '第一篇写失败', '外部改动'])('撤销中途失败保留整组移动后的状态，%s', async kind => {
+		const f = await open(kind === '新建目标' || kind.includes('回收站'));
+		expect(await f.actions.rescheduleAll(dates.flatMap(d => f.index.tasksOn(d)), dates[1]!)).toBe(true);
+		const moved = new Map(f.contents);
+		const process = f.rawApp.vault.process;
+		if (kind.includes('回收站')) vi.spyOn(f.rawApp.fileManager, 'trashFile').mockRejectedValueOnce(new Error('disk'));
+		else vi.spyOn(f.rawApp.vault, 'process').mockImplementation(async (file, fn) => {
+			if (file.path === (kind === '第一篇写失败' ? from : kind === '目标写失败' ? to : third)) {
+				if (kind !== '外部改动') throw new Error('disk');
+				moved.set(file.path, '别人写的');
+				f.contents.set(file.path, '别人写的');
+			}
+			await process(file, fn);
+		});
+		await undo();
+		expect(f.contents).toEqual(moved);
+		expect(f.index.tasksOn(dates[1]!)).toHaveLength(2);
+		f.index.dispose();
+	});
+
+	it.each([from, to])('拖到另一天时 %s 已经落盘才报错，待办不能丢或重复', async path => {
+		const f = await open();
+		const process = f.rawApp.vault.process;
+		let once = true;
+		vi.spyOn(f.rawApp.vault, 'process').mockImplementation(async (file, fn) => {
+			await process(file, fn);
+			if (once && file.path === path) { once = false; throw new Error('late error'); }
+		});
+		const moved = await f.actions.reschedule(f.index.tasksOn(dates[0]!)[0]!, dates[1]!);
+		expect([...f.contents.values()].join('').split('买票')).toHaveLength(2);
+		expect(f.contents.get(moved ? to : from)).toContain('买票');
+		expect(dates.flatMap(d => f.index.tasksOn(d))).toHaveLength(2);
+		f.index.dispose();
+	});
+	it.each(['原日记', '目标日记', '新建目标'])('撤销时%s已经落盘才报错，待办不能丢或重复', async which => {
+		const f = await open(which === '新建目标');
+		expect(await f.actions.reschedule(f.index.tasksOn(dates[0]!)[0]!, dates[1]!)).toBe(true);
+		const vault = f.rawApp.vault, manager = f.rawApp.fileManager;
+		const process = vault.process, trash = manager.trashFile;
+		let once = true;
+		if (which === '新建目标') vi.spyOn(manager, 'trashFile').mockImplementationOnce(async file => {
+			await trash(file);
+			throw new Error('late error');
+		});
+		else vi.spyOn(vault, 'process').mockImplementation(async (file, fn) => {
+			await process(file, fn);
+			if (once && file.path === (which === '原日记' ? from : to)) { once = false; throw new Error('late error'); }
+		});
+		await undo();
+		expect([...f.contents.values()].join('').split('买票')).toHaveLength(2);
+		expect(dates.flatMap(d => f.index.tasksOn(d))).toHaveLength(2);
+		f.index.dispose();
+	});
+	it('期间写完第一天后读属性偶发失败，不能留下半段', async () => {
+		const f = await open(), before = new Map(f.contents);
+		const read = f.rawApp.vault.read;
+		vi.spyOn(f.rawApp.vault, 'read').mockImplementationOnce(read).mockRejectedValueOnce(new Error('offline'));
+		if (await f.actions.addSpan('假期', dates)) await undo();
+		expect(f.contents).toEqual(before);
+		f.index.dispose();
+	});
+
+	it('固定种子随机连做 2000 轮，间歇失读时每次操作和撤销后各条待办都恰好有一份', async () => {
+		const f = await open();
+		let seed = 1193, faults = 0;
+		const next = (size: number) => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return (seed >>> 8) % size; };
+		const verify = (i: number) => {
+			const all = [...f.contents.values()].join('\n');
+			for (const item of ['买票', '取件']) expect(all.split(item).length, '轮次 ' + i + ' ' + item).toBe(2);
+		};
+		const read = f.rawApp.vault.read;
+		let fail = false;
+		f.cachedRead.mockImplementation(async file => {
+			if (fail && !next(3)) { faults++; throw new Error('offline'); }
+			return read(file);
+		});
+		for (let i = 1; i <= 2000; ++i) {
+			const tasks = dates.flatMap(d => f.index.tasksOn(d));
+			const task = tasks[next(tasks.length)]!;
+			const target = dates[(dates.indexOf(task.noteDate!) + 1 + next(2)) % 3]!;
+			fail = !!next(2);
+			vi.mocked(showToast).mockClear();
+			if (!next(4)) await f.actions.toggle(task);
+			else if (!next(3)) await f.actions.rescheduleAll(tasks, target);
+			else await f.actions.reschedule(task, target);
+			verify(i);
+			const reverse = vi.mocked(showToast).mock.calls.at(-1)?.[1];
+			if (reverse && next(3)) {
+				fail = true;
+				if (!next(9)) vi.spyOn(f.rawApp.vault, 'read').mockRejectedValueOnce(new Error('offline'));
+				await reverse();
+				verify(i);
+			}
+			fail = false;
+			await f.index.retryFailed();
+			expect(dates.flatMap(d => f.index.tasksOn(d))).toHaveLength(2);
+		}
+		expect(faults).toBeGreaterThan(250);
+		f.index.dispose();
+	}, 90_000);
+});
+
+describe('连续编辑的 120 毫秒窗口', () => {
+	beforeEach(() => {
+		vi.useRealTimers();
+		vi.useFakeTimers({ now: new Date('2026-11-30T12:00:00') });
+	});
+	const path = '会议.md', text = '- [ ] 09:00 A [[项目]]\n';
+	async function open() {
+		const f = fixture({ [path]: text });
+		await f.index.build();
+		const task = () => f.index.inbox({ since: '', exclude: [], hidden: [] }).items[0]!;
+		return { ...f, task };
+	}
+
+	it.each([119, 121])('改字后隔 %i 毫秒再改时间，过期快照须重新取', async delay => {
+		const f = await open(), old = f.task();
+		expect(await f.actions.editTaskText(old, 'B')).toBe(true);
+		await vi.advanceTimersByTimeAsync(delay);
+		expect(await f.actions.setTaskTime(old, '10:00')).toBe(delay < 120);
+		if (delay > 120) expect(await f.actions.setTaskTime(f.task(), '10:00')).toBe(true);
+		expect(f.contents.get(path)).toBe('- [ ] 10:00 B [[项目]]\n');
+	});
+
+	it('窗口内用户改了同一行，拒绝覆盖用户正文', async () => {
+		const f = await open(), task = f.task();
+		await f.actions.editTaskText(task, 'B');
+		await vi.advanceTimersByTimeAsync(55);
+		const external = '- [ ] 新内容\n- [ ] 第 2 行\n';
+		f.contents.set(path, external);
+		const file = f.rawApp.vault.getAbstractFileByPath(path)!;
+		await f.index.onChanged(file as never, external, {});
+		expect(await f.actions.setRepeat(task, 'every week')).toBe(false);
+		expect(f.contents.get(path)).toBe(external);
+	});
+
+	it('改字、时间、重复、排期全部写入，再逐步撤销到原文', async () => {
+		const f = await open(), task = f.task();
+		const before: string[] = [], reversals: (() => void | Promise<void>)[] = [];
+		for (const write of [() => f.actions.editTaskText(task, 'B'), () => f.actions.setTaskTime(task, '10:00', '11:00'),
+			() => f.actions.setRepeat(task, 'every week'), () => f.actions.reschedule(task, '2026-12-02')]) {
+			before.push(f.contents.get(path)!);
+			expect(await write()).toBe(true);
+			reversals.push(vi.mocked(showToast).mock.calls.at(-1)![1]!);
+			await vi.advanceTimersByTimeAsync(55);
+		}
+		expect(f.contents.get(path)).toMatch(/10:00 - 11:00 B .*every week.*2026-12-02/);
+		for (const revert of reversals.reverse()) {
+			await revert();
+			expect(f.contents.get(path)).toBe(before.pop());
+		}
+	});
+
+	it('勾选后马上改字保留完成状态', async () => {
+		const f = await open(), task = f.task();
+		expect(await f.actions.toggle(task)).toBe(true);
+		expect(await f.actions.editTaskText(task, 'B')).toBe(true);
+		expect(f.contents.get(path)).toContain('- [x] 09:00 B [[项目]]');
+	});
+
+	it('拖到另一天后马上编辑新行，旧日记不动，撤销两步恢复原文', async () => {
+		const a = '日记/2026-11-30.md', b = '日记/2026-12-01.md';
+		const f = fixture({ [a]: text, [b]: '## 待办\n' });
+		await f.index.build();
+		const task = f.index.tasksOn('2026-11-30')[0]!;
+		expect(await f.actions.rescheduleAt(task, '2026-12-01', '11:00')).toBe(true);
+		const back = vi.mocked(showToast).mock.calls.at(-1)![1]!;
+		const moved = f.index.tasksOn('2026-12-01')[0]!;
+		expect(await f.actions.editTaskText(moved, 'B')).toBe(true);
+		expect(f.contents.get(a)).not.toContain('B');
+		expect(f.contents.get(b)).toContain('11:00 B');
+		await undo();
+		await back();
+		expect(f.contents.get(a)).toBe(text);
+		expect(f.contents.get(b)).toBe('## 待办\n');
+	});
+});
+
 describe('重复待办事务', () => {
-	it.each(['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month'])('日记无日期 %s 写下一篇，子待办不复制，一次撤销两篇逐字还原', async (rule) => {
+	it.each(['', '  ', '\t'])('首行 BOM 不进入下期，缩进 %j 的原有下期和相邻项在反勾后逐字不变', async (pad) => {
+		const path = '会议.md', line = pad + '- [ ] First 🔁 every day 📅 2026-11-30';
+		const next = line.replace('2026-11-30', '2026-12-01') + '\r\n';
+		for (const known of [false, true]) {
+			const tail = pad + '- [ ] Other\nTail\n';
+			const before = '\uFEFF' + line + '\r\n' + (known ? next : '') + tail;
+			const f = fixture({ [path]: before });
+			await f.index.build();
+			const first = () => f.index.tasksOn('2026-11-30')[0]!;
+			expect(await f.actions.toggle(first())).toBe(true);
+			expect(f.contents.get(path)).toBe('\uFEFF' + line.replace('[ ]', '[x]') + ' ✅ 2026-11-30\r\n' + next + tail);
+			expect(f.index.tasksOn('2026-12-01')).toHaveLength(1);
+			expect(await f.actions.toggle(first())).toBe(true);
+			expect(f.contents.get(path)).toBe(before);
+		}
+	});
+
+	it('跨日去重识别目标文件首行 BOM，取消勾选不删已有待办', async () => {
+		const path = '日记/2026-11-30.md', target = '日记/2026-12-01.md';
+		const line = '\uFEFF  - [ ] A 🔁 every day\n';
+		const f = fixture({ [path]: line.slice(1), [target]: line });
+		await f.index.build();
+		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
+		expect(f.contents.get(target)).toBe(line);
+		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
+		expect(f.contents.get(target)).toBe(line);
+	});
+
+	it.each(['\uFEFF', '---\ntext: |\n', '~~~md\n', '\n'])('反勾只撤回仍独立可见的原样下期，目标前缀 %j', async (prefix) => {
+		const path = '日记/2026-11-30.md', target = '日记/2026-12-01.md';
+		const line = '  - [ ] A 🔁 every day\n';
+		const f = fixture({ [path]: '\uFEFF' + line });
+		await f.index.build();
+		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
+		expect(f.contents.get(target)).toContain('\n' + line);
+		const content = prefix + line + (prefix === '\n' ? '\n    续行\n' : prefix === '~~~md\n' ? '~~~\n' : prefix === '\uFEFF' ? '' : '---\n');
+		f.contents.set(target, content);
+		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
+		expect(f.contents.get(target)).toBe(prefix === '\uFEFF' ? prefix : content);
+	});
+
+	it.each([
+		['every day', '2026-12-01'], ['every weekday', '2026-12-01'], ['every week', '2026-12-07'],
+		['every 2 weeks', '2026-12-14'], ['every month', '2026-12-30'], ['every year', '2027-11-30'],
+	] as const)('日记无日期 %s 写下一篇，子待办不复制，一次撤销两篇逐字还原', async (rule, date) => {
 		const path = '日记/2026-11-30.md';
 		const before = `## 待办\n- [ ] 09:00 练琴 🔁 ${rule} 🆔 taskid ^blockid\n  - [ ] 子待办\n\n## 快速笔记\n`;
 		const f = fixture({ [path]: before }); await f.index.build();
 		expect(await f.actions.toggle(f.index.tasksOn('2026-11-30')[0]!)).toBe(true);
-		const date = rule === 'every 2 weeks' ? '2026-12-14' : rule === 'every week' ? '2026-12-07' : rule === 'every month' ? '2026-12-30' : '2026-12-01';
 		const target = `日记/${date}.md`;
 		expect(f.contents.get(path)).toContain('✅ 2026-11-30');
 		expect(f.contents.get(target)).toContain(`- [ ] 09:00 练琴 🔁 ${rule}`);
@@ -121,6 +390,160 @@ describe('重复待办事务', () => {
 });
 
 describe('写队列和旧行映射', () => {
+	it('没有末尾换行的目标后面被追加正文，回滚保留新分隔符和后续行', async () => {
+		const f = fixture({ 'A.md': 'Intro\n- [ ] A' });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, (s) => s.replace('A', 'B'));
+			f.contents.set(file.path, 'Intro\n- [ ] B\r\nOutside\n');
+			throw new Error('disk full');
+		})).toBe(false);
+		expect(f.contents.get(file.path)).toBe('Intro\n- [ ] A\r\nOutside\n');
+	});
+
+	it.each([
+		['插入', '', '  - [ ] 新增\n'],
+		['删除', '  - [ ] 子项\n', ''],
+		['编辑', '  - [ ] 子项\n', '  - [x] 子项\n'],
+	])('子行%s后父列表被改写，自动回滚保留整个现块，独立步骤仍能还原', async (_, old, next) => {
+		const parent = '1. 清单\n  - [ ] 父项\n';
+		const tail = '    续行\n尾行\n';
+		const f = fixture({ 'A.md': 'A\n' + parent + old + tail });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		const external = parent.replace('清单', '用户清单') + next + tail;
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, (s) => '新 ' + s);
+			await tx.modify(file as never, () => '新 A\n' + parent + next + tail);
+			f.contents.set(file.path, '新 A\n' + external);
+			throw new Error('disk full');
+		})).toBe(false);
+		expect(f.contents.get(file.path)).toBe('A\n' + external);
+		expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+	});
+
+	it.each([
+		['CRLF 带子行', '开头\r\n', '开头\r\n', '\t- [ ] 新子行\r\n'],
+		['代码', '前言\n', '~~~\n', '~~~\n'],
+		['属性', '前言\n', '---\n', '---\n'],
+		['新增子行', '前言\n', '前言\n', '\t补充\n'],
+	])('失败回滚不能认领进入%s的同文行', async (_, prefix, start, end) => {
+		const eol = prefix.endsWith('\r\n') ? '\r\n' : '\n';
+		const f = fixture({ 'A.md': prefix + '- [ ] A' + eol + '尾行\n' });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		const current = start + '- [ ] B' + eol + end + '尾行\n';
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, (s) => s.replace('A', 'B'));
+			f.contents.set(file.path, current);
+			throw new Error('disk full');
+		})).toBe(false);
+		expect(f.contents.get(file.path)).toBe(current);
+		expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+	});
+
+	it.each(['尾行被改', '同路径文件被替换'])('撤销预演结束后%s，同一文件不落盘半截撤销', async (kind) => {
+		const f = fixture({ 'A.md': 'A\nB\n正文\n' });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, (s) => s.replace('B', '新 B'));
+			await tx.modify(file as never, (s) => s.replace('A', '新 A'));
+		})).toBe(true);
+		const process = f.rawApp.vault.process;
+		const updated = kind === '尾行被改' ? '新 A\n新 B\n外部\n' : '新 A\n新 B\n正文\n';
+		const spy = vi.spyOn(f.rawApp.vault, 'process').mockImplementationOnce(async (note, fn) => {
+			if (kind === '尾行被改') f.contents.set(file.path, updated);
+			else { await f.rawApp.fileManager.trashFile(file); f.add(file.path, updated); }
+			await process(note, fn);
+		});
+		await undo();
+		expect(spy).toHaveBeenCalledOnce();
+		expect(f.contents.get(file.path)).toBe(updated);
+		expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+	});
+
+	it('同一篇连续写入后两次插入外部正文，一次撤销保留全部外部段落和换行', async () => {
+		const f = fixture({ 'A.md': 'A\nB\nC\nD\n' });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, (s) => s.replace('D', '新 D'));
+			await tx.modify(file as never, (s) => s.replace('C', '新 C'));
+			f.contents.set(file.path, f.contents.get(file.path)! + '第一段\n');
+			await tx.modify(file as never, (s) => s.replace('B', '新 B'));
+			f.contents.set(file.path, f.contents.get(file.path)! + '第二段\r\n');
+			await tx.modify(file as never, (s) => s.replace('A', '新 A'));
+		})).toBe(true);
+		expect(f.contents.get(file.path)).toBe('新 A\n新 B\n新 C\n新 D\n第一段\n第二段\r\n');
+		await undo();
+		expect(f.contents.get(file.path)).toBe('A\nB\nC\nD\n第一段\n第二段\r\n');
+	});
+
+	it('撤销预读之后改到同一行，不能覆盖最新正文', async () => {
+		const f = fixture({ 'A.md': 'A\nB\n' });
+		const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			await tx.modify(file as never, () => 'A\n新 B\n');
+			f.contents.set(file.path, 'A\n新 B\n外部\n');
+			await tx.modify(file as never, () => '新 A\n新 B\n外部\n');
+		})).toBe(true);
+		const process = f.rawApp.vault.process;
+		vi.spyOn(f.rawApp.vault, 'process').mockImplementationOnce(async (note, fn) => {
+			f.contents.set(file.path, '用户\n新 B\n外部\n');
+			await process(note, fn);
+		});
+		await undo();
+		expect(f.contents.get(file.path)).toBe('用户\n新 B\n外部\n');
+		expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+	});
+
+	it('回滚不删除中途被用户追加过的本次新建笔记', async () => {
+		const f = fixture();
+		expect(await f.actions.writer.run('改好', async (tx) => {
+			const file = await tx.note('A.md', '新笔记\n');
+			f.contents.set(file.path, '新笔记\n用户正文\n');
+			await tx.modify(file, () => null);
+		})).toBe(false);
+		expect(f.contents.get('A.md')).toBe('新笔记\n用户正文\n');
+		expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+	});
+
+	for (const failure of [false, true]) {
+		const mode = failure ? '失败回滚' : '手动撤销';
+		it.each([
+			['末尾追加', '前言\r\nA\r\n新 B\r\n尾行\n追加\n', '前言\r\nA\r\nB\r\n尾行\n追加\n'],
+			['上方插入', '插入\n前言\r\nA\r\n新 B\r\n尾行\n', '插入\n前言\r\nA\r\nB\r\n尾行\n'],
+			['前后改字', '用户\r\nA\r\n新 B\r\n修改\n', '用户\r\nA\r\nB\r\n修改\n'],
+		])(mode + '逐步还原同一文件，保留两次写回之间的%s', async (_, middle, expected) => {
+			const f = fixture({ 'A.md': '前言\r\nA\r\nB\r\n尾行\n' });
+			const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+			const ok = await f.actions.writer.run('改好', async (tx) => {
+				await tx.modify(file as never, (s) => s.replace('B', '新 B'));
+				f.contents.set(file.path, middle);
+				await tx.modify(file as never, (s) => s.replace('A', '新 A'));
+				if (failure) throw new Error('disk full');
+			});
+			expect(ok).toBe(!failure);
+			if (!failure) {
+				expect(f.contents.get(file.path)).toBe(middle.replace('A', '新 A'));
+				await undo();
+				expect(showToast).toHaveBeenLastCalledWith('已撤销');
+			}
+			expect(f.contents.get(file.path)).toBe(expected);
+		});
+		it(mode + '不能用旧快照覆盖被并发改写的同一行，其他位置的同文行也不能代替它', async () => {
+			const f = fixture({ 'A.md': 'A\nB\n新 B\n' });
+			const file = f.rawApp.vault.getMarkdownFiles()[0]!;
+			const ok = await f.actions.writer.run('改好', async (tx) => {
+				await tx.modify(file as never, (s) => s.replace('B', '新 B'));
+				f.contents.set(file.path, 'A\n用户改写\n新 B\n');
+				await tx.modify(file as never, (s) => s.replace('A', '新 A'));
+				if (failure) throw new Error('disk full');
+			});
+			expect(ok).toBe(!failure);
+			if (!failure) await undo();
+			expect(f.contents.get(file.path)).toBe((failure ? 'A' : '新 A') + '\n用户改写\n新 B\n');
+			expect(showToast).toHaveBeenLastCalledWith('笔记在这之后又改过，没有撤销');
+		});
+	}
+
 	it('同篇两个同名同原文待办独立点击，旧行映射不能串到另一条', async () => {
 		const path = '日记/2026-11-30.md'; const f = fixture({ [path]: '## 待办\n- [ ] A\n- [ ] A\n' }); await f.index.build();
 		const tasks = f.index.tasksOn('2026-11-30');

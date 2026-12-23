@@ -6,6 +6,7 @@ import { insertUnderHeading, insertUnderHeadingBefore, joinLines, splitLines, fr
 import { tagsOf } from '../../domain/category';
 import { t } from '../../i18n';
 import { dailyDateOf, normalizeFolder } from '../dailyNotes';
+import { noteProperties, propertiesForEdit } from '../noteTags';
 import type { TaskIndex } from '../index';
 import { LineChangedError, type Writer } from '../writer';
 
@@ -34,14 +35,15 @@ function yamlObject(yaml: string): Record<string, unknown> {
 	const value: unknown = parseYaml(yaml);
 	return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-function noteTags(content: string): unknown {
-	const fm = calendarFrontmatter(content);
-	return fm ? yamlObject(fm.yaml).tags : undefined;
+
+/** 只有期间要按标签查重。候选日记可以缺属性，真正写入时在 appendSpan 里严格核对。 */
+function alreadyImported(content: string, entry: CalendarEntry, prefix: string): boolean {
+	return calendarEntryExists(content, entry, prefix, entry.kind === 'span' ? noteProperties(content).tags : undefined);
 }
 
 /** 仅增改 tags 所在一行或列表块，其他属性、注释和正文逐字保留。复杂 YAML 不猜。 */
 function appendSpan(content: string, tag: string): string {
-	const raw = noteTags(content);
+	const raw = propertiesForEdit(content).tags;
 	if (presentTags(raw) && !Array.isArray(raw) && typeof raw !== 'string') throw new Error(t('期间标签格式不支持，未导入'));
 	const tags = tagsOf(raw);
 	if (tags.includes(tag)) return content;
@@ -128,7 +130,7 @@ export class FullCalendarImporter {
 						originals.set(candidate, file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
 					}
 					const content = simulated.get(candidate) ?? originals.get(candidate) ?? '';
-					if (calendarEntryExists(content, entry, prefix, noteTags(content))) exists = true;
+					if (alreadyImported(content, entry, prefix)) exists = true;
 				}
 				if (exists) { plan.existing++; continue; }
 				const content = simulated.get(path) ?? originals.get(path) ?? '';
@@ -148,7 +150,9 @@ export class FullCalendarImporter {
 	private append(content: string, entry: CalendarEntry): string {
 		const s = this.index.settingsSnapshot();
 		if (entry.kind === 'span') return appendSpan(content, calendarSpanTag(entry, s.spanPrefix));
-		return entry.kind === 'schedule' ? insertUnderHeadingBefore(content, s.scheduleHeading, [entry.line], s.tasksHeading) : insertUnderHeading(content, s.tasksHeading, [entry.line]);
+		const next = entry.kind === 'schedule' ? insertUnderHeadingBefore(content, s.scheduleHeading, [entry.line], s.tasksHeading) : insertUnderHeading(content, s.tasksHeading, [entry.line]);
+		if (next === null) throw new LineChangedError();
+		return next;
 	}
 
 	async import(plan: CalendarImportPlan): Promise<boolean> {
@@ -167,7 +171,7 @@ export class FullCalendarImporter {
 				for (const candidate of this.app.vault.getMarkdownFiles()) {
 					if (dailyDateOf(candidate.path, this.index.dailySettings()) !== write.date) continue;
 					const content = await this.app.vault.cachedRead(candidate);
-					if (calendarEntryExists(content, write.entry, this.index.settingsSnapshot().spanPrefix, noteTags(content))) { exists = true; break; }
+					if (alreadyImported(content, write.entry, this.index.settingsSnapshot().spanPrefix)) { exists = true; break; }
 				}
 				if (exists) continue;
 				const current = this.app.vault.getAbstractFileByPath(write.path);
@@ -180,7 +184,7 @@ export class FullCalendarImporter {
 				const expected = await this.app.vault.cachedRead(file);
 				await tx.modify(file, (content) => {
 					if (content !== expected) return null;
-					if (calendarEntryExists(content, write.entry, this.index.settingsSnapshot().spanPrefix, noteTags(content))) return content;
+					if (alreadyImported(content, write.entry, this.index.settingsSnapshot().spanPrefix)) return content;
 					return this.append(content, write.entry);
 				});
 				touched.add(write.path);

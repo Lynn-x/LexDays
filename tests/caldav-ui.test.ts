@@ -14,7 +14,7 @@ import LexDaysPlugin from '../src/main';
 import { Actions } from '../src/data/actions';
 import { TaskIndex } from '../src/data/index';
 import { Projects } from '../src/data/projects';
-import { CalDavError, type CalendarInfo } from '../src/data/caldav/client';
+import { CalDavClient, CalDavError, type CalendarDiscovery } from '../src/data/caldav/client';
 import { externalOn, toExternalEvents, type ExternalEvent } from '../src/data/caldav/external';
 import { CredentialStore, memoryBackend } from '../src/data/caldav/credentials';
 import { addSubscription, removeAccount, removeSubscription } from '../src/data/caldav/sources';
@@ -34,6 +34,7 @@ import { monthModel, MONTH_EXTERNAL_MAX } from '../src/stores/month';
 import { externalMenu, externalSource, externalWhen } from '../src/views/shared';
 import Planner from '../src/views/planner/Planner.svelte';
 import { Menu, MockElement, vaultHarness } from './support/obsidian';
+import { mockTransport, ms } from './support/caldav-mock';
 import { all, entryValue, openPage, renderDefs, type Def } from './support/settings-page';
 
 const TODAY = '2026-12-09';
@@ -65,11 +66,13 @@ function makeHost(over: Partial<CalDavSettings> = {}, accounts: CalDavAccountCon
 		getPassword: (account) => secrets.accountPassword(account),
 		setPassword: (account, pw) => secrets.setAccountPassword(account, pw),
 		forgetPassword: (account) => secrets.deleteAccount(account),
-		discover: vi.fn(async (): Promise<CalendarInfo[]> => [
-			{ url: WORK, name: '工作', color: '#ff2968' },
-			{ url: HOME, name: '家庭', color: '#1badf8' },
-			{ url: SUBS, name: '节假日', readOnly: true },
-		]),
+		discover: vi.fn(async ({ username }: CalDavAccountConfig): Promise<CalendarDiscovery> => ({
+			username, calendars: [
+				{ url: WORK, name: '工作', color: '#ff2968' },
+				{ url: HOME, name: '家庭', color: '#1badf8' },
+				{ url: SUBS, name: '节假日', readOnly: true },
+			],
+		})),
 		removeAccount: vi.fn(async (id: string) => { removeAccount(settings, secrets, id); await host.save(); }),
 		testSubscription: vi.fn(async () => 14),
 		addSubscription: vi.fn(async (input) => { const sub = addSubscription(settings, secrets, input); await host.save(); return sub; }),
@@ -105,25 +108,29 @@ describe('设置：五个页签', () => {
 		const tab = new LexDaysSettingTab({} as never, { settings: structuredClone(DEFAULT_SETTINGS) } as never);
 		const defs = tab.getSettingDefinitions() as unknown as Def[];
 		const headingsOn = () => defs.filter((d) => d.type === 'group' && d.heading && (d.visible as () => boolean)()).map((d) => d.heading);
-		expect(headingsOn()).toEqual(['默认视图', '今日侧栏']);
+		expect(headingsOn()).toEqual(['默认视图', '功能模块', '今日侧栏', '关于']);
 		tab.selectTab('look');
-		expect(headingsOn()).toEqual(['版面与缩放', '纸本样式', '字体', '色板与分类']);
+		expect(headingsOn()).toEqual(['版面与缩放', '纸本样式', '字体', '色板与分类', '照片与贴纸']);
 		tab.selectTab('connect');
 		// 默认没开同步：只有总控和其他连接
 		expect(headingsOn()).toEqual(['日历同步', '其他连接']);
 		tab.selectTab('projects');
 		expect(headingsOn()).toEqual(['项目笔记', '总览页显示', '卡片与详情']);
 		tab.selectTab('storage');
-		expect(headingsOn()).toEqual(['目录结构', '日记', '周记与月记', '习惯与日程', '高级']);
+		expect(headingsOn()).toEqual(['目录结构', '日记', '周记与月记', '习惯与日程', '书影音', '高级']);
 		tab.selectTab('planner');
-		expect(headingsOn()).toEqual(['默认视图', '今日侧栏']);
-		// 常规顶部：每周从哪天开始、农历；没有只读的「界面语言」占位行
+		expect(headingsOn()).toEqual(['默认视图', '功能模块', '今日侧栏', '关于']);
+		// 常规顶部：启动、每周从哪天开始、农历；没有只读的「界面语言」占位行
 		const top = defs.find((d) => d.type === 'group' && !d.heading && d.items?.some((i) => i.name === '每周从哪天开始'))!;
-		expect(top.items!.map((i) => i.name)).toEqual(['每周从哪天开始', '显示农历']);
+		expect(top.items!.map((i) => i.name)).toEqual(['启动时自动打开手账', '每周从哪天开始', '显示农历']);
+		expect(top.items![0]).toMatchObject({
+			desc: '启动 Obsidian 时，如果还没有手账标签页，就在主窗口自动打开。',
+			control: { type: 'toggle', key: 'openOnStartup' },
+		});
 		expect(JSON.stringify(defs.map((d) => d.items?.map((i) => i.name)))).not.toContain('界面语言');
-		// 其他连接：AI 助手、Full Calendar 导入，都是原生子页面
+		// 其他连接：AI 助手、Full Calendar 导入是原生子页面，书影音剪藏模板是一行导出按钮
 		const others = defs.find((d) => d.heading === '其他连接')!;
-		expect(others.items!.map((i) => [i.type, i.name])).toEqual([['page', 'AI 助手'], ['page', 'Full Calendar 导入']]);
+		expect(others.items!.map((i) => [i.type, i.name])).toEqual([['page', 'AI 助手'], ['page', 'Full Calendar 导入'], [undefined, '书影音剪藏模板']]);
 	});
 
 	it('外观四组的行和顺序；名字说清了的不配说明', () => {
@@ -131,12 +138,14 @@ describe('设置：五个页签', () => {
 		const defs = tab.getSettingDefinitions() as unknown as Def[];
 		const group = (heading: string) => defs.find((d) => d.heading === heading)!.items!;
 		expect(group('版面与缩放').map((i) => i.name)).toEqual(['手账大小', '侧栏大小', '中缝折痕']);
-		expect(group('纸本样式').map((i) => i.name)).toEqual(['日程块样式', '周六周日着色', '红色强调', '月份和星期用英文手写体']);
+		expect(group('纸本样式').map((i) => i.name)).toEqual(['日程块样式', '周六周日着色', '红色强调', '月份和星期用英文手写体', '书影音书架样式']);
+		// 书影音封面收拢进「照片与贴纸」，不再和日记图片开关分两处
+		expect(group('照片与贴纸').map((i) => i.name).slice(0, 3)).toEqual(['日记里的图片', '贴纸大小', '日历上显示读完的书影音']);
 		expect(group('字体').map((i) => i.name)).toEqual(['手写字体', '本机字体名', '内容字体', '内容字体大小', '内容字体加粗', '日期数字字体']);
 		for (const name of ['手账大小', '侧栏大小', '中缝折痕', '红色强调', '月份和星期用英文手写体']) {
 			expect([...group('版面与缩放'), ...group('纸本样式')].find((i) => i.name === name)?.desc, name).toBeUndefined();
 		}
-		expect(group('今日侧栏').map((i) => i.name)).toEqual(['待办', '习惯', '快速笔记', '收集箱', '收集箱排除的文件夹']);
+		expect(group('今日侧栏').map((i) => i.name)).toEqual(['待办', '习惯', '快速笔记', '收集箱', '贴纸', '收集箱排除的文件夹']);
 		expect(group('默认视图').map((i) => i.name)).toEqual(['打开手账时先看', '周视图样式']);
 	});
 
@@ -157,6 +166,10 @@ describe('设置：五个页签', () => {
 		viaButton.back();
 		expect(viaButton.selectors).toEqual(['.mod-settings .setting-page-back-button']);
 		expect(current.click).toHaveBeenCalledOnce();
+		expect(first.click).not.toHaveBeenCalled();
+		const fallback = make({ closePage: () => { throw new Error('synthetic'); } }, [first, current]);
+		fallback.back();
+		expect(current.click).toHaveBeenCalledTimes(2);
 		expect(first.click).not.toHaveBeenCalled();
 		const bare = make(undefined);
 		bare.back();
@@ -232,6 +245,7 @@ describe('连接页签：日历同步总控', () => {
 		vi.spyOn(host, 'lastSync').mockReturnValue(summary);
 		await done;
 		expect(button.textContent).toBe('立即同步');
+		expect(host.updates).toBe(1);
 		expect(p.row('同步状态').descEl.textContent).toMatch(/^上次同步 [0-9]{2}:[0-9]{2}：取回 7 条，推送 3 条$/);
 		expect(syncStatusText(summary, false, false)).toMatch(/取回 7 条$/);
 		expect(syncStatusText({ ...summary, ok: false, errors: [{ code: 'unreachable' }] }, false, true)).toContain('连不上服务器');
@@ -240,6 +254,19 @@ describe('连接页签：日历同步总控', () => {
 		const feishu = makeHost({}, [baseAccount(), baseAccount({ id: ACC2, preset: 'feishu', username: 'li' })]);
 		vi.spyOn(feishu.host, 'lastSync').mockReturnValue({ ...summary, ok: false, errors: [{ code: 'auth', source: ACC2 }] });
 		expect(connectTab(feishu.host).row('同步状态').descEl.textContent).toContain('飞书日历 CalDAV 专用用户名和密码');
+	});
+
+	it.each(['打开子页', '卸载列表', '关闭同步'])('手动同步期间%s，结束时不修改旧行或重画设置', async (action) => {
+		const { host, settings } = makeHost();
+		const list = connectTab(host);
+		const row = list.row('同步状态');
+		const done = press(list.find('同步状态', 'button'));
+		Object.assign(row.settingEl, { isConnected: action !== '卸载列表', isShown: () => action !== '打开子页' });
+		if (action === '关闭同步') settings.enabled = false;
+		await done;
+		expect(host.lastSync()?.ok).toBe(true);
+		expect(host.updates).toBe(0);
+		expect(row.descEl.textContent).toBe('同步中…');
 	});
 
 	it('推回手机日历：首次开启后能选目标，关闭再开保留目标，清空或删除账号后重载不再推送', async () => {
@@ -369,9 +396,10 @@ describe('连接页签：多个日历账号', () => {
 		const { host } = makeHost({}, [baseAccount({ calendars: [{ url: WORK, name: '工作', color: 'red', enabled: true }, { url: SUBS, name: '节假日', color: 'blue', enabled: false, readOnly: true }] })]);
 		const p = accountTab(host);
 		expect(p.headings).toEqual(['日历']);
-		expect(p.order).toEqual(['服务商', '名称', '账号', '密码', '来源标签', '连接', '工作', '节假日', '删除此账号']);
-		expect(p.row('服务商').descEl.textContent).toBe('登录 account.apple.com → 登录与安全 → App 专用密码，生成 16 位专用密码；账号填 Apple ID 邮箱');
-		expect(p.row('密码').descEl.textContent).toBe('只保存在本机钥匙串，不写进笔记库');
+		expect(p.order).toEqual(['服务商', '名称', '邮箱或手机号', 'App 专用密码', '来源标签', '连接', '工作', '节假日', '删除此账号']);
+		// iCloud 的取密码说明就近写在密码框下面，服务商下面不再重复
+		expect(p.row('服务商').descEl.textContent).toBe('');
+		expect(p.row('App 专用密码').descEl.textContent).toBe('在 account.apple.com 的「登录和安全」中生成 16 位 App 专用密码 只保存在这台设备上，不写进笔记库');
 		expect(p.find('连接', 'button').textContent).toBe('连接并获取日历');
 		expect(p.find('连接', 'button').className).toContain('mod-cta');
 		expect(p.find('来源标签', 'input').placeholder).toBe('iCloud');
@@ -395,7 +423,7 @@ describe('连接页签：多个日历账号', () => {
 			wecom: '在企业微信「日程 → 右上角设置 → 同步至其他日历」获取用户名和密码',
 			feishu: '在飞书「设置 → 日历 → CalDAV 同步配置」生成专用用户名和密码',
 			dingtalk: '在钉钉日历「日历设置 → CalDAV 同步」生成专用用户名和密码',
-			icloud: '登录 account.apple.com → 登录与安全 → App 专用密码，生成 16 位专用密码；账号填 Apple ID 邮箱',
+			icloud: '',
 		} as const;
 		for (const [preset, hint] of Object.entries(hints) as [keyof typeof hints, string][]) {
 			accountTab(host).find('服务商', 'select').change?.(preset);
@@ -427,7 +455,7 @@ describe('连接页签：多个日历账号', () => {
 
 	it('账号密码不对：按当前服务商提示，结果写在按钮那一行', async () => {
 		const expected = {
-			icloud: '账号或密码不对，请确认使用的是 Apple App 专用密码',
+			icloud: '登录失败。请核对邮箱或手机号（含区号），并使用 Apple 账户生成的 16 位 App 专用密码。请勿使用登录密码或锁屏密码。',
 			wecom: '账号或密码不对，请确认在企业微信「日程 → 同步至其他日历」里复制了最新生成的密码',
 			feishu: '账号或密码不对，请确认使用的是飞书日历 CalDAV 专用用户名和密码',
 			dingtalk: '账号或密码不对，请确认使用的是钉钉日历 CalDAV 专用用户名和密码',
@@ -436,7 +464,7 @@ describe('连接页签：多个日历账号', () => {
 		for (const [preset, text] of Object.entries(expected) as [keyof typeof expected, string][]) {
 			expect(syncErrorText('auth', preset)).toBe(text);
 			const { host, account } = makeHost({}, [baseAccount({ preset, serverUrl: preset === 'custom' ? 'https://dav.example.com' : presetServer(preset)! })]);
-			host.setPassword(account(), 'wrong');
+			host.setPassword(account(), 'fake-test-pass-word');
 			vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('auth', 401));
 			const p = accountTab(host);
 			await press(p.find('连接', 'button'));
@@ -447,10 +475,10 @@ describe('连接页签：多个日历账号', () => {
 		const { host } = makeHost();
 		const p = accountTab(host);
 		await press(p.find('连接', 'button'));
-		expect(p.row('连接').descEl.textContent).toBe('请输入密码');
+		expect(p.row('连接').descEl.textContent).toBe('请输入 16 位 App 专用密码');
 		expect(host.discover).not.toHaveBeenCalled();
 		vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('insecure-url'));
-		p.find('密码', 'input').change?.('pw');
+		p.find('App 专用密码', 'input').change?.('fake-test-pass-word');
 		await press(p.find('连接', 'button'));
 		expect(p.row('连接').descEl.textContent).toBe('只支持 https:// 开头的地址');
 	});
@@ -458,8 +486,8 @@ describe('连接页签：多个日历账号', () => {
 	it('连接成功：列出日历（第一次全选，颜色落到 8 色），密码只进钥匙串、data.json 里没有，再打开不回显', async () => {
 		const { host, account } = makeHost();
 		const p = accountTab(host);
-		expect(p.find('密码', 'input').type).toBe('password');
-		p.find('密码', 'input').change?.('abcd-efgh-ijkl-mnop');
+		expect(p.find('App 专用密码', 'input').type).toBe('password');
+		p.find('App 专用密码', 'input').change?.('abcd-efgh-ijkl-mnop');
 		await press(p.find('连接', 'button'));
 		expect(host.discover).toHaveBeenCalledWith(expect.objectContaining({ id: ACC }), 'abcd-efgh-ijkl-mnop');
 		expect(p.row('连接').descEl.textContent).toBe('找到 3 个日历');
@@ -472,9 +500,9 @@ describe('连接页签：多个日历账号', () => {
 		for (const json of host.saved) expect(json).not.toContain('abcd-efgh-ijkl-mnop');
 		await vi.waitFor(() => expect(host.syncNow).toHaveBeenCalled());
 		const again = accountTab(host);
-		expect(again.find('密码', 'input').value).toBe('');
-		expect(again.find('密码', 'input').placeholder).toBe('••••••••');
-		expect(again.order).toEqual(['服务商', '名称', '账号', '密码', '来源标签', '连接', '工作', '家庭', '节假日', '删除此账号']);
+		expect(again.find('App 专用密码', 'input').value).toBe('');
+		expect(again.find('App 专用密码', 'input').placeholder).toBe('••••••••');
+		expect(again.order).toEqual(['服务商', '名称', '邮箱或手机号', 'App 专用密码', '来源标签', '连接', '工作', '家庭', '节假日', '删除此账号']);
 	});
 
 	it.each([
@@ -494,7 +522,7 @@ describe('连接页签：多个日历账号', () => {
 		const again = accountTab(host);
 		expect(again.find('密码', 'input').placeholder).toBe('');
 		await press(again.find('连接', 'button'));
-		expect(again.row('连接').descEl.textContent).toBe('请输入密码');
+		expect(again.row('连接').descEl.textContent).toBe(_label === '账号' ? '请输入密码' : '请先填写账号和密码');
 		expect(host.discover).not.toHaveBeenCalled();
 	});
 
@@ -578,12 +606,12 @@ describe('连接页签：多个日历账号', () => {
 		const { host, settings } = makeHost({}, []);
 		vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('unreachable'));
 		const p = openPage(connectTab(host).page('add-icloud'));
-		p.find('账号', 'input').change?.('me');
-		p.find('密码', 'input').change?.('pw');
+		p.find('邮箱或手机号', 'input').change?.('me@icloud.com');
+		p.find('App 专用密码', 'input').change?.('fake-test-pass-word');
 		await press(p.find('连接', 'button'));
 		expect(settings.accounts).toEqual([]);
 		expect(host.backs).toBe(0);
-		expect(p.row('连接').descEl.textContent).toBe('连不上服务器，请检查网络和服务器地址');
+		expect(p.row('连接').descEl.textContent).toBe('无法连接 iCloud，请检查网络后重试');
 	});
 
 	it('删除此账号：第一次点变成「确认删除」，第二次才删；钥匙串里的密码当场清掉、推送目标跟着关掉，并返回列表', async () => {
@@ -601,6 +629,539 @@ describe('连接页签：多个日历账号', () => {
 		expect(host.secrets.accountPassword(baseAccount())).toBeNull();
 		expect(settings).toMatchObject({ pushEnabled: false, pushAccountId: '' });
 		expect(host.backs).toBe(1);
+	});
+});
+
+describe('iCloud 连接子页', () => {
+	const phone = '+86 (138) 1234-5678';
+	const password = 'fake-test-pass-word';
+	const draw = (host: ConnectHost) => openPage(connectTab(host).page('add-icloud'));
+	const fill = (p: ReturnType<typeof draw>, user = phone, pw = password) => {
+		p.find(t('邮箱或手机号'), 'input').change?.(user);
+		p.find(t('App 专用密码'), 'input').change?.(pw);
+	};
+	const enter = (input: MockElement) => input.dispatch('keydown', { key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+	it.each(['wecom', 'feishu', 'dingtalk', 'custom'])('已有账号从 iCloud 改为 %s，立即清空两栏，重画前后点击和回车都不外发', async (preset) => {
+		const { host, account } = makeHost();
+		const p = accountTab(host);
+		host.setPassword(account(), 'previous');
+		fill(p);
+		vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('auth', 401));
+		await press(p.find('连接', 'button'));
+		expect(p.find('App 专用密码', 'input').value).toBe(password);
+		p.find('服务商', 'select').change?.(preset);
+		expect(host.state.typed?.[ACC]).toBeUndefined();
+		expect(host.state.usernames?.[ACC]).toBeUndefined();
+		expect(p.find('邮箱或手机号', 'input').value).toBe('');
+		expect(p.find('App 专用密码', 'input').value).toBe('');
+		enter(p.find('App 专用密码', 'input'));
+		await press(p.find('连接', 'button'));
+		const next = accountTab(host);
+		expect(next.find('账号', 'input').value).toBe('');
+		expect(next.find('密码', 'input').value).toBe('');
+		expect(next.row('连接').descEl.textContent).toBe('服务器或账号改了，请重新输入密码');
+		if (preset === 'custom') next.find('服务器地址', 'input').change?.('https://dav.example.com');
+		next.find('账号', 'input').change?.('new-user');
+		enter(next.find('账号', 'input'));
+		await press(next.find('连接', 'button'));
+		expect(host.discover).toHaveBeenCalledOnce();
+		next.find('密码', 'input').change?.('new-password');
+		await press(next.find('连接', 'button'));
+		expect(host.discover).toHaveBeenLastCalledWith(expect.objectContaining({ preset, username: 'new-user' }), 'new-password');
+	});
+
+	it('添加页切换服务商后旧页与内存都不保留凭据，改自定义服务器也要重新填写', async () => {
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		fill(p);
+		const custom = openPage(connectTab(host).page('add-custom'));
+		expect(host.state.drafts?.icloud).toBeUndefined();
+		expect(host.state.typed?.['add-icloud']).toBeUndefined();
+		expect(p.find('邮箱或手机号', 'input').value).toBe('');
+		expect(p.find('App 专用密码', 'input').value).toBe('');
+		custom.find('服务器地址', 'input').change?.('https://dav.example.com');
+		custom.find('账号', 'input').change?.('new-user');
+		custom.find('密码', 'input').change?.('new-password');
+		custom.find('服务器地址', 'input').change?.('https://dav.example.net');
+		expect(custom.find('账号', 'input').value).toBe('');
+		expect(custom.find('密码', 'input').value).toBe('');
+		custom.find('账号', 'input').change?.('another');
+		await press(custom.find('连接', 'button'));
+		enter(custom.find('密码', 'input'));
+		const again = draw(host);
+		expect(again.find('邮箱或手机号', 'input').value).toBe('');
+		expect(again.find('App 专用密码', 'input').value).toBe('');
+		expect(host.discover).not.toHaveBeenCalled();
+	});
+
+	it('同一账号 ID 的服务商被外部设置改动，原表单和重画后都不能带出旧密码', async () => {
+		const { host, account } = makeHost();
+		const p = accountTab(host);
+		fill(p);
+		Object.assign(account(), { preset: 'wecom', username: 'new-user' });
+		enter(p.find('App 专用密码', 'input'));
+		const next = accountTab(host);
+		expect(next.find('密码', 'input').value).toBe('');
+		expect(next.find('账号', 'input').value).toBe('new-user');
+		await press(next.find('连接', 'button'));
+		expect(host.discover).not.toHaveBeenCalled();
+	});
+
+	it('连接中切换添加入口，旧响应不能清掉重新打开后填的账号或关闭新页面', async () => {
+		const { host } = makeHost({}, []);
+		const original = draw(host);
+		fill(original);
+		const done = press(original.find('连接', 'button'));
+		openPage(connectTab(host).page('add-ics'));
+		expect(host.state.typed?.['add-icloud']).toBeUndefined();
+		const next = draw(host);
+		fill(next);
+		await done;
+		expect(host.save).not.toHaveBeenCalled();
+		expect(host.backs).toBe(0);
+		expect(next.find('App 专用密码', 'input').value).toBe(password);
+		expect(next.find('连接', 'button').disabled).toBe(false);
+	});
+
+	it('首次逐字输入不提前报错，改动已填密码的账号需要重填，提示在重填后消失', () => {
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		const user = p.find('邮箱或手机号', 'input');
+		user.change?.('1');
+		user.change?.('13');
+		fill(p);
+		expect(p.row('连接').descEl.textContent).toBe('');
+		user.change?.('mail@icloud.com');
+		expect(p.row('连接').descEl.textContent).toBe('服务器或账号改了，请重新输入密码');
+		expect(p.find('App 专用密码', 'input').value).toBe('');
+		p.find('App 专用密码', 'input').change?.(password);
+		expect(p.row('连接').descEl.textContent).toBe('');
+	});
+
+	it('同一身份重画保留草稿，修改用户名后清掉密码，改回原账号仍可用原钥匙串', async () => {
+		const { host, account } = makeHost();
+		const previous = 'old1-test-pass-word';
+		host.setPassword(account(), previous);
+		fill(accountTab(host));
+		const p = accountTab(host);
+		expect(p.find('App 专用密码', 'input').value).toBe(password);
+		p.find('邮箱或手机号', 'input').change?.('another@icloud.com');
+		expect(p.find('App 专用密码', 'input').value).toBe('');
+		enter(p.find('邮箱或手机号', 'input'));
+		expect(host.discover).not.toHaveBeenCalled();
+		p.find('邮箱或手机号', 'input').change?.(account().username);
+		expect(p.find('App 专用密码', 'input').placeholder).toBe('••••••••');
+		expect(p.row('连接').descEl.textContent).toBe('');
+		await press(p.find('连接', 'button'));
+		expect(host.discover).toHaveBeenCalledWith(expect.objectContaining({ username: account().username }), previous);
+	});
+
+	it.each(['zh', 'en'] as const)('%s 添加页必填项后选填、再连接，专用密码不完整不发请求，限流时提示等待', async (lang) => {
+		setLang(lang);
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		expect(p.order).toEqual(['服务商', '邮箱或手机号', 'App 专用密码', '名称（选填）', '来源标签（选填）', '连接'].map((s) => t(s)));
+		const button = p.find(t('连接'), 'button');
+		for (const short of ['x', 'abcd-efgh-ijkl-mno']) {
+			fill(p, phone, short);
+			await press(button);
+			expect(p.row(t('连接')).descEl.textContent).toBe(t('请输入 16 位 App 专用密码'));
+			expect(host.discover).not.toHaveBeenCalled();
+		}
+		const plain = 'abcdefghijklmnop';
+		fill(p, phone, plain);
+		vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('server', 429));
+		await press(button);
+		expect(p.row(t('连接')).descEl.textContent).toBe(lang === 'zh' ? '请求过于频繁，请过一会儿再试' : 'Too many requests. Try again later.');
+		expect(host.discover).toHaveBeenCalledWith(expect.anything(), plain);
+		expect(p.find(t('App 专用密码'), 'input').value).toBe(plain);
+	});
+
+	it.each([
+		['', password], ['138-123', password], ['name@', password], ['a@@b.com', password], [phone, '   '],
+	])('账号 %s 或密码不合法时原地报错，不请求、不刷新、不清空', async (username, pw) => {
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		fill(p, username, pw);
+		await press(p.find('连接', 'button'));
+		expect(p.row('连接').descEl.textContent).toBe(pw.trim() ? '请输入有效的邮箱或手机号' : '请输入 16 位 App 专用密码');
+		expect(p.find('邮箱或手机号', 'input').value).toBe(username);
+		expect(p.find('App 专用密码', 'input').value).toBe(pw);
+		expect(host.discover).not.toHaveBeenCalled();
+		expect(host.save).not.toHaveBeenCalled();
+		expect([host.backs, host.updates]).toEqual([0, 0]);
+	});
+
+	it.each(['zh', 'en'] as const)('%s 回车和点击共用防重入，401 后控件与草稿保留，宿主重画后仍能重试', async (lang) => {
+		setLang(lang);
+		const { host, settings } = makeHost({}, []);
+		let fail!: (error: Error) => void;
+		vi.mocked(host.discover).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+		const p = draw(host);
+		fill(p);
+		const user = p.find(t('邮箱或手机号'), 'input');
+		const pass = p.find(t('App 专用密码'), 'input');
+		const button = p.find(t('连接'), 'button');
+		expect(user.type).toBe('text');
+		expect(user.placeholder).toBe(lang === 'zh' ? 'name@icloud.com 或 +86 手机号' : 'name@icloud.com or +86 phone number');
+		expect(pass.type).toBe('password');
+		expect(button.type).toBe('button');
+		const event = { key: 'Enter', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+		user.dispatch('keydown', { ...event, isComposing: true });
+		expect(host.discover).not.toHaveBeenCalled();
+		pass.dispatch('keydown', event);
+		expect(event.preventDefault).toHaveBeenCalledOnce();
+		expect(event.stopPropagation).toHaveBeenCalledOnce();
+		expect(button.textContent).toBe(t('正在连接…'));
+		expect(button.disabled).toBe(true);
+		await press(button);
+		user.dispatch('keydown', event);
+		expect(host.discover).toHaveBeenCalledOnce();
+		expect(host.save).not.toHaveBeenCalled();
+		expect([host.backs, host.updates]).toEqual([0, 0]);
+		const current = lang === 'zh' ? p : draw(host);
+		const retry = current.find(t('连接'), 'button');
+		expect(retry.disabled).toBe(true);
+		fail(new CalDavError('auth', 401));
+		await vi.waitFor(() => expect(retry.disabled).toBe(false));
+		const error = current.row(t('连接')).descEl;
+		expect(error.getAttribute('role')).toBe('alert');
+		expect(error.textContent).toContain(lang === 'zh' ? '区号' : 'country code');
+		expect(error.textContent.toLowerCase()).toContain(t('App 专用密码').toLowerCase());
+		expect(error.textContent).toContain('16');
+		if (lang === 'en') expect(error.textContent).not.toMatch(CJK);
+		expect(error.textContent).not.toContain(password);
+		expect(current.find(t('邮箱或手机号'), 'input').value).toBe(phone);
+		expect(current.find(t('App 专用密码'), 'input').value).toBe(password);
+		expect(draw(host).find(t('App 专用密码'), 'input').value).toBe(password);
+		expect([host.backs, host.updates]).toEqual([0, 0]);
+		expect(settings.accounts).toEqual([]);
+		expect(host.syncNow).not.toHaveBeenCalled();
+		expect(host.save).not.toHaveBeenCalled();
+	});
+
+	it('网络异常、空日历列表和保存异常均保留输入，重试只增加一个账号，错误与设置中没有密码', async () => {
+		const { host, settings } = makeHost({}, []);
+		const page = draw(host);
+		fill(page);
+		const save = vi.spyOn(host, 'setPassword');
+		vi.mocked(host.discover).mockRejectedValueOnce(new Error(password)).mockResolvedValueOnce({ username: phone, calendars: [] });
+		vi.mocked(host.save).mockRejectedValueOnce(new Error(password));
+		for (const message of ['无法连接 iCloud', '没有找到日历', '无法保存日历账号']) {
+			await press(page.find('连接', 'button'));
+			expect(page.row('连接').descEl.textContent).toContain(message);
+			expect(page.row('连接').descEl.textContent).not.toContain(password);
+			expect(page.find('邮箱或手机号', 'input').value).toBe(phone);
+			expect(page.find('App 专用密码', 'input').value).toBe(password);
+			expect([host.backs, host.updates]).toEqual([0, 0]);
+			expect(settings.accounts).toEqual([]);
+			expect(host.syncNow).not.toHaveBeenCalled();
+		}
+		expect(save).toHaveBeenCalledOnce();
+		expect(host.getPassword(save.mock.calls[0]![0])).toBeNull();
+		await press(page.find('连接', 'button'));
+		expect(settings.accounts).toHaveLength(1);
+		expect(host.backs).toBe(1);
+		expect(host.saved.join('')).not.toContain(password);
+	});
+
+	it.each([
+		[false, 'write'], [true, 'write'], [false, 'refresh'], [true, 'refresh'],
+	] as const)('真实设置保存，已有账号 %s，%s 抛错后重载，账号与凭据仍成对且只添加一次', async (existing, phase) => {
+		const { app } = vaultHarness();
+		const closePage = vi.fn();
+		Object.assign(app, { setting: { closePage } });
+		const plugin = new LexDaysPlugin(app, {} as PluginManifest);
+		const old = baseAccount();
+		await plugin.saveData({ ...DEFAULT_SETTINGS, overdueSince: TODAY, caldav: { enabled: true, accounts: existing ? [old] : [] } });
+		await plugin.loadSettings();
+		const backend = memoryBackend();
+		const store = new CredentialStore(backend, 'test');
+		if (existing) store.setAccountPassword(old, 'original');
+		vi.spyOn(plugin, 'credentials', 'get').mockReturnValue(store);
+		const syncNow = vi.fn(async () => ({}));
+		vi.spyOn(plugin, 'caldav', 'get').mockReturnValue({ syncNow, sourceStatus: () => undefined } as unknown as CalDavSync);
+		const username = '8613812345678';
+		const discover = vi.spyOn(plugin, 'discoverCalendars').mockResolvedValue({ username, calendars: [{ url: HOME, name: '家庭' }] });
+		const tab = new LexDaysSettingTab(app, plugin);
+		tab.selectTab('connect');
+		const open = () => openPage(renderDefs((tab.getSettingDefinitions() as unknown as Def[]).filter((d) => d.type === 'group')).page(existing ? ACC : 'add-icloud'));
+		const p = open();
+		fill(p);
+		const fail = vi.fn(async () => { throw new Error('synthetic'); });
+		if (phase === 'write') vi.mocked(plugin.saveData).mockImplementationOnce(fail);
+		else Object.assign(plugin, { index: { refreshStorageSettings: fail } });
+		await press(p.find('连接', 'button'));
+		expect(fail).toHaveBeenCalledOnce();
+		const memory = structuredClone(plugin.settings.caldav.accounts);
+		await plugin.loadSettings();
+		expect(plugin.settings.caldav.accounts).toEqual(memory);
+		if (phase === 'write') {
+			expect(memory).toEqual(existing ? [old] : []);
+			expect(store.accountPassword(old)).toBe(existing ? 'original' : null);
+			expect(p.row('连接').descEl.textContent).toBe('无法保存日历账号，请重试');
+			expect(p.find('App 专用密码', 'input').value).toBe(password);
+			expect(closePage).not.toHaveBeenCalled();
+			expect(syncNow).not.toHaveBeenCalled();
+			await press(p.find('连接', 'button'));
+		} else {
+			expect(p.row('连接').descEl.textContent).not.toContain('无法保存');
+			expect(p.find('App 专用密码', 'input').value).toBe('');
+			if (!existing) await press(open().find('连接', 'button'));
+			expect(discover).toHaveBeenCalledOnce();
+		}
+		await plugin.loadSettings();
+		expect(plugin.settings.caldav.accounts).toHaveLength(1);
+		const saved = plugin.settings.caldav.accounts[0]!;
+		expect(saved.username).toBe(username);
+		const reloaded = new CredentialStore(backend, 'test');
+		expect(reloaded.accountPassword(saved)).toBe(password);
+		expect(reloaded.accountPassword(old)).toBeNull();
+		expect(closePage).toHaveBeenCalledTimes(existing ? 0 : 1);
+		expect(syncNow).toHaveBeenCalledOnce();
+	});
+
+	it.each(['credential', 'settings'])('同一账号换密码时 %s 写入失败，恢复旧密码，保留草稿可重试', async (phase) => {
+		const { host, account } = makeHost();
+		const original = 'orig-test-pass-word';
+		host.setPassword(account(), original);
+		const p = accountTab(host);
+		fill(p, account().username);
+		if (phase === 'credential') {
+			vi.spyOn(host, 'setPassword').mockImplementationOnce((a, pw) => {
+				host.secrets.setAccountPassword(a, pw);
+				throw new Error('synthetic');
+			});
+		} else vi.mocked(host.save).mockRejectedValueOnce(new Error('synthetic'));
+		await press(p.find('连接', 'button'));
+		expect(host.getPassword(account())).toBe(original);
+		expect(p.find('App 专用密码', 'input').value).toBe(password);
+		expect(p.row('连接').descEl.textContent).toBe('无法保存日历账号，请重试');
+		expect(host.syncNow).not.toHaveBeenCalled();
+		await press(p.find('连接', 'button'));
+		expect(host.getPassword(account())).toBe(password);
+		expect(host.syncNow).toHaveBeenCalledOnce();
+	});
+
+	it.each(['back', 'update', 'both'])('保存后 %s 抛错，成功的表单不再接受点击或回车，仍同步且不删凭据', async (phase) => {
+		const { host, settings, account } = makeHost({}, []);
+		const fail = () => { throw new Error('synthetic'); };
+		const back = vi.spyOn(host, 'back');
+		const update = vi.spyOn(host, 'update');
+		if (phase !== 'update') back.mockImplementation(fail);
+		if (phase !== 'back') update.mockImplementation(fail);
+		const p = draw(host);
+		fill(p);
+		const button = p.find('连接', 'button');
+		await press(button);
+		expect(back).toHaveBeenCalledOnce();
+		expect(update).toHaveBeenCalledOnce();
+		expect(button.disabled).toBe(true);
+		expect(p.find('App 专用密码', 'input').value).toBe('');
+		expect(p.find('邮箱或手机号', 'input').value).toBe('');
+		expect(p.row('连接').descEl.textContent).toBe('找到 3 个日历');
+		await press(button);
+		enter(p.find('邮箱或手机号', 'input'));
+		expect(host.discover).toHaveBeenCalledOnce();
+		expect(host.syncNow).toHaveBeenCalledOnce();
+		expect(host.getPassword(account())).toBe(password);
+		expect(settings.accounts).toHaveLength(1);
+		expect(host.state.drafts?.icloud).toBeUndefined();
+		expect(host.state.typed?.['add-icloud']).toBeUndefined();
+	});
+
+	it.each([
+		['手动同步', '切换页签'],
+		['手动同步', '重开设置'],
+		['连接后自动同步', '重开设置'],
+	])('%s期间%s，结束后新挂载的状态行立即恢复可用', async (entry, navigation) => {
+		const { app } = vaultHarness();
+		Object.assign(app, { setting: { closePage: vi.fn() } });
+		const plugin = new LexDaysPlugin(app, {} as PluginManifest);
+		const manual = entry === '手动同步';
+		const account = baseAccount({ calendars: [{ url: WORK, name: '工作', enabled: true, color: 'red' }] });
+		plugin.settings = structuredClone(DEFAULT_SETTINGS);
+		Object.assign(plugin.settings.caldav, { enabled: true, accounts: manual ? [account] : [] });
+		const store = new CredentialStore(memoryBackend(), 'test');
+		if (manual) store.setAccountPassword(account, password);
+		vi.spyOn(plugin, 'credentials', 'get').mockReturnValue(store);
+		vi.spyOn(plugin, 'discoverCalendars').mockResolvedValue({ username: account.username, calendars: account.calendars });
+
+		let finish!: () => void;
+		const pending = new Promise<void>((resolve) => { finish = resolve; });
+		const client = new CalDavClient(mockTransport({}));
+		vi.spyOn(client, 'fetchEvents').mockImplementation(async () => { await pending; return []; });
+		const sync = new CalDavSync({
+			client, settings: () => plugin.settings.caldav, password: (a) => store.accountPassword(a),
+			store: memoryStateStore(), snapshot: () => [],
+		});
+		vi.spyOn(plugin, 'caldav', 'get').mockReturnValue(sync);
+		const syncNow = vi.spyOn(sync, 'syncNow');
+		const tab = new LexDaysSettingTab(app, plugin);
+		const list = () => renderDefs((tab.getSettingDefinitions() as unknown as Def[]).filter((d) => d.type === 'group'));
+		tab.selectTab('connect');
+		const original = list();
+		let clicked: Promise<void> | undefined;
+		if (manual) {
+			clicked = press(original.find('同步状态', 'button'));
+		} else {
+			const add = openPage(original.page('add-icloud'));
+			fill(add, account.username);
+			await press(add.find('连接', 'button'));
+		}
+		expect(sync.syncing).toBe(true);
+		expect(client.fetchEvents).toHaveBeenCalledOnce();
+		const previous = original.row('同步状态');
+		const before = previous.descEl.textContent;
+		Object.assign(previous.settingEl, { isConnected: false });
+		if (navigation === '切换页签') tab.selectTab('look');
+		else tab.hide();
+		tab.selectTab('connect');
+		const current = list();
+		const update = vi.spyOn(tab, 'update');
+		const button = current.find('同步状态', 'button');
+		expect(button.disabled).toBe(true);
+		expect(button.textContent).toBe('同步中…');
+		expect(current.row('同步状态').descEl.textContent).toBe('同步中…');
+
+		finish();
+		expect(syncNow).toHaveBeenCalledOnce();
+		await syncNow.mock.results[0]!.value;
+		await clicked;
+		expect(sync.syncing).toBe(false);
+		expect(sync.lastSync?.ok).toBe(true);
+		expect(button.disabled).toBe(false);
+		expect(button.textContent).toBe('立即同步');
+		expect(current.row('同步状态').descEl.textContent).toMatch(/取回 0 条$/);
+		expect(previous.descEl.textContent).toBe(before);
+		expect(update).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])('同步结束时仅更新仍挂载的状态行（挂载 %s），不重画新开的子页', async (mounted) => {
+		const { host } = makeHost({}, []);
+		const list = connectTab(host);
+		const row = list.row('同步状态');
+		const p = openPage(list.page('add-icloud'));
+		let finish!: (s: SyncSummary) => void;
+		const pending = new Promise<SyncSummary>((resolve) => { finish = resolve; });
+		vi.mocked(host.syncNow).mockReturnValueOnce(pending);
+		fill(p);
+		await press(p.find('连接', 'button'));
+		const updates = host.updates;
+		const before = row.descEl.textContent;
+		Object.assign(row.settingEl, { isConnected: mounted });
+		const summary = { at: new Date().toISOString(), ok: true, pulled: 7, created: 0, updated: 0, deleted: 0, errors: [] };
+		vi.spyOn(host, 'lastSync').mockReturnValue(summary);
+		finish(summary);
+		await pending;
+		await vi.waitFor(() => expect(row.descEl.textContent).toBe(mounted ? syncStatusText(summary, false, false) : before));
+		expect(host.updates).toBe(updates);
+	});
+
+	it('读取日历后等待保存期间仍不可重复提交，保存成功后才首次返回列表', async () => {
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		fill(p);
+		let finish!: () => void;
+		vi.mocked(host.save).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+		const button = p.find('连接', 'button');
+		const done = press(button);
+		await vi.waitFor(() => expect(host.save).toHaveBeenCalledOnce());
+		expect(button.disabled).toBe(true);
+		await press(button);
+		expect(host.discover).toHaveBeenCalledOnce();
+		expect([host.backs, host.updates]).toEqual([0, 0]);
+		finish();
+		await done;
+		expect(host.backs).toBe(1);
+		expect(host.updates).toBeGreaterThan(0);
+	});
+
+	it('用户已主动离开子页，迟到的响应不会保存或关闭其他页面', async () => {
+		const { host } = makeHost({}, []);
+		const p = draw(host);
+		fill(p);
+		const done = press(p.find('连接', 'button'));
+		Object.assign(p.row('连接').settingEl, { isConnected: false });
+		await done;
+		expect(host.save).not.toHaveBeenCalled();
+		expect([host.backs, host.updates]).toEqual([0, 0]);
+	});
+
+	it('重连失败保留原用户名和密码，成功后把密码绑定到通过认证的新用户名', async () => {
+		const { host, account } = makeHost();
+		const old = { ...account() };
+		host.setPassword(old, 'old-secret');
+		const p = accountTab(host);
+		p.find('邮箱或手机号', 'input').change?.(phone);
+		await press(p.find('连接', 'button'));
+		expect(host.discover).not.toHaveBeenCalled();
+		fill(p);
+		vi.mocked(host.discover).mockRejectedValueOnce(new CalDavError('auth', 401))
+			.mockResolvedValueOnce({ username: '13812345678', calendars: [{ url: HOME, name: '家庭' }] });
+		await press(p.find('连接', 'button'));
+		expect(host.save).not.toHaveBeenCalled();
+		expect(host.getPassword(old)).toBe('old-secret');
+		expect(account()).toEqual(old);
+		await press(p.find('连接', 'button'));
+		expect(host.getPassword(old)).toBeNull();
+		expect(account().username).toBe('13812345678');
+		expect(host.getPassword(account())).toBe(password);
+		expect(host.backs).toBe(0);
+	});
+
+	it('设置页 → Basic Auth → 保存 → 重载，只有日历列表和设置都保存成功才返回，后续同步使用成功格式', async () => {
+		vi.stubGlobal('window', { ...window, setTimeout, clearTimeout });
+		const { app } = vaultHarness();
+		const closePage = vi.fn();
+		Object.assign(app, { setting: { closePage } });
+		const plugin = new LexDaysPlugin(app, {} as PluginManifest);
+		await plugin.saveData({ ...DEFAULT_SETTINGS, overdueSince: TODAY, caldav: { enabled: true, accounts: [] } });
+		await plugin.loadSettings();
+		const username = '8613812345678';
+		const header = 'Basic ' + btoa(username + ':' + password);
+		const transport = mockTransport({
+			'PROPFIND https://caldav.icloud.com/.well-known/caldav': (req) => req.headers.Authorization !== header
+				? { status: 401, headers: {}, text: password }
+				: ms('<multistatus xmlns="DAV:"><response><href>/</href><propstat><prop><calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav"><href xmlns="DAV:">/cal/</href></calendar-home-set></prop></propstat></response></multistatus>'),
+			'PROPFIND https://caldav.icloud.com/cal/': ms('<multistatus xmlns="DAV:"><response><href>/cal/home/</href><propstat><prop><resourcetype><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype></prop></propstat></response></multistatus>'),
+			'REPORT https://caldav.icloud.com/cal/home/': { status: 401, headers: {}, text: '' },
+		});
+		const client = new CalDavClient(transport);
+		Object.assign(plugin, { caldavHttp: client });
+		vi.spyOn(plugin, 'credentials', 'get').mockReturnValue(new CredentialStore(memoryBackend(), 'test'));
+		vi.spyOn(plugin, 'caldav', 'get').mockReturnValue({ syncNow: vi.fn(async () => ({})) } as unknown as CalDavSync);
+		const tab = new LexDaysSettingTab(app, plugin);
+		tab.selectTab('connect');
+		const list = () => renderDefs((tab.getSettingDefinitions() as unknown as Def[]).filter((d) => d.type === 'group'));
+		const p = openPage(list().page('add-icloud'));
+		fill(p);
+		const save = vi.spyOn(plugin, 'saveSettings');
+		const update = vi.spyOn(tab, 'update');
+		const done = press(p.find('连接', 'button'));
+		expect(closePage).not.toHaveBeenCalled();
+		expect(save).not.toHaveBeenCalled();
+		await done;
+		expect(save).toHaveBeenCalledOnce();
+		expect(closePage).toHaveBeenCalledOnce();
+		expect(closePage.mock.invocationCallOrder[0]).toBeGreaterThan(save.mock.invocationCallOrder[0]!);
+		expect(update).toHaveBeenCalled();
+		expect(list().headings).toContain('已连接的日历');
+		expect(JSON.stringify(await plugin.loadData())).not.toContain(password);
+		await plugin.loadSettings();
+		const saved = plugin.settings.caldav.accounts[0]!;
+		expect(saved.username).toBe(username);
+		expect(saved.calendars[0]!.url).toBe('https://caldav.icloud.com/cal/home/');
+		expect(plugin.credentials.accountPassword(saved)).toBe(password);
+		expect(plugin.credentials.accountPassword({ ...saved, username: phone })).toBeNull();
+		await expect(client.fetchEvents(saved, plugin.credentials.accountPassword(saved)!, saved.calendars[0]!.url, { from: TODAY, to: TODAY }))
+			.rejects.toMatchObject({ status: 401 });
+		expect(transport.calls).toHaveLength(5);
+		expect(transport.calls.at(-1)!.headers.Authorization).toBe(header);
+		const again = openPage(list().page('add-icloud'));
+		expect(again.find('邮箱或手机号', 'input').value).toBe('');
+		expect(again.find('App 专用密码', 'input').value).toBe('');
 	});
 });
 

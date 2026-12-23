@@ -2,6 +2,8 @@ import { ExportError } from '../../domain/exportPages';
 import { exportDeadline } from './runtime';
 import { fontWeightsMatch } from './styles';
 import { readFlowLayout } from './layout';
+import { localExportAsset } from './assets';
+import { downloadedFontCss } from '../stickers/font';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const URLS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
@@ -33,18 +35,7 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		if (url.startsWith('data:')) return url;
 		let pending = assets.get(url);
 		if (!pending) {
-			pending = (async () => {
-				const abort = new AbortController();
-				const response = await exportDeadline(win!.fetch(url, { signal: abort.signal }), 'ASSET_TIMEOUT', 5000, () => abort.abort());
-				if (!response.ok) throw new ExportError('ASSET_LOAD_FAILED');
-				const blob = await response.blob();
-				return new Promise<string>((resolve, reject) => {
-					const reader = new win!.FileReader();
-					reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new ExportError('ASSET_LOAD_FAILED'));
-					reader.onerror = () => reject(new ExportError('ASSET_LOAD_FAILED'));
-					reader.readAsDataURL(blob);
-				});
-			})();
+			pending = exportDeadline(localExportAsset(url, doc), 'ASSET_TIMEOUT', 5000);
 			assets.set(url, pending);
 		}
 		return pending;
@@ -77,7 +68,15 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		for (const prop of computed) {
 			if (prop.startsWith('--')) continue;
 			const value = layout.get(source)?.get((pseudo ?? '') + prop) ?? computed.getPropertyValue(prop);
-			values.push(`${prop}:${value.includes('url(') ? await inline(value) : value};`);
+			if (!value.includes('url(')) {
+				values.push(`${prop}:${value};`);
+				continue;
+			}
+			try {
+				values.push(`${prop}:${await inline(value)};`);
+			} catch {
+				// Skip external or malformed theme CSS URLs without aborting export or fetching over the network.
+			}
 		}
 		declarations.cssText = values.join('');
 		declarations.setProperty('animation', 'none');
@@ -158,7 +157,8 @@ export async function snapshot(element: HTMLElement): Promise<HTMLElement> {
 		try { rules = sheet.cssRules; } catch { continue; /* Cross-origin theme sheets are covered by computed styles. */ }
 		faces.push(...await fonts(rules, sheet.href || doc.baseURI));
 	}
-	css.textContent = [...new Set(faces), ...pseudoRules].join('\n');
+	const usesKai = [...families].some((list) => list.replace(/["']/g, '').split(',').some((name) => name.trim() === 'LexDays Kai'));
+	css.textContent = [...new Set(faces), usesKai ? downloadedFontCss(doc) : '', ...pseudoRules].join('\n');
 	root.prepend(css, defs);
 	return root;
 }

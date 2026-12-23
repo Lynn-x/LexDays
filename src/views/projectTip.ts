@@ -1,7 +1,7 @@
 // 项目圆点的气泡：鼠标停在圆点上，在圆点正上方浮出所属项目的名字；移开就收。
 // 气泡挂在 body 上、按视口定位，所以不挤周围的字，也不会被格子的 overflow 裁掉。
 // 没用引导的 placePopover：它上下都放不下居中的浮层时会改放到左右，盖住这一行自己的字；这里只上下翻、左右收进视口。
-// 圆点上不放 aria-label、title：Obsidian 会给带 aria-label 的元素再出一层自己的提示，和这个气泡叠成两个（12-05 用户截图）。
+// 圆点上不放 aria-label、title：Obsidian 会给带 aria-label 的元素再出一层自己的提示，和这个气泡叠成两个。
 
 export interface TipAnchor { left: number; top: number; right: number; bottom: number }
 export interface TipSize { width: number; height: number }
@@ -46,30 +46,44 @@ const TIP_GAP = 6;
 export function projectTip(node: HTMLElement, info: ProjectTipInfo) {
 	let cur = info;
 	let tip: HTMLElement | null = null;
+	let observer: MutationObserver | undefined;
 	let timer: number | null = null;
 	const win = () => node.ownerDocument.defaultView ?? window;
 
 	const clearTimer = () => { if (timer !== null) { win().clearTimeout(timer); timer = null; } };
 
-	function show() {
-		clearTimer();
-		if (tip || !node.isConnected) return;
-		const doc = node.ownerDocument;
-		const el = tipElement(doc, cur);
+	function update() {
+		const el = tip;
+		if (!el) return;
+		if (!node.isConnected || !el.isConnected) { hide(); return; }
+		const doc = el.ownerDocument;
 		// 气泡在 body 上，拿不到圆点所在处的缩放倍数和配色，照圆点自己算出来的带过去：底色就是圆点那个颜色
 		const cs = win().getComputedStyle(node);
-		for (const v of ['--lp-k', '--lp-pc']) {
-			const val = cs.getPropertyValue(v).trim();
-			if (val) el.setCssProps({ [v]: val });
+		for (const v of ['--lp-k', '--font-ui-medium', '--lp-pc']) {
+			el.setCssProps({ [v]: cs.getPropertyValue(v).trim() });
 		}
-		doc.body.appendChild(el);
 		const place = placeTip(node.getBoundingClientRect(), { width: el.offsetWidth, height: el.offsetHeight },
 			{ width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight }, TIP_GAP);
 		el.setCssStyles({ left: `${place.left}px`, top: `${place.top}px` });
 		el.setCssProps({ '--lp-ptip-ax': `${place.arrow}px` });
 		el.classList.toggle('is-down', !place.up);
+	}
+
+	function show() {
+		clearTimer();
+		if (tip || !cur.project || !node.isConnected) return;
+		const doc = node.ownerDocument;
+		const el = tipElement(doc, cur);
+		doc.body.appendChild(el);
 		tip = el;
 		node.classList.add('is-open');
+		const view = win();
+		observer = new view.MutationObserver(update);
+		for (let parent: Element | null = node; parent; parent = parent.parentElement) {
+			observer.observe(parent, { attributes: true, attributeFilter: ['class', 'style'], childList: true });
+		}
+		view.addEventListener('resize', update);
+		update();
 		win().requestAnimationFrame(() => el.classList.add('is-on'));
 		doc.addEventListener('scroll', hide, true);
 		doc.addEventListener('keydown', onKey, true);
@@ -80,6 +94,9 @@ export function projectTip(node: HTMLElement, info: ProjectTipInfo) {
 		const el = tip;
 		if (!el) return;
 		tip = null;
+		observer?.disconnect();
+		observer = undefined;
+		win().removeEventListener('resize', update);
 		node.classList.remove('is-open');
 		const doc = el.ownerDocument;
 		doc.removeEventListener('scroll', hide, true);
@@ -119,7 +136,19 @@ export function projectTip(node: HTMLElement, info: ProjectTipInfo) {
 	node.addEventListener('blur', hide);
 
 	return {
-		update(next: ProjectTipInfo) { cur = next; },
+		update(next: ProjectTipInfo) {
+			const previous = cur;
+			cur = next;
+			if (!cur.project) { onLeave(); return; }
+			if (!tip) return;
+			if (previous.tone !== cur.tone) {
+				tip.classList.remove(previous.tone);
+				tip.classList.add(cur.tone);
+			}
+			const name = tip.querySelector('.lp-ptip-n');
+			if (name && name.textContent !== cur.project) name.textContent = cur.project;
+			update();
+		},
 		destroy() {
 			node.removeEventListener('pointerenter', onEnter);
 			node.removeEventListener('pointerleave', onLeave);

@@ -206,14 +206,17 @@ expect(beatLabels).toEqual(['09', '12', '18', '09', '12', '18']);
 		const block = css.slice(css.indexOf('/* 横线（Item 172'), css.indexOf('/* ---------- 五年视图二版'));
 		expect(block).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
 		expect(block).not.toMatch(/border-left:\s*[2-9]/);
-		expect(css).toContain('.lp-tl2-day.is-past :is(.lp-tl2-head, .lp-tl2-chip, .lp-pj-deadline) { opacity: .65;');
+		// 12-23 复核：只淡化栏头里的字，栏头本身不透明（手机上栏头吸顶，整块变淡会透出下面的字）
+		expect(css).toContain('.lp-tl2-day.is-past :is(.lp-tl2-chip, .lp-pj-deadline), .lp-tl2-day.is-past > .lp-tl2-head > * { opacity: .65;');
+		expect(css).not.toMatch(/\.lp-tl2-day\.is-past :is\([^)]*\.lp-tl2-head[^)]*\)[^{]*\{ opacity/);
 		expect(css).toMatch(/\.lp-tl2-day\.is-past:hover :is\([^)]*\)[^{]*\{ opacity: 1; \}/);
 		// 时间轴上的块不整块变透明（会透出格线）：块本身没有 opacity，分类色换成中性灰（底照旧不透明），里面的字去饱和
 		const past = css.split('\n').filter((l) => l.includes('.is-past') && l.includes('.lp-tl2-b'));
 		expect(past.length).toBeGreaterThan(0);
 		for (const l of past) expect(l).not.toMatch(/opacity: \./);
-		expect(css).toContain('.lp-tl2-day.is-past:not(:hover) .lp-tl2-b:not(.is-picked, .is-resizing) { --lp-pc: var(--text-muted);');
-		expect(css).toContain('.lp-tl2-day.is-past .lp-tl2-b > :is(.lp-tl2-in, input) { filter: grayscale(1) opacity(.75); }');
+		// 专注实测保留分类色，普通日程和待办仍然变淡。
+		expect(css).toContain('.lp-tl2-day.is-past:not(:hover) .lp-tl2-b:not(.is-picked, .is-resizing, .lp-actual) { --lp-pc: var(--text-muted);');
+		expect(css).toContain('.lp-tl2-day.is-past .lp-tl2-b:not(.lp-actual) > :is(.lp-tl2-in, input) { filter: grayscale(1) opacity(.75); }');
 		// 今天的栏头不铺底色，只留实心圆
 		expect(css).not.toMatch(/\.lp-tl2-day\.is-today > \.lp-tl2-head[^{]*\{ background/);
 	});
@@ -222,5 +225,57 @@ expect(beatLabels).toEqual(['09', '12', '18', '09', '12', '18']);
 		const html = await renderWeek('- [ ] 写周报\n');
 		const seg = html.slice(html.indexOf('class="lp-seg"'), html.indexOf('</div>', html.indexOf('class="lp-seg"')));
 		expect([...seg.matchAll(/>([^<>]+)<\/span>/g)].map((m) => m[1])).toEqual(['周', '月', '年', '五年', '项目']);
+	});
+
+	it('并排错峰计划名和两种时刻可独立收起，遮住计划的实测仍有完整标题提示', async () => {
+		const html = await renderWeek('## 日程\n- 09:00-09:45 阅读 (实 16:30-17:10)\n- 09:05-09:40 访谈\n- 19:00-20:00 回顾 (实 18:50-20:05)');
+		expect(html).toContain('class="lp-plan-start">09:00 </span>阅读');
+		expect(html).toContain('class="lp-plan-target">· 实 16:30');
+		expect(html).toContain('title="回顾 · 计划 19:00–20:00');
+		const css = readFileSync('src/styles.src.css', 'utf8');
+		expect(css).toMatch(/@container lp-blk \(width < [\d.]+em\) \{ \.lp-plan-target \{ display: none;/);
+		expect(css).toMatch(/@container lp-blk \(width < [\d.]+em\) \{\s*\.lp-plan-hint,[^{}]*\{ display: none;/);
+		expect(css).toContain('.lp-plan:is(.is-picked, .is-resizing)');
+	});
+
+	it('1、2、3 分钟相接的三笔保留精确纵坐标和最小可见高度，横向分开', async () => {
+		const html = await renderWeek('## 日程\n- 20:05-20:30 短专注 (实 20:10-20:11, 20:11-20:13, 20:13-20:16)');
+		const strokes = [...html.matchAll(/<div class="lp-tl2-b lp-sbar [^"]*lp-actual[^"]*lp-visible-ink[^"]*"[^>]*?style="([^"]+)"/g)];
+		expect(strokes).toHaveLength(3);
+		for (const [i, value] of ['0.093%', '0.185%', '0.278%'].entries()) {
+			expect(strokes[i]![1]).toContain('height: ' + value);
+			expect(strokes[i]![1]).toContain('/ 3)');
+		}
+		expect(new Set(strokes.map((m) => /left: ([^;]+)/.exec(m[1]!)?.[1])).size).toBe(3);
+		const css = readFileSync('src/styles.src.css', 'utf8');
+		expect(css).toContain('.lp-visible-ink { min-height: var(--lp-ink-height);');
+		expect(css).toContain('.lp-actual::before { inset: 0;');
+	});
+
+	it('普通短日程和单段专注保留真实时长、横向避让，午夜前一笔不越界', async () => {
+		const html = await renderWeek('## 日程\n- 07:05-07:06 自由专注\n- 07:06-07:08 待办派生 <!-- lexdays-focus:0123456789abcdef0123456789abcdef -->\n- 07:08-07:11 异日单段\n- 23:59-24:00 普通日程');
+		const blocks = [...html.matchAll(/<div class="lp-tl2-b lp-sbar [^"]*lp-visible-ink[^"]*"[^>]*?style="([^"]+)"/g)];
+		expect(blocks).toHaveLength(4);
+		for (const [i, height] of ['0.093%', '0.185%', '0.278%', '0.093%'].entries()) {
+			expect(blocks[i]![1]).toContain('height: ' + height);
+			if (i < 3) expect(blocks[i]![1]).toContain('/ 3)');
+		}
+		expect(blocks[3]![1]).toContain('100% - var(--lp-ink-height)');
+		const css = readFileSync('src/styles.src.css', 'utf8');
+		expect(css).toMatch(/\.lp-sbar\.lp-visible-ink\s*\{[^}]*--lp-ink-height: \.5em/);
+		expect(css).toMatch(/\.lp-sbar\.lp-visible-ink::before\s*\{[^}]*inset-block: 0/);
+	});
+
+	it('同轨实绩不会将计划劈窄，间歇可见，错峰空档内普通日程仍满宽', async () => {
+		const html = await renderWeek('## 日程\n- 09:00-09:45 阅读 (实 16:30-17:10)\n- 10:00-11:30 联调 (实 10:05-10:30, 10:40-11:05)\n- 12:00-13:00 午餐\n- 14:00-15:30 周报 (actual 14:20-16:05)\n');
+		const events = [...html.matchAll(/<div class="(lp-tl2-b lp-sbar [^"]+)"[^>]*?style="([^"]+)"/g)];
+		expect(events.filter((m) => m[1]!.includes('lp-plan'))).toHaveLength(3);
+		expect(events.filter((m) => m[1]!.includes('lp-actual'))).toHaveLength(4);
+		expect(events).toHaveLength(8);
+		for (const m of events) expect(m[2]).toContain('width: calc(100% - 0.4em)');
+		expect(html).toContain('09:00 </span>阅读');
+		expect(html).toContain('实 16:30');
+		expect(html).toContain('计划 14:00–15:30（1h30m） · 实际 14:20–16:05（1h45m）');
+		expect(html).toContain('lp-plan-edge');
 	});
 });

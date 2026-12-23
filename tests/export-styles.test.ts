@@ -101,3 +101,118 @@ describe('日程块样式跟着导出走', () => {
 			host.dispose();
 		});
 });
+
+describe('跨中缝期间与日程层级防遮挡（Item 220）', () => {
+	const css = readFileSync('src/styles.src.css', 'utf8');
+	const ruleBody = (selector: RegExp) => {
+		const m = css.match(new RegExp(`${selector.source}\\s*\\{([^}]+)\\}`));
+		expect(m, `missing rule for ${selector}`).not.toBeNull();
+		return m![1]!;
+	};
+
+	it('周时间轴全天区背景保持透明混合，不得使用不透明纸色遮挡右半页跨中缝色带', () => {
+		const body = ruleBody(/\.lp-tl2-day:where\(:not\(\.lp-tl2-week\)\)\s*>\s*\.lp-tl2-allday/);
+		expect(body).toMatch(/color-mix\(in oklab,\s*var\(--text-normal\)\s*2%,\s*transparent\)/);
+		expect(body).not.toMatch(/--lp-page|--background-primary/);
+	});
+
+	it('跨中缝期间、折痕积墨、文字、内联输入与跨天日程保持严格递增的 z-index 层级', () => {
+		const band = ruleBody(/\.lp-wspan:not\(\.is-blank\)::before,\s*\.lp-span\.lp-hl::before/);
+		const foldInk = ruleBody(/\.lp-wspan\.has-fold::after/);
+		const spanText = ruleBody(/\.lp-wspan span/);
+		const hlText = ruleBody(/\.lp-span\.lp-hl\s*>\s*span/);
+		const pendingInput = ruleBody(/\.lp-wspan\s*>\s*input\[type='text'\]\.lp-pending/);
+		const hlPendingInput = ruleBody(/\.lp-span\.lp-hl\s*>\s*input\[type='text'\]\.lp-pending/);
+		const pendingWrap = ruleBody(/\.lp-pending-wrap/);
+		const pendingBar = ruleBody(/\.lp-pending-bar/);
+		const wideSched = ruleBody(/\.lp-sched\.lp-sbar\.lp-sbar-wide/);
+
+		const zOf = (body: string) => Number(/\bz-index:\s*(\d+)/.exec(body)?.[1]);
+		expect(zOf(band)).toBe(1);
+		expect(zOf(foldInk)).toBe(1);
+		expect(zOf(wideSched)).toBe(1);
+		expect(zOf(spanText)).toBe(2);
+		expect(zOf(hlText)).toBe(2);
+		expect(zOf(pendingInput)).toBe(3);
+		expect(zOf(hlPendingInput)).toBe(3);
+		expect(zOf(pendingWrap)).toBe(3);
+		expect(zOf(pendingBar)).toBe(3);
+	});
+
+	it('过去日期 .is-past 不对 .lp-tl2-day / .lp-tl2-allday / .lp-wspan 施加 opacity 或 filter', () => {
+		const pastRules = [...css.matchAll(/([^{}]*\.lp-tl2-day\.is-past[^{}]*)\{([^}]+)\}/g)];
+		expect(pastRules.length).toBeGreaterThan(0);
+		for (const [, sel, body] of pastRules) {
+			if (!/\b(opacity|filter)\s*:/.test(body!)) continue;
+			const trimmed = sel!.trim();
+			expect(trimmed).not.toMatch(/\.lp-tl2-day\.is-past(?::hover)?$/);
+			expect(trimmed).not.toMatch(/\.lp-tl2-allday|\.lp-wspan/);
+		}
+	});
+
+	it('跨天期间的 ::before / ::after / 宽标题 span 透传指针事件，让右键命中当天自己的列', () => {
+		expect(ruleBody(/\.lp-wspan:not\(\.is-blank\)::before,\s*\.lp-span\.lp-hl::before/)).toMatch(/pointer-events:\s*none/);
+		expect(ruleBody(/\.lp-wspan\.has-fold::after/)).toMatch(/pointer-events:\s*none/);
+		expect(ruleBody(/\.lp-wspan\.is-wide\s*>\s*span/)).toMatch(/pointer-events:\s*none/);
+	});
+
+	it('周八格跨天日程 .lp-sbar-wide 直接取跨格总宽并沿用内部省略，不再 overflow: visible 飞出', () => {
+		const wide = ruleBody(/\.lp-sched\.lp-sbar\.lp-sbar-wide/);
+		expect(wide).toMatch(/box-sizing:\s*border-box/);
+		expect(wide).toMatch(/width:\s*calc\(100%\s*\+\s*var\(--lp-ext\)\)/);
+		expect(wide).not.toMatch(/overflow:\s*visible/);
+		expect(css).not.toMatch(/\.lp-sched\.lp-sbar\.lp-sbar-wide::before\s*\{/);
+		expect(css).not.toMatch(/\.lp-sched\.lp-sbar\.lp-sbar-wide\s+\.t\s*\{[^}]*overflow:\s*visible/);
+	});
+
+	it('导出舞台保留月视图荧光笔外层 overflow: visible，仅裁内层文字，并锁住跨天日程 .lp-mbar / .lp-sbar-wide 防溢出', () => {
+		const hlSpan = ruleBody(/\.lp-span\.lp-hl\s*>\s*span/);
+		expect(hlSpan).toMatch(/display:\s*inline-block/);
+		expect(hlSpan).toMatch(/max-width:\s*100%/);
+		expect(hlSpan).toMatch(/overflow:\s*hidden/);
+		expect(hlSpan).toMatch(/text-overflow:\s*ellipsis/);
+
+		expect(css).not.toMatch(/\.lp-export-stage\s+\.lp-span,/);
+		const guard = ruleBody(/\.lp-export-stage\s+\.lp-tl2-in,\s*[\s\S]*?\.lp-export-stage\s+\.lp-sbar-wide\s+\.t/);
+		expect(guard).toMatch(/overflow:\s*hidden\s*!important/);
+		expect(css).toContain('.lp-export-stage .lp-span:not(.lp-hl),');
+		expect(css).toContain('.lp-export-stage .lp-span.lp-hl > span,');
+		expect(css).toContain('.lp-export-stage .lp-mbar,');
+		expect(css).toContain('.lp-export-stage .lp-mbar .t,');
+		expect(css).toContain('.lp-export-stage .lp-sbar-wide,');
+	});
+
+	it('拖选新建期间跨中缝延伸类按 --lp-fold 对接，且 DayCell 仅在首格放输入框、跨排新排起点放只读预览、同排后续格不重复文字', () => {
+		expect(ruleBody(/\.lp-wspan\.is-new\.is-fold-l/)).toMatch(/--lp-x0:\s*calc\(var\(--lp-fold\)\s*\/\s*-2\)/);
+		expect(ruleBody(/\.lp-wspan\.is-new\.is-fold-r/)).toMatch(/--lp-x1:\s*calc\(var\(--lp-fold\)\s*\/\s*-2\)/);
+		const previewWrap = ruleBody(/\.lp-pending-wrap\.is-preview/);
+		expect(previewWrap).toMatch(/width:\s*100%/);
+		expect(previewWrap).toMatch(/overflow:\s*hidden/);
+		const previewSpan = ruleBody(/\.lp-pending-wrap\.is-preview\s*>\s*span/);
+		expect(previewSpan).toMatch(/white-space:\s*nowrap/);
+		expect(previewSpan).toMatch(/overflow:\s*hidden/);
+		expect(previewSpan).toMatch(/text-overflow:\s*ellipsis/);
+		expect(previewSpan).toMatch(/pointer-events:\s*none/);
+
+		const dayCell = readFileSync('src/views/planner/DayCell.svelte', 'utf8');
+		const pendingBranch = dayCell.match(/\{#if day\.date === ds\[0\]\}([\s\S]*?)\{\/if\}/);
+		expect(pendingBranch, 'missing pending day branch in DayCell.svelte').not.toBeNull();
+		const [firstBranch, previewBranch, extraBranch] = pendingBranch![1]!.split(/\{:else\b/);
+		expect(firstBranch).toContain('<PendingInput');
+		expect(firstBranch).toContain('pendingSpanWidth');
+		expect(previewBranch).toMatch(/^\s*if pendingSeg\?\.isSegStart\}/);
+		expect(previewBranch).toContain('lp-pending-wrap is-preview');
+		expect(previewBranch).toContain('style:width={pendingSpanWidth(pendingSeg)}');
+		expect(previewBranch).toContain('pending.value');
+		expect(extraBranch).toBeUndefined();
+		expect(dayCell.match(/pending\.value/g)).toHaveLength(1);
+		expect(dayCell).toContain('class:is-fold-l=');
+		expect(dayCell).toContain('class:is-fold-r=');
+		expect(dayCell).toContain('WEEK_GRID_LAYOUT');
+
+		const timeline = readFileSync('src/views/planner/WeekTimeline.svelte', 'utf8');
+		expect(timeline).toContain('WEEK_TIMELINE_LAYOUT');
+		const planner = readFileSync('src/views/planner/Planner.svelte', 'utf8');
+		expect(planner).toContain('WEEK_GRID_LAYOUT');
+	});
+});

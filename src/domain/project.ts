@@ -2,10 +2,10 @@
 // 个人手账不考核：进度比时间慢不算「落后」，输出里没有这个字段；只有「过了截止日还在进行中」算超期。
 import type { Lang } from '../i18n';
 import { addDays, diffDays } from './dates';
-import { frontmatterEnd, insertUnderHeading, joinLines, parseFileTasks, parseHeading, sectionEnd, splitLines } from './note';
-import { propertyValue } from './properties';
+import { appendToSection, noteLines, scanNote, splitBom, splitLines, syntaxLine, tasksInNote, THEMATIC_BREAK_RE, type NoteStructure } from './note';
+import { propertyValue, scalarProperty } from './properties';
 import type { Schedule } from './schedule';
-import { isOpen, locateLine, newTaskLine, setDue } from './task';
+import { isOpen, linkDate, locateLine, newTaskLine, setDue } from './task';
 import { toMinutes } from './timeline';
 
 export type ProjectStatus = 'active' | 'paused' | 'done';
@@ -17,10 +17,62 @@ export function isProjectType(value: unknown): boolean {
 	return v === '项目' || v === 'project';
 }
 
+/** 旧主页可以一直没有 type。曾依赖显式项目类型的来源不能降级为路径匹配。 */
+export function matchesProjectType(content: string | string[], typed: boolean): boolean {
+	const field = scalarProperty(content, 'type');
+	return field ? field.simple && isProjectType(field.value) : !typed;
+}
+
 /** 模板不是项目（「项目主页模板」也写着 type: 项目）：模板文件夹里的和名字带「模板」的都跳过 */
 export function isTemplatePath(path: string): boolean {
 	const name = path.split('/').pop() ?? path;
 	return /(^|\/)[^/]*(模板|template)[^/]*\//i.test(path) || /模板|template/i.test(name);
+}
+
+export interface ProjectLocation {
+	layout: 'flat' | 'folder' | 'external';
+	archived: boolean;
+	/** 修改设置后仍按旧归档目录还原，不移进当前项目目录。 */
+	archiveRoot?: string;
+}
+
+/** 固定的存储目录，切换界面语言不改变已有项目的位置。 */
+export const PROJECT_ARCHIVE_FOLDER = '归档';
+
+/** 目录外只认显式类型。旧归档仍按原来的两种布局识别，附件不能成为活动项目。 */
+function legacyLocation(path: string, type: unknown): ProjectLocation | null {
+	if (!isProjectType(type)) return null;
+	const parts = path.slice(0, -3).split('/');
+	const name = parts.pop()!;
+	const archive = parts.lastIndexOf(PROJECT_ARCHIVE_FOLDER);
+	if (archive < 0) return { layout: 'external', archived: false };
+	const archiveRoot = parts.slice(0, archive).join('/');
+	if (parts.length === archive + 1) return { layout: 'flat', archived: true, archiveRoot };
+	if (parts.length === archive + 2 && parts[archive + 1]!.toLowerCase() === name.toLowerCase()) {
+		return { layout: 'folder', archived: true, archiveRoot };
+	}
+	return null;
+}
+
+/** 项目与归档目录都只认直属笔记和一层同名主页。目录以外仍认旧的 type 属性。 */
+export function projectLocation(path: string, root: string, type?: unknown): ProjectLocation | null {
+	if (!/\.md$/i.test(path) || isTemplatePath(path)) return null;
+	const prefix = root ? root + '/' : '';
+	if (!path.startsWith(prefix)) return legacyLocation(path, type);
+	const parts = path.slice(prefix.length, -3).split('/');
+	const name = parts.pop()!;
+	const archived = parts[0] === PROJECT_ARCHIVE_FOLDER;
+	if (archived) parts.shift();
+	// 根目录也可能同时存着日记等普通笔记，不能把它们全当成项目。
+	if (!parts.length) return root || archived || isProjectType(type) ? { layout: 'flat', archived } : null;
+	if (parts.length === 1 && parts[0]!.toLowerCase() === name.toLowerCase()) return { layout: 'folder', archived };
+	// 旧根也可能叫「归档」。当前布局不匹配时，按最后一个归档目录核对类型和布局。
+	const legacy = legacyLocation(path, type);
+	return !root || legacy?.archived ? legacy : null;
+}
+
+export function projectNotePath(root: string, name: string, subfolder: boolean): string {
+	return [root, subfolder ? name : '', name + '.md'].filter(Boolean).join('/');
 }
 
 const PAUSED = ['暂停', 'paused', 'on hold', 'on-hold'];
@@ -71,15 +123,12 @@ export function noteLang(type: unknown, fallback: Lang): Lang {
 const MILESTONE_NAMES = ['里程碑', 'milestones', 'milestone'];
 
 /** 任意级标题，去掉开头的表情和空格后是「里程碑 / Milestones / Milestone」 */
-export function milestoneRanges(lines: string[]): { start: number; end: number }[] {
+export function milestoneRanges(source: string[] | NoteStructure): { start: number; end: number }[] {
+	const note = Array.isArray(source) ? scanNote(source) : source;
 	const out: { start: number; end: number }[] = [];
-	let fence = false;
-	for (let i = frontmatterEnd(lines); i < lines.length; i++) {
-		const l = lines[i] ?? '';
-		if (/^\s*(```|~~~)/.test(l)) fence = !fence;
-		if (fence) continue;
-		const h = parseHeading(l);
-		if (h && MILESTONE_NAMES.includes(h.text.replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase())) out.push({ start: i, end: sectionEnd(lines, i) });
+	for (const [start, h] of note.headingAt) {
+		if (note.skip.has(start)) continue;
+		if (MILESTONE_NAMES.includes(h.text.replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase())) out.push({ start, end: h.end });
 	}
 	return out;
 }
@@ -89,19 +138,33 @@ export function inMilestones(ranges: { start: number; end: number }[], line: num
 }
 
 export function milestonesOf(content: string) {
-	const ranges = milestoneRanges(splitLines(content).lines);
-	return parseFileTasks(content).filter((task) => inMilestones(ranges, task.line));
+	const note = scanNote(splitLines(content).lines);
+	const ranges = milestoneRanges(note);
+	return tasksInNote(note).filter((task) => inMilestones(ranges, task.line));
 }
 
 /** 加一条里程碑：写在已有的里程碑标题下最后；没有这个标题就在文末补上（按笔记语言） */
-export function withMilestone(content: string, text: string, date: string | undefined, lang: Lang): string | null {
+export function withMilestone(content: string, text: string, date: string | undefined, lang: Lang, skipHeadings: string[] = []): string | null {
 	const name = text.replace(/[\r\n]+/g, ' ').trim();
 	if (!name) return null;
 	let line = newTaskLine(name);
 	if (date) line = setDue(line, date) ?? line;
-	const { lines } = splitLines(content);
-	const first = milestoneRanges(lines)[0];
-	return insertUnderHeading(content, first ? lines[first.start]! : lang === 'zh' ? '## 里程碑' : '## Milestones', [line]);
+	const note = scanNote(splitLines(content).lines, skipHeadings);
+	const first = milestoneRanges(note)[0];
+	const h = first && note.headingAt.get(first.start);
+	if (!h && note.openBlock) return null;
+	// 私有子节占到节尾时，在该子节之前插入，不能借同名标题重新定位。
+	const section = h && { ...h };
+	if (section) {
+		for (const at of note.headingAt.keys()) {
+			if (at >= section.end) break;
+			if (at >= section.body && note.skip.has(at)) { section.end = at; break; }
+		}
+	}
+	const next = appendToSection(content, section, lang === 'zh' ? '## 里程碑' : '## Milestones', [line]);
+	const check = scanNote(splitLines(next.content).lines, skipHeadings);
+	return inMilestones(milestoneRanges(check), next.line)
+		&& tasksInNote(check).some((task) => task.line === next.line && task.raw === line) ? next.content : null;
 }
 
 // ---------- 终点那句话 ----------
@@ -121,38 +184,36 @@ const GOAL_NAMES = ['定位', '目标', '终点', '愿景', 'goal'];
 const unquote = (l: string) => l.replace(/^\s*>\s?/, '');
 
 /** 标题是「定位 / 目标 / 终点 / 愿景 / Goal」的提示框里的正文；没有就取属性区之后第一段正文 */
-export function goalOf(content: string): Goal {
-	const { lines } = splitLines(content);
-	const from = frontmatterEnd(lines);
+export function goalOf(content: string | NoteStructure): Goal {
+	const { lines, from, hidden: skip, headingAt } = typeof content === 'string' ? scanNote(splitLines(content).lines) : content;
 	const pick = (rows: number[]): Goal => {
-		const body = rows.filter((i) => unquote(lines[i]!).trim());
+		const body = rows.filter((i) => {
+			const text = unquote(syntaxLine(lines, i));
+			return text.trim() && !THEMATIC_BREAK_RE.test(text);
+		});
 		if (!body.length) return NO_GOAL;
-		return { text: body.map((i) => unquote(lines[i]!).trim()).join(' '), line: body[0]!, raw: lines[body[0]!]!, editable: body.length === 1 };
+		return { text: body.map((i) => unquote(syntaxLine(lines, i)).trim()).join(' '), line: body[0]!, raw: lines[body[0]!]!, editable: body.length === 1 };
 	};
-	let fence = false;
 	for (let i = from; i < lines.length; i++) {
-		const l = lines[i] ?? '';
-		if (/^\s*(```|~~~)/.test(l)) fence = !fence;
-		const m = fence ? null : CALLOUT_RE.exec(l);
+		const m = skip.has(i) ? null : CALLOUT_RE.exec(syntaxLine(lines, i));
 		if (!m || !GOAL_NAMES.includes(m[1]!.trim().toLowerCase())) continue;
 		const rows: number[] = [];
 		for (let j = i + 1; j < lines.length && /^\s*>/.test(lines[j] ?? ''); j++) rows.push(j);
 		const goal = pick(rows);
 		if (goal.text) return goal;
 	}
-	fence = false;
 	for (let i = from; i < lines.length; i++) {
-		const l = lines[i] ?? '';
-		if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
-		if (fence || !l.trim() || parseHeading(l)) continue;
+		const l = syntaxLine(lines, i);
+		if (skip.has(i) || !l.trim() || headingAt.has(i)) continue;
 		// 别的提示框整块跳过；列表、表格、注释、分隔线不是正文
 		if (CALLOUT_RE.test(l)) { while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1] ?? '')) i++; continue; }
-		if (/^\s*([-*+]\s|\d+[.)]\s|\||<!--|---+\s*$|\*\*\*+\s*$)/.test(l)) continue;
+		if (THEMATIC_BREAK_RE.test(unquote(l)) || /^\s*([-*+]\s|\d+[.)]\s|\||<!--)/.test(l)) continue;
 		const quote = /^\s*>/.test(l);
 		const rows = [i];
 		for (let j = i + 1; j < lines.length; j++) {
 			const n = lines[j] ?? '';
-			if (!n.trim() || parseHeading(n) || /^\s*(```|~~~|[-*+]\s|\d+[.)]\s|\|)/.test(n) || /^\s*>/.test(n) !== quote) break;
+			if (!n.trim() || skip.has(j) || headingAt.has(j) || THEMATIC_BREAK_RE.test(unquote(n))
+				|| /^\s*([-*+]\s|\d+[.)]\s|\|)/.test(n) || /^\s*>/.test(n) !== quote) break;
 			rows.push(j);
 		}
 		return pick(rows);
@@ -166,29 +227,39 @@ export function goalOf(content: string): Goal {
  */
 export function withGoal(content: string, expected: { line: number; raw: string } | null, text: string): string | null {
 	const one = text.replace(/[\r\n]+/g, ' ').trim();
-	const { lines, eol } = splitLines(content);
-	const now = goalOf(content);
+	const { bom, body } = splitBom(content);
+	const { lines, splice } = noteLines(body);
+	const note = scanNote(bom ? splitLines(content).lines : lines);
+	if (note.openBlock === 'frontmatter') return null;
+	const now = goalOf(note);
 	if (!expected || expected.line < 0) {
 		if (now.text) return null;
 		if (!one) return content;
-		const end = frontmatterEnd(lines);
+		const end = note.from;
 		const pos = end > 0 && lines[end] === '' ? end + 1 : end;
-		lines.splice(pos, 0, one, ...(lines[pos] === '' || lines[pos] === undefined ? [] : ['']));
-		return joinLines(lines, eol);
+		return bom + splice(pos, 0, lines[pos] ? [one, ''] : [one]);
 	}
-	const at = locateLine(lines, expected.line, expected.raw);
+	const at = locateLine(note.lines, expected.line, expected.raw);
 	if (at < 0 || !now.editable || now.line !== at) return null;
 	const prefix = /^\s*>\s?/.exec(lines[at]!)?.[0] ?? '';
-	if (one || prefix) lines[at] = (prefix + one).trimEnd();
-	else lines.splice(at, lines[at + 1] === '' ? 2 : 1);
-	return joinLines(lines, eol);
+	return bom + (one || prefix ? splice(at, 1, [(prefix + one).trimEnd()]) : splice(at, lines[at + 1] === '' ? 2 : 1));
 }
 
 // ---------- 新建 ----------
 
-/** 文件名里不能有的字符去掉 */
-export function cleanProjectName(raw: string): string {
+function projectFileName(raw: string): string {
 	return raw.replace(/[\\/:*?"<>|[\]#^]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
+}
+
+/** 日期双链保留给排期，原输入和清理后的文件名都要核对。 */
+export function isDateProjectName(raw: string): boolean {
+	const target = raw.split(/[|#]/)[0]!;
+	const base = target.split(/[\\/]/).pop()!;
+	return !!(linkDate(base) || linkDate(projectFileName(base)) || linkDate(projectFileName(raw)));
+}
+
+export function cleanProjectName(raw: string): string {
+	return isDateProjectName(raw) ? '' : projectFileName(raw);
 }
 
 export function projectTemplate(lang: Lang, opts: { tag?: string } = {}): string {

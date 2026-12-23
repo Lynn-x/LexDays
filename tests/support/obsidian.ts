@@ -39,13 +39,17 @@ export class TFolder {
 export class Events {
 	private listeners = new Map<string, (() => void)[]>();
 	on(name: string, fn: () => void) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), fn]); return { name, fn }; }
-	trigger(name: string) { for (const fn of this.listeners.get(name) ?? []) fn(); }
+	trigger(name: string, ...args: unknown[]) { for (const fn of this.listeners.get(name) ?? []) Reflect.apply(fn, undefined, args); }
 	offref(ref: { name: string; fn: () => void }) { this.listeners.set(ref.name, (this.listeners.get(ref.name) ?? []).filter((f) => f !== ref.fn)); }
 }
 export class Plugin {
+	addChild = vi.fn((child: Plugin) => child);
+	removeChild = vi.fn();
 	registerEvent = vi.fn();
+	registerDomEvent = vi.fn();
 	registerView = vi.fn();
 	registerHoverLinkSource = vi.fn();
+	registerEditorSuggest = vi.fn();
 	addSettingTab = vi.fn();
 	addRibbonIcon = vi.fn();
 	addCommand = vi.fn((command) => command);
@@ -61,6 +65,12 @@ export class PluginSettingTab {
 	update() { this.updates++; }
 }
 export class AbstractInputSuggest {}
+export class EditorSuggest<_T> {
+	limit = 100;
+	context: unknown = null;
+	constructor(public app: App) {}
+	close(): void {}
+}
 export class ItemView {
 	contentEl = new MockElement('div');
 	constructor(public leaf?: unknown) {}
@@ -127,6 +137,7 @@ export class MockElement {
 	}
 	hide(): void { this.hidden = true; }
 	show(): void { this.hidden = false; }
+	toggle(show: boolean): void { this.hidden = !show; }
 	empty(): void { this.children = []; this.textContent = ''; this.innerHTML = ''; }
 	remove(): void {}
 	focus(): void {}
@@ -375,6 +386,27 @@ export function vaultHarness() {
 	const openFile = vi.fn(async (_file: unknown) => {});
 	const getLeaf = vi.fn((_newLeaf?: boolean) => ({ openFile }));
 	const plugins = vi.fn((_id: string): { settings: Record<string, unknown> } | null => null);
+	const renameFile = vi.fn(async (entry: TFile | TFolder, to: string) => {
+		const from = entry.path;
+		const parent = (path: string) => entries.get(path.split('/').slice(0, -1).join('/'));
+		const before = parent(from), after = parent(to);
+		if (entries.get(from) !== entry || entries.has(to) || !(before instanceof TFolder) || !(after instanceof TFolder)) {
+			throw new Error(`Invalid move: ${from} → ${to}`);
+		}
+		before.children = before.children.filter((child) => child !== entry);
+		after.children.push(entry);
+		for (const [old, item] of [...entries]) {
+			if (old !== from && !old.startsWith(from + '/')) continue;
+			entries.delete(old);
+			item.path = to + old.slice(from.length);
+			entries.set(item.path, item);
+			if (item instanceof TFile) {
+				item.basename = item.path.split('/').pop()!.replace(/\.[^.]+$/, '');
+				contents.set(item.path, contents.get(old)!);
+				contents.delete(old);
+			}
+		}
+	});
 	const rawApp = {
 		internalPlugins: { getPluginById: () => core }, plugins: { getPlugin: plugins },
 		metadataCache: { getFileCache: cache, fileToLinktext, on: vi.fn() },
@@ -388,6 +420,7 @@ export function vaultHarness() {
 			process: async (file: TFile, fn: (content: string) => string) => { contents.set(file.path, fn(contents.get(file.path)!)); },
 		},
 		fileManager: {
+			renameFile,
 			processFrontMatter: async (file: TFile, fn: (fm: Record<string, unknown>) => void) => {
 				const content = contents.get(file.path)!;
 				const fm = frontmatter(content);
@@ -395,7 +428,12 @@ export function vaultHarness() {
 				const body = content.startsWith('---\n') ? content.slice(content.indexOf('\n---', 4) + 5) : content;
 				contents.set(file.path, ['---', ...Object.entries(fm).map(([k, v]) => `${k}: ${JSON.stringify(v)}`), '---', body].join('\n'));
 			},
-			trashFile: async (file: TFile) => { entries.delete(file.path); contents.delete(file.path); },
+			trashFile: async (file: TFile) => {
+				const dir = entries.get(file.path.split('/').slice(0, -1).join('/'));
+				if (dir instanceof TFolder) dir.children = dir.children.filter((entry) => entry !== file);
+				entries.delete(file.path);
+				contents.delete(file.path);
+			},
 		},
 	};
 	return { app: rawApp as unknown as App, rawApp, add, contents, core, cachedRead, cache, fileToLinktext, openFile, getLeaf, plugins, layoutCallbacks };

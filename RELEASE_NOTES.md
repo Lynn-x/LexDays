@@ -1,5 +1,49 @@
 # Release notes / 版本说明
 
+## LexDays 1.5.0
+
+### 中文
+
+- **照片贴纸** 从日记里选照片，或一次导入多张照片，按拍摄日期贴进手账。可以抠图、调大小、在边上写字，也可以在「贴纸」页按月翻看。
+- **书影音** 搜书名、片名、专辑名，或粘贴豆瓣、小宇宙链接，把作品和封面存进笔记库。书架有四种样式可选。记下读完、看完或听完的日期，周、月、年视图里就能看到小封面。桌面月历把封面放在日期旁，放不下时优先显示日期、农历和心情。
+- **专注计时** 从待办或日程开始计时，也可以直接开始自由专注。支持正计时和倒计时。结束后，在周时间轴上对照原来的安排和实际用时。
+- **每周回顾** 「本周重点」下方可以看周记里的「本周总结」，点开就能回到周记。总结里的粗体和链接也能显示了。想看看以前写过什么，可以在「五年」里选「随便翻一天」。
+- **习惯和重复安排** 可以设成每隔几天打卡，或每周打卡几次。在习惯菜单里选「查看打卡记录」，就能回看每天的打卡情况。待办和日程都能设成每年重复。
+- **项目和待办** 新建项目时可以一起建同名文件夹，归档时能把资料一起收好。在日记以外的笔记里，把日期链接放在待办开头或末尾，就能把待办排到那一天。日记里的链接和句子中间的链接仍然只作引用。
+- **全年计划本 PDF** 把年历、愿望清单、月历和每周计划合成一本，点日期就能跳转。可以带上已有记录，也可以导出空白本，打印出来手写。
+- **手账外观** 手账背景默认跟随 Obsidian 主题。切换浅色和深色主题时，纸张底色也会跟着变。
+- **月视图** 滚动查看更多习惯，停下时会对齐整行。
+- **手机布局** 各页按窄屏重新排过。上下滑动周时间轴时，日期和全天安排会留在顶部。长按钟点区，可以在按住的时段新建日程。「五年」一次看一天，左右滑动就能翻日子。
+- **打开手账** 遇到读不到的笔记，其他笔记仍能正常显示，可以点「重试」重新读取。
+
+在设置的「常规」里可以开启「启动时自动打开手账」。现在也能用手机号连接 iCloud 日历，点 LexVoice 会议日程的标题可以打开对应的会议纪要。需要 Obsidian **1.13.0** 或更新版本。书影音搜索、在线封面和可选贴纸资源的联网说明见[隐私声明](PRIVACY.md)。
+
+### English
+
+- **Photo stickers** Pick photos from daily notes or import several at once and place them by capture date. Cut out the subject, resize a sticker, add a caption along the edge, or browse your stickers by month.
+- **Books, films and music** Search by title or paste a Douban or Xiaoyuzhou link to save an item and its cover in your vault. Choose from four shelf styles. Record when you finished a book, film or album to see its cover in Week, Month and Year. On desktop, Month shows covers next to dates when there’s room.
+- **Focus timer** Start from a task or event, or focus without a task. Use a stopwatch or a countdown, then compare the time you spent with your plan on the weekly timeline.
+- **Weekly review** Find your weekly summary under **Focus**. Select the summary to open your weekly note. Summaries now display bold text and links. In **5 Years**, choose **Random past day** to revisit an old entry.
+- **Habits and repeats** Set a habit for every few days or a number of times per week. Choose **View check-in stats** from the habit menu to see your history. Tasks and events can now repeat yearly.
+- **Projects and tasks** Create a folder with the same name as a new project and archive its files together. Outside daily notes, a date link at the beginning or end of a task can set its date. Links in daily notes or in the middle of a sentence remain references.
+- **Full-year planner PDF** Keep your year, wish list, months and weeks in one PDF with clickable dates. Include your entries or print a blank copy to fill in by hand.
+- **Appearance** The planner background follows your Obsidian theme by default, including when you switch between light and dark mode.
+- **Month** Scroll through more habits and the list settles on a full row.
+- **On phones** Pages have been rearranged for narrow screens. Dates and all-day items stay at the top as you scroll through the hours on the weekly timeline. Long-press a time slot to add an event there. In **5 Years**, swipe to move one day at a time.
+- **Opening the planner** If a note fails to load, the others still appear. Choose **Retry** to load the missing notes again.
+
+You can turn on **Open planner on startup** under **General** in settings. You can also connect to iCloud Calendar with a phone number and open LexVoice meeting notes from the event title. Requires Obsidian **1.13.0** or later. See [Privacy](PRIVACY.md) for details on media searches, online covers and optional sticker downloads.
+
+### SHA-256
+
+<!-- release-sha256:start -->
+```text
+eaca92efec626cb388108bfd6bd60abda9092b05a2140706d92d65e98c24b823  main.js
+6179adcca0dad9073e71dfa8ee31b2191e43122f14a299b8d91dc94b040bf7fd  manifest.json
+06c9449d782c9e67a711b1b7c9f6697d484bcdc02a493e8df7b0074cc55b8a4e  styles.css
+```
+<!-- release-sha256:end -->
+
 ## LexDays 1.4.1
 
 ### 中文

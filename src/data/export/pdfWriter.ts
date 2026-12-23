@@ -1,6 +1,8 @@
 import { ExportError } from '../../domain/exportPages';
 
-export type PdfImage = { jpeg: Uint8Array; width: number; height: number; page?: { width: number; height: number } };
+/** 页内跳转热区：坐标是图片像素（左上角原点），target 是目标页序号（从 0 起）。 */
+export type PdfLink = { x: number; y: number; width: number; height: number; target: number };
+export type PdfImage = { jpeg: Uint8Array; width: number; height: number; page?: { width: number; height: number }; links?: readonly PdfLink[] };
 export const PDF_WIDTH = 841.889764;
 export const PDF_HEIGHT = 595.275591;
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -34,7 +36,14 @@ export function imagePdf(images: readonly PdfImage[]): Uint8Array {
 		const factor = Math.min(page.width / width, page.height / height);
 		const w = width * factor, h = height * factor;
 		const command = encode(`q\n${w.toFixed(5)} 0 0 ${h.toFixed(5)} 0 ${Math.max(0, page.height - h).toFixed(5)} cm\n/Im${i} Do\nQ`);
-		object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /XObject << /Im${i} ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>`);
+		const annots = (image.links ?? [])
+			.filter((link) => Number.isInteger(link.target) && link.target >= 0 && link.target < images.length && link.width > 0 && link.height > 0)
+			.map((link) => {
+				const x1 = link.x * factor, x2 = (link.x + link.width) * factor;
+				const y2 = page.height - link.y * factor, y1 = page.height - (link.y + link.height) * factor;
+				return `<< /Type /Annot /Subtype /Link /Rect [${x1.toFixed(2)} ${y1.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}] /Border [0 0 0] /Dest [${3 + link.target * 3} 0 R /Fit] >>`;
+			});
+		object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /XObject << /Im${i} ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R${annots.length ? ` /Annots [${annots.join(' ')}]` : ''} >>`);
 		object(id + 1, [encode(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, encode('\nendstream')]);
 		object(id + 2, [encode(`<< /Length ${command.length} >>\nstream\n`), command, encode('\nendstream')]);
 	});

@@ -14,14 +14,14 @@ import { Projects } from '../src/data/projects';
 import { categoryOf, cleanCategories, displayTags, extractTags, parseSpanTag, projectCategory } from '../src/domain/category';
 import { addDays } from '../src/domain/dates';
 import { wishSlots } from '../src/domain/my100';
-import { dailySkeleton, parseFileTasks, sectionEntries } from '../src/domain/note';
+import { dailySkeleton, extractWeeklySummary, parseFileTasks, sectionEntries } from '../src/domain/note';
 import { goalOf, milestonesOf, projectTemplate } from '../src/domain/project';
 import { instances, occurrences, parseRecurringSchedules } from '../src/domain/recurringSchedule';
-import { parseRepeat } from '../src/domain/repeat';
+import { parseRepeat, REPEATS } from '../src/domain/repeat';
 import { parseScheduleLine } from '../src/domain/schedule';
 import { parseTaskLine } from '../src/domain/task';
 import { monthSummarySentence } from '../src/domain/year';
-import { MONTHLY_SUMMARY_FALLBACKS, setLang, type Lang } from '../src/i18n';
+import { MONTHLY_SUMMARY_FALLBACKS, WEEKLY_SUMMARY_FALLBACKS, setLang, type Lang } from '../src/i18n';
 import { cleanColorPalette, initialSettings, type LexDaysSettings } from '../src/settings/defaults';
 import { vaultHarness } from './support/obsidian';
 
@@ -58,6 +58,13 @@ const tasksIn = (index: TaskIndex, file: string) => { const out: Task[] = []; in
 beforeEach(() => setLang('zh'));
 
 describe('skill documentation is marked for contract tests', () => {
+	it('lists each menu frequency in the skill and the Markdown reference table', () => {
+		const skill = read('SKILL.md');
+		for (const rule of Object.values(REPEATS)) {
+			expect(skill).toContain('`' + rule + '`');
+			expect(rulesDoc).toContain('| `' + rule + '` |');
+		}
+	});
 	it('contains every example this suite checks', () => {
 		for (const id of ['daily-skeleton', 'daily-note', 'recurring-file', 'inbox', 'project-note', 'project-template', 'span-tags', 'my100',
 			'habit-note', 'weekly-note', 'monthly-note', 'monthly-skeleton', 'source-tags', 'source-tags-wrong', 'not-schedule', 'not-recurring',
@@ -121,7 +128,7 @@ describe('a full vault built from the documented examples', () => {
 		expect(day.summary).toContain('完成 Skill 初稿');
 	});
 
-	it('3. recurring events: five frequencies, until and skipped dates', async () => {
+	it('3. recurring events: six frequencies, until and skipped dates', async () => {
 		const h = await vault();
 		const rows = parseRecurringSchedules(doc('recurring-file'), '日记/重复日程.md');
 		expect(rows.map((r) => [r.schedule.title, r.rule, parseRepeat(r.rule)?.unit, parseRepeat(r.rule)?.every])).toEqual([
@@ -130,6 +137,7 @@ describe('a full vault built from the documented examples', () => {
 			['羽毛球 #生活', 'every week', 'week', 1],
 			['项目复盘 [[LexDays Skill]]', 'every 2 weeks', 'week', 2],
 			['月度账单 #个人', 'every month', 'month', 1],
+			['生日晚餐 #生活', 'every year', 'year', 1],
 		]);
 		const dates = (i: number, from: string, to: string) => [...instances(rows[i]!, from, to)].map((s) => s.date);
 		expect(dates(0, '2026-09-07', '2026-09-09')).toEqual(['2026-09-07', '2026-09-08', '2026-09-09']);
@@ -139,6 +147,7 @@ describe('a full vault built from the documented examples', () => {
 		expect(dates(2, '2026-09-01', '2026-09-30')).toEqual(['2026-09-09', '2026-09-16', '2026-09-23', '2026-09-30']);
 		expect(dates(3, '2026-09-01', '2026-10-15')).toEqual(['2026-09-11', '2026-09-25', '2026-10-09']);
 		expect(dates(4, '2026-09-01', '2026-11-30')).toEqual(['2026-09-15', '2026-10-15', '2026-11-15']);
+		expect(dates(5, '2026-09-01', '2028-12-31')).toEqual(['2026-09-21', '2027-09-21', '2028-09-21']);
 		// A monthly rule anchored on the 31st lands on the last day of shorter months.
 		expect([...occurrences('every month', '2026-01-31', '2026-01-01', '2026-04-30', new Set())]).toEqual(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
 		// Skip lines may be indented with spaces as well as a tab.
@@ -160,6 +169,7 @@ describe('a full vault built from the documented examples', () => {
 			['回复邮件', 'x', '2026-09-07', undefined, '2026-09-07', undefined, undefined, []],
 			['取消场地预订', '-', '2026-09-07', undefined, undefined, '2026-09-07', undefined, []],
 			['每周备份', ' ', '2026-09-07', undefined, undefined, undefined, 'every week', []],
+			['提前预约车辆年检', ' ', '2026-09-07', undefined, undefined, undefined, 'every year', []],
 		]);
 		expect(parseRepeat(tasks[4]!.repeat!)).not.toBeNull();
 		// The trailing project link is shown beside the task, and the category tag becomes its colour.
@@ -188,10 +198,12 @@ describe('a full vault built from the documented examples', () => {
 			['晨读', '每天', '2026-09-01', '2026-12-31', true]]);
 		expect(checkedHabits(h.app, DAILY)).toEqual(['晨读']);
 		expect(sectionEntries(doc('weekly-note'), h.settings.focusHeading).map((e) => [e.text, e.checked])).toEqual([
-			['完成 Skill 契约测试', false], ['准备评审材料', false], ['发出周报', true]]);
-		expect(sectionEntries(doc('monthly-note'), h.settings.goalsHeading).map((e) => e.text)).toEqual(['发布 Skill 初版']);
+			['给薄荷换盆', false], ['整理花架', false], ['播下小葱种子', true]]);
+		expect(extractWeeklySummary(doc('weekly-note'), [h.settings.weeklySummaryHeading, ...WEEKLY_SUMMARY_FALLBACKS]))
+			.toBe('**阳台多了一排新芽。**\n- 小葱已经发芽，薄荷也长出了新叶\n- 下周给小番茄搭个架子');
+		expect(sectionEntries(doc('monthly-note'), h.settings.goalsHeading).map((e) => e.text)).toEqual(['整理阳台花园']);
 		expect(monthSummarySentence(doc('monthly-note'), [h.settings.monthlySummaryHeading, ...MONTHLY_SUMMARY_FALLBACKS]))
-			.toBe('完成 Skill 初稿并通过测试。');
+			.toBe('阳台的花都开了。');
 	});
 });
 

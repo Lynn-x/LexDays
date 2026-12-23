@@ -2,12 +2,12 @@
 import type { Tone } from './colors';
 import { addDays, addMonths, diffDays, toDate, weekStart, ymd } from './dates';
 import { stripInlineMarkdown } from './markdown';
-import type { Schedule } from './schedule';
+import { scheduleMinutes, type Schedule } from './schedule';
 import { isCancelled, isDone, type ParsedTask } from './task';
 import { toMinutes } from './timeline';
 
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
-export type StatsTask = Pick<ParsedTask, 'status' | 'done' | 'time' | 'end'> & { date?: string; noteDate?: string };
+export type StatsTask = Pick<ParsedTask, 'status' | 'done' | 'time' | 'end'> & { date?: string; noteDate?: string; focusRecorded?: boolean };
 export interface ProjectRecords { tasks: readonly StatsTask[]; schedules: readonly Schedule[] }
 export interface ActivityDay { date: string; doneTasks: number; eventCount: number; minutes: number; score: number }
 export interface HeatmapCell extends ActivityDay { level: ActivityLevel }
@@ -61,9 +61,15 @@ export function projectActivity(records: ProjectRecords, today: string, firstDay
 			const day = validDate(date) ? days.get(date) : undefined;
 			if (day) day.doneTasks++;
 		}
-		if (task.time) event(task.date ?? task.noteDate, task.time, task.end);
+		if (task.time && !task.focusRecorded) event(task.date ?? task.noteDate, task.time, task.end);
 	}
-	for (const schedule of records.schedules) event(schedule.date, schedule.start, schedule.end, schedule.endDate, 60);
+	for (const schedule of records.schedules) {
+		if (schedule.focusRecorded) continue;
+		if (schedule.actualRanges?.length) {
+			const day = days.get(schedule.date);
+			if (day) { day.minutes += scheduleMinutes(schedule); day.eventCount++; }
+		} else event(schedule.date, schedule.start, schedule.end, schedule.endDate, 60);
+	}
 	return [...days.values()].map((d) => ({ ...d, score: d.doneTasks + d.eventCount + d.minutes / 60 }));
 }
 

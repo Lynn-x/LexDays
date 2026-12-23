@@ -72,6 +72,13 @@
 
 	function portal(node: HTMLElement, enabled: boolean) {
 		if (enabled && node.ownerDocument?.body) {
+			// A portalled calendar no longer inherits its sticker modal's type scale.
+			const host = root?.closest('.lp-stk-modal');
+			const zoom = host && node.ownerDocument.defaultView?.getComputedStyle(host).getPropertyValue('--lp-k').trim();
+			if (zoom) {
+				node.addClass('lp-stk-calendar');
+				node.setCssProps({ '--lp-k': zoom });
+			}
 			node.ownerDocument.body.appendChild(node);
 		}
 		return {

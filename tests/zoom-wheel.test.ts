@@ -126,12 +126,12 @@ describe('大小变量覆盖全部主视图和侧栏', () => {
 	it('.lp-view 取手账大小，.lp-today 取侧栏大小，字号阶梯在两处按倍数重算', () => {
 		expect(css).toMatch(/\.lp-today \{ --lp-k: var\(--lp-side-zoom, 1\); \}/);
 		expect(css).toMatch(/\.lp-view \{ --lp-k: var\(--lp-main-zoom, 1\); \}/);
-		expect(css).toMatch(/\.lp-today, \.lp-view, \.lp-ptip, \.lp-pj-suggest(?:, \.lp-sub-pop)? \{\s*--lp-fs-1: calc\(var\(--font-ui-medium\) \* var\(--lp-k\)\);/);
+		expect(css).toMatch(/\.lp-today, \.lp-view, \.lp-ptip, \.lp-pj-suggest(?:, \.lp-sub-pop)?, \.lp-stk-pop, \.lp-stk-modal, \.lp-stk-calendar(?:, \.lp-hstat-modal)? \{\s*--lp-fs-1: calc\(var\(--font-ui-medium\) \* var\(--lp-k\)\);/);
 	});
 
 	it('Todo 周/月/项目和 My100 都画在 .lp-view 里', () => {
 		const planner = readFileSync('src/views/planner/Planner.svelte', 'utf8');
-		const root = planner.indexOf('<div class="lp-view">');
+		const root = planner.indexOf('<div class="lp-view"');
 		expect(root).toBeGreaterThan(-1);
 		expect(planner.indexOf('<TodoList', root)).toBeGreaterThan(root);
 		expect(planner.indexOf('<Wishes', root)).toBeGreaterThan(root);

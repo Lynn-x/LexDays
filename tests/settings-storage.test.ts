@@ -17,7 +17,8 @@ import { colorsGroup } from '../src/settings/colors';
 /** 存储页签五组拼成一张清单（顺序照页面自上而下） */
 const dailyGroup = (app: Parameters<typeof storageGroups>[0], settings: Parameters<typeof storageGroups>[1]) =>
 	({ items: (storageGroups(app, settings) as unknown as { items: unknown[] }[]).flatMap((g) => g.items) }) as never;
-import { DEFAULT_SETTINGS, initialSettings, SETTINGS_VERSION } from '../src/settings/defaults';
+import { DEFAULT_SETTINGS, initialSettings, migrateSettings, SETTINGS_VERSION } from '../src/settings/defaults';
+import { PLANNER_VIEW } from '../src/views/PlannerView';
 import { defaultCategories } from '../src/domain/category';
 import { getLang, setLang } from '../src/i18n';
 import { getLanguage, Platform, Plugin, vaultHarness } from './support/obsidian';
@@ -31,6 +32,154 @@ function setup(raw: Record<string, unknown> | null = null) {
 	(plugin as unknown as Plugin).data = raw;
 	return { ...h, plugin };
 }
+
+describe('日期链接的过期起算日', () => {
+	it.each([true, false])('首次运行写一次，隔天重启不变 · 首装 %s', async (fresh) => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T12:00:00') });
+		try {
+			const h = setup(fresh ? null : { ...DEFAULT_SETTINGS, overdueSince: '2026-11-01' });
+			const expected = { overdueSince: fresh ? '2026-12-22' : '2026-11-01', linkOverdueSince: '2026-12-22' };
+			await h.plugin.loadSettings();
+			expect((h.plugin as unknown as Plugin).data).toMatchObject(expected);
+			expect(h.plugin.saveData).toHaveBeenCalledTimes(1);
+			vi.setSystemTime(new Date('2026-12-23T12:00:00'));
+			const restarted = setup((h.plugin as unknown as Plugin).data);
+			await restarted.plugin.loadSettings();
+			expect(restarted.plugin.settings).toMatchObject(expected);
+			expect(restarted.plugin.saveData).not.toHaveBeenCalled();
+		} finally { vi.useRealTimers(); }
+	});
+	it('两台设备先后升级，较早的日期在同步、旧设置覆盖和重启后保留', async () => {
+		const saved = { ...DEFAULT_SETTINGS, overdueSince: '2026-11-01', linkOverdueSince: '2026-12-23' };
+		const local = new Map<string, string>();
+		const device = () => {
+			const h = setup(saved);
+			Object.assign(h.app, { loadLocalStorage: (key: string) => local.get(key),
+				saveLocalStorage: (key: string, value: string) => local.set(key, value) });
+			return h.plugin;
+		};
+		const plugin = device();
+		await plugin.loadSettings();
+		const expected = { ...saved, linkOverdueSince: '2026-12-22' };
+		for (const incoming of [expected, saved, { ...saved, linkOverdueSince: undefined }]) {
+			(plugin as unknown as Plugin).data = incoming;
+			await plugin.onExternalSettingsChange();
+			expect(plugin.settings.linkOverdueSince).toBe('2026-12-22');
+			expect((plugin as unknown as Plugin).data).toMatchObject({ linkOverdueSince: '2026-12-22' });
+		}
+		const restarted = device();
+		await restarted.loadSettings();
+		expect(restarted.settings.linkOverdueSince).toBe('2026-12-22');
+		expect(restarted.saveData).toHaveBeenCalledTimes(1);
+		await restarted.onExternalSettingsChange();
+		expect(restarted.saveData).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('启动时自动打开手账', () => {
+	it('首装和旧设置默认关闭，只有布尔值 true 能开启，切换后重启保留选择', async () => {
+		expect(DEFAULT_SETTINGS.openOnStartup).toBe(false);
+		expect(initialSettings('en', false).openOnStartup).toBe(false);
+		expect(migrateSettings({ version: 6 }).openOnStartup).toBe(false);
+		expect(migrateSettings({ openOnStartup: 'true' }).openOnStartup).toBe(false);
+		const h = setup({ version: SETTINGS_VERSION, defaultView: 'month', overdueSince: '2026-11-28' });
+		await h.plugin.loadSettings();
+		const tab = new LexDaysSettingTab(h.app, h.plugin);
+		expect(tab.getControlValue('openOnStartup')).toBe(false);
+		for (const enabled of [true, false]) {
+			await tab.setControlValue('openOnStartup', enabled);
+			await h.plugin.loadSettings();
+			expect(tab.getControlValue('openOnStartup')).toBe(enabled);
+			expect(h.plugin.settings.defaultView).toBe('month');
+		}
+	});
+
+	it.each([
+		{ stage: '冷启动', enabled: false, restored: 0, opens: 0 },
+		{ stage: '冷启动', enabled: true, restored: 0, opens: 1 },
+		{ stage: '冷启动', enabled: true, restored: 1, opens: 0 },
+		{ stage: '冷启动', enabled: true, restored: 2, opens: 0 },
+		{ stage: '读设置期间恢复布局', enabled: true, restored: 0, opens: 1 },
+		{ stage: '手动重新启用', enabled: true, restored: 0, opens: 0 },
+		{ stage: '手动重新启用', enabled: true, restored: 1, opens: 0 },
+		{ stage: '恢复布局前卸载', enabled: true, restored: 0, opens: 0 },
+	])('$stage，开关 $enabled，恢复 $restored 页 → 打开 $opens 次', async ({ stage, enabled, restored, opens }) => {
+		vi.stubGlobal('window', { setInterval: vi.fn(() => 1) });
+		const h = setup({ version: SETTINGS_VERSION, overdueSince: '2026-11-28', openOnStartup: enabled });
+		const open = vi.spyOn(h.plugin, 'openPlanner');
+		vi.spyOn(h.plugin, 'openToday').mockResolvedValue();
+		const leaf = { setViewState: vi.fn() };
+		const getLeaf = vi.fn(() => leaf), revealLeaf = vi.fn();
+		const planners = Array.from({ length: restored }, () => ({ setViewState: vi.fn() }));
+		const getLeavesOfType = vi.fn((type: string) => type === PLANNER_VIEW ? planners : []);
+		const ws = Object.assign(h.app.workspace, { layoutReady: stage === '手动重新启用', getLeavesOfType, getLeaf, revealLeaf });
+		let immediate: Promise<void> | undefined;
+		ws.onLayoutReady = (cb) => {
+			if (ws.layoutReady) immediate = cb();
+			else h.layoutCallbacks.push(cb);
+		};
+		const loading = h.plugin.onload();
+		if (stage === '读设置期间恢复布局') ws.layoutReady = true;
+		await loading;
+		if (!ws.layoutReady) {
+			expect(getLeavesOfType).not.toHaveBeenCalled();
+			expect(open).not.toHaveBeenCalled();
+			if (stage === '恢复布局前卸载') {
+				vi.stubGlobal('activeDocument', { querySelectorAll: () => [] });
+				h.plugin.onunload();
+			}
+			ws.layoutReady = true;
+			for (const cb of h.layoutCallbacks) await cb();
+		} else await immediate;
+		if (!enabled) expect(getLeavesOfType).not.toHaveBeenCalled();
+		expect(open).toHaveBeenCalledTimes(opens);
+		expect(getLeaf).toHaveBeenCalledTimes(opens);
+		expect(revealLeaf).toHaveBeenCalledTimes(opens);
+		for (const planner of planners) expect(planner.setViewState).not.toHaveBeenCalled();
+		if (opens) {
+			expect(getLeaf).toHaveBeenCalledWith('tab');
+			expect(leaf.setViewState).toHaveBeenCalledExactlyOnceWith({ type: PLANNER_VIEW, active: true, state: {} });
+			expect(revealLeaf).toHaveBeenCalledWith(leaf);
+		}
+	});
+
+	it('启动开页期间卸载再启用，旧实例完成开页后不再切换标签页', async () => {
+		vi.stubGlobal('window', { setInterval: vi.fn(() => 1) });
+		vi.stubGlobal('activeDocument', { querySelectorAll: () => [] });
+		const saved = { version: SETTINGS_VERSION, overdueSince: '2026-11-28', openOnStartup: true };
+		const h = setup(saved);
+		const open = vi.spyOn(h.plugin, 'openPlanner');
+		let finish!: () => void;
+		const pending = new Promise<void>((resolve) => { finish = resolve; });
+		const leaf = { setViewState: vi.fn(() => pending) };
+		const getLeaf = vi.fn(() => leaf), revealLeaf = vi.fn();
+		const ws = Object.assign(h.app.workspace, {
+			layoutReady: false, getLeavesOfType: () => [], getLeaf, revealLeaf,
+			getRightLeaf: () => ({ setViewState: vi.fn() }),
+		});
+		await h.plugin.onload();
+		ws.layoutReady = true;
+		for (const cb of h.layoutCallbacks) await cb();
+		expect(leaf.setViewState).toHaveBeenCalledExactlyOnceWith({ type: PLANNER_VIEW, active: true, state: {} });
+		expect(revealLeaf).not.toHaveBeenCalled();
+
+		h.plugin.onunload();
+		const replacement = new LexDaysPlugin(h.app, {} as PluginManifest);
+		vi.spyOn(replacement, 'loadData').mockResolvedValue(saved);
+		let ready: Promise<void> | undefined;
+		ws.onLayoutReady = (cb) => { ready = cb(); };
+		await replacement.onload();
+		await ready;
+		expect(replacement.settings.openOnStartup).toBe(true);
+		await new LexDaysSettingTab(h.app, replacement).setControlValue('weekStart', '0');
+		expect(revealLeaf).not.toHaveBeenCalled();
+
+		finish();
+		await open.mock.results[0]!.value;
+		expect(getLeaf).toHaveBeenCalledExactlyOnceWith('tab');
+		expect(revealLeaf).not.toHaveBeenCalled();
+	});
+});
 
 describe('首次安装与旧配置迁移', () => {
 	it('升级后周记月记模板默认留空，原生文件选择只推荐 Markdown，保存和清空后都可重载', async () => {
@@ -166,6 +315,18 @@ describe('首次安装与旧配置迁移', () => {
 		expect(h.plugin.settings.weeklyFolder).toBe('我改的周记');
 		expect(h.plugins).not.toHaveBeenCalled();
 	});
+	it('首装在布局就绪前卸载，不再读取第三方周记配置或保存设置', async () => {
+		vi.stubGlobal('activeDocument', { querySelectorAll: () => [] });
+		const h = setup();
+		h.plugins.mockReturnValue({ settings: { weekly: { enabled: true, folder: '原周记' } } });
+		await h.plugin.loadSettings();
+		expect(h.layoutCallbacks).toHaveLength(1);
+		vi.mocked(h.plugin.saveData).mockClear();
+		h.plugin.onunload();
+		for (const cb of h.layoutCallbacks) await cb();
+		expect(h.plugin.saveData).not.toHaveBeenCalled();
+		expect(h.plugins).not.toHaveBeenCalled();
+	});
 	it('首次导入之前已经手填的周记位置不被覆盖', async () => {
 		const h = setup();
 		h.plugins.mockReturnValue({ settings: { weekly: { enabled: true, folder: '外部' } } });
@@ -216,8 +377,8 @@ describe('设置页存储入口', () => {
 		const layout = group.items[0]!;
 		expect(layout.name).toBe(lang === 'zh' ? '目录组织方式' : 'Folder layout');
 		expect(layout.control).toMatchObject({ key: 'folderLayout', options: lang === 'zh'
-			? { nested: '按月→周→日嵌套（推荐）', flat: '平铺（日记与复盘分开）' }
-			: { nested: 'Month → week → day (recommended)', flat: 'Flat (separate daily notes and reviews)' } });
+			? { nested: '按月→周→日嵌套（推荐）', flat: '平铺（日记、周记、月记分开放）' }
+			: { nested: 'Month → week → day (recommended)', flat: 'Flat (daily, weekly, and monthly notes in separate folders)' } });
 		expect(layout.desc).toContain(lang === 'zh' ? '周四所在的月份' : 'month of its Thursday');
 		const folders = group.items.filter((item) => ['weeklyFolder', 'monthlyFolder'].includes(item.control?.key ?? ''));
 		expect(folders.every((item) => item.visible?.() === false)).toBe(true);
@@ -260,8 +421,8 @@ describe('设置页存储入口', () => {
 		expect(h.plugin.settings.skipHeadings).toEqual([]);
 		expect(h.plugin.index.tasksOn('2026-11-30')).toHaveLength(1);
 		const groups = storageGroups(h.app, () => h.plugin.settings) as unknown as { heading: string }[];
-		expect(groups.map((g) => g.heading)).toEqual(['目录结构', '日记', '周记与月记', '习惯与日程', '高级']);
-		expect(groups[4]).toMatchObject({ items: [{ control: { key: 'skipHeadings', type: 'textarea' } }] });
+		expect(groups.map((g) => g.heading)).toEqual(['目录结构', '日记', '周记与月记', '习惯与日程', '书影音', '高级']);
+		expect(groups[5]).toMatchObject({ items: [{ control: { key: 'skipHeadings', type: 'textarea' } }] });
 	});
 	it('中英设置均暴露独立日记模式、模板、月度总结标题，文案不提第三方插件', () => {
 		const h = setup();

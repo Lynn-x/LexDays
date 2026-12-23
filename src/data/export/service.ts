@@ -12,6 +12,7 @@ export function exportErrorMessage(error: unknown): string {
 		if (error.code === 'TOO_TALL_FOR_PNG') return t('内容太长，请选 PDF');
 		if (error.code === 'RANGE_REQUIRES_PDF') return t('选择日期时请用 PDF');
 		if (error.reason) reason = {
+			STICKER_LOAD: t('贴纸未能加载，请稍后重试'),
 			ASSET_TIMEOUT: t('读取图片或字体超时'), IMAGE_LOAD: t('图片加载失败'), IMAGE_TIMEOUT: t('页面生成超时'), IMAGE_RENDER: t('页面生成失败'), IMAGE_SAVE: t('图片无法保存'),
 		}[error.reason];
 		else if (error.code === 'ASSET_LOAD_FAILED') reason = t('无法读取图片或字体');

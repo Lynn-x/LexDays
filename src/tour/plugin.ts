@@ -71,8 +71,13 @@ export function createTourHost(plugin: LexDaysPlugin): TourHost {
 		find: (step) => {
 			const root = step.entry === 'side' ? today()?.contentEl : planner()?.contentEl;
 			if (!root) return [];
-			const all = [...root.querySelectorAll<HTMLElement>(`[data-lp-tour="${step.target}"]`)];
-			if (step.selection === 'today') return all.filter((el) => el.dataset.date === todayYmd()).slice(0, 1);
+			const marks = [...root.querySelectorAll<HTMLElement>(`[data-lp-tour="${step.target}"]`)];
+			// 同一个目标宽窄屏各有一份（视图切换：宽屏是一排页签，窄栏是下拉按钮），只照看得见的那份
+			const shown = marks.filter((el) => !el.getClientRects || el.getClientRects().length > 0);
+			const all = shown.length ? shown : marks;
+			// 窄栏（手机）周视图按天竖排，前三天连起来比一屏还高：只照今天那格
+			const narrow = !!root.classList?.contains('lp-narrow');
+			if (step.selection === 'today' || (step.selection === 'first-three' && narrow)) return all.filter((el) => el.dataset.date === todayYmd()).slice(0, 1);
 			if (step.selection === 'first-three') {
 				const dates = weekDays(todayYmd(), plugin.settings.weekStart).slice(0, 3);
 				const selected = dates.map((date) => all.find((el) => el.dataset.date === date));

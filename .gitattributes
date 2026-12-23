@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.ttf binary
+# Preserve the upstream download bytes, including CRLF and the OFL notice spacing, for SHA-256 verification.
+licenses/LICENSE-u2netp.txt -text whitespace=cr-at-eol
+licenses/OFL-lxgw-wenkai.txt -text whitespace=cr-at-eol,-blank-at-eol

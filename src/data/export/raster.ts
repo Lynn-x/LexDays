@@ -13,9 +13,9 @@ export function exportSvgText(svg: Element, serializer: XMLSerializer): string {
 	return serializer.serializeToString(svg).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (part) => part.length === 2 ? part : '');
 }
 
-export async function canvasBytes(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg'): Promise<Uint8Array> {
+export async function canvasBytes(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality = .95): Promise<Uint8Array> {
 	try {
-		const blob = await exportDeadline(new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new ExportError('RASTER_FAILED', 'IMAGE_SAVE')), type, .95)), 'IMAGE_TIMEOUT');
+		const blob = await exportDeadline(new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new ExportError('RASTER_FAILED', 'IMAGE_SAVE')), type, quality)), 'IMAGE_TIMEOUT');
 		return new Uint8Array(await blob.arrayBuffer());
 	} catch (error) {
 		if (error instanceof ExportError) throw error;

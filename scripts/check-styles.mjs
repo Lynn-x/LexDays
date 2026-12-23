@@ -17,8 +17,9 @@ import path from 'node:path';
 
 const FILE = 'src/styles.src.css';
 const BASELINE = 'scripts/style-baseline.json';
-// 类名是拼出来的（lp-pc-${color} 这类），在代码里搜不到完整的名字
-const DYNAMIC_CLASS = [/^lp-pc-/, /^lp-hv-/, /^lp-pj-lv/];
+// 类名是拼出来的（lp-pc-${color} 这类），在代码里搜不到完整的名字；lp-paper-*、lp-tex-* 由 Style Settings 挂到 body 上；
+// lp-md-k-* / lp-md-stock-* 按书影音类别、lp-md-level-* 按热力格级别拼出（#189）
+const DYNAMIC_CLASS = [/^lp-pc-/, /^lp-hv-/, /^lp-pj-lv/, /^lp-paper-/, /^lp-tex-/, /^lp-md-k-/, /^lp-md-stock-/, /^lp-md-level-/];
 
 const SPACING = /^(padding|margin)(-(top|right|bottom|left|block|inline)(-(start|end))?)?$|^(gap|row-gap|column-gap)$/;
 // 这些属性里的像素是线宽、光圈、投影，不是会裁字的尺寸

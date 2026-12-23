@@ -149,15 +149,18 @@ describe('新手引导状态机', () => {
 		const next = h.runner.next(); await h.advance(145); await next;
 		expect(h.runner.renderState).toMatchObject({ phase: 'step', stepIndex: 3 });
 	});
-	it('连续两次找不到自动结束；零尺寸或持续移动最多等 600ms', async () => {
+	it('连续两次找不到自动结束；零尺寸最多等 1.5 秒；一直在动但看得见就照现状摆卡片，不跳步', async () => {
 		const h = setup(); vi.mocked(h.host.find).mockReturnValue([]);
 		const start = h.runner.start(); await h.advance(270); await start;
 		expect(h.runner.renderState.phase).toBe('done'); expect(h.host.restore).toHaveBeenCalledOnce();
 		const h2 = setup(); h2.setBounds({ x: 0, y: 0, width: 0, height: 0 });
-		const zero = h2.runner.start(); await h2.advance(90); await zero; expect(h2.runner.renderState.phase).toBe('done');
+		const zero = h2.runner.start(); await h2.advance(220); await zero; expect(h2.runner.renderState.phase).toBe('done');
+		// 慢机器上排版没停稳（12-22 审查：电脑很忙时引导跳过了一步）：仍停在第 1 步，卡片和洞都在
 		const h3 = setup(); let x = 0;
 		vi.mocked(h3.target.getBoundingClientRect).mockImplementation(() => ({ left: x++, top: 0, width: 100, height: 100 }) as DOMRect);
-		const moving = h3.runner.start(); await h3.advance(90); await moving; expect(h3.runner.renderState.phase).toBe('done');
+		const moving = h3.runner.start(); await h3.advance(220); await moving;
+		expect(h3.runner.renderState).toMatchObject({ phase: 'step', stepIndex: 0 });
+		expect(h3.runner.renderState.holeRect).not.toBeNull();
 	});
 	it('连续三帧稳定才落洞，滚入视口后重新等待；每个矩形均需稳定', async () => {
 		const h = setup(); h.setBounds({ x: -100, y: 100, width: 100, height: 100 });

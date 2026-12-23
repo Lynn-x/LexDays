@@ -1,5 +1,7 @@
 // 「存储」和「项目」页签的分组（Obsidian 1.13 起的声明式设置：只交清单，Obsidian 用自己的样式画，还能被设置搜索搜到）。
 // 按用户要回答的问题分组：笔记放哪、叫什么名、写在哪个标题下；项目页里哪些图表开着。
+import { travelEnabled } from '../domain/travel';
+import { TRAVEL_AVAILABLE } from '../domain/features';
 import type { App, SettingDefinitionItem, SettingGroupItem, TFile } from 'obsidian';
 import { getLang, recurringFileNames, storageDefaults, t } from '../i18n';
 import { coreDailyNoteSettings, dailyNotePaths, dailyNoteSettings } from '../data/dailyNotes';
@@ -22,7 +24,7 @@ function headingItem(name: string, key: HeadingKey, desc?: string): SettingGroup
 	return { name, desc, control: { type: 'text', key, placeholder: storageDefaults(getLang())[key], validate: notEmpty } };
 }
 
-/** 存储页签的五组：目录结构 → 日记 → 周记与月记 → 习惯与日程 → 高级 */
+/** 存储页签的六组：目录结构 → 日记 → 周记与月记 → 习惯与日程 → 旅行与书影音 → 高级 */
 export function storageGroups(app: App, settings: () => LexDaysSettings): SettingDefinitionItem[] {
 	const independent = () => settings().dailyMode === 'independent' || !coreDailyNoteSettings(app);
 	const flat = () => settings().folderLayout === 'flat';
@@ -30,12 +32,14 @@ export function storageGroups(app: App, settings: () => LexDaysSettings): Settin
 	const habitsShared = () => shared() && settings().habitsInSharedFolder;
 	const daily = dailyNoteSettings(app, settings());
 	const templateDesc = t('留空用默认模板；可用 {{title}}、{{date}}、{{date:YYYY-MM}}、{{week}}、{{month}}、{{year}}');
+	const travel = () => travelEnabled(settings());
+	const media = () => settings().mediaEnabled !== false;
 	const sameAsDaily = t('留空则与日记同目录');
 	return [
 		{ type: 'group', heading: t('目录结构'), items: [
 			{ name: t('目录组织方式'),
 				desc: shared() ? t('已有笔记留在原处') : flat() ? undefined : t('跨月的一周归到周四所在的月份；已有笔记不移动'),
-				control: { type: 'dropdown', key: 'folderLayout', options: { nested: t('按月→周→日嵌套（推荐）'), flat: t('平铺（日记与复盘分开）'), shared: t('按月→周→日，放进一个总文件夹') } } },
+				control: { type: 'dropdown', key: 'folderLayout', options: { nested: t('按月→周→日嵌套（推荐）'), flat: t('平铺（日记、周记、月记分开放）'), shared: t('按月→周→日，放进一个总文件夹') } } },
 			{ name: t('总文件夹'), visible: shared,
 				desc: shared() ? t('新日记示例：{path}', { path: dailyNotePaths(todayYmd(), daily)[0]! }) : undefined,
 				control: { type: 'folder', key: 'sharedFolder', placeholder: DEFAULT_SHARED_FOLDER,
@@ -57,7 +61,7 @@ export function storageGroups(app: App, settings: () => LexDaysSettings): Settin
 			{ name: t('日记模板'), visible: independent, control: { type: 'text', key: 'dailyTemplate' } },
 			noteTagsItem(t('日记默认标签'), 'dailyNoteTags'),
 			headingItem(t('今日总结写在'), 'summaryHeading'),
-			{ name: t('兼容历史总结标题'), desc: t('多个用逗号分隔'), control: { type: 'text', key: 'summaryAliases' } },
+			{ name: t('总结的其他标题'), desc: t('多个用逗号分隔'), control: { type: 'text', key: 'summaryAliases' } },
 			headingItem(t('待办写在'), 'tasksHeading'),
 			headingItem(t('快速笔记写在'), 'notesHeading', t('格式 - HH:mm 内容')),
 		] },
@@ -67,6 +71,7 @@ export function storageGroups(app: App, settings: () => LexDaysSettings): Settin
 			{ name: t('周记模板'), desc: templateDesc, control: { type: 'file', key: 'weeklyTemplate', filter: markdownFile } },
 			noteTagsItem(t('周记默认标签'), 'weeklyNoteTags'),
 			headingItem(t('本周重点写在'), 'focusHeading'),
+			headingItem(t('本周总结写在'), 'weeklySummaryHeading'),
 			{ name: t('月记放在'), visible: flat, control: { type: 'folder', key: 'monthlyFolder', placeholder: sameAsDaily } },
 			{ name: t('月记命名'), control: { type: 'text', key: 'monthlyFormat', placeholder: 'YYYY-MM', validate: notEmpty } },
 			{ name: t('月记模板'), desc: templateDesc, control: { type: 'file', key: 'monthlyTemplate', filter: markdownFile } },
@@ -75,15 +80,19 @@ export function storageGroups(app: App, settings: () => LexDaysSettings): Settin
 			headingItem(t('月度总结写在'), 'monthlySummaryHeading'),
 		] },
 		{ type: 'group', heading: t('习惯与日程'), items: [
-			{ name: t('习惯笔记放在'), visible: () => !habitsShared(), control: { type: 'folder', key: 'habitFolder', placeholder: storageDefaults(getLang()).habitFolder } },
+			{ name: t('习惯放在'), visible: () => !habitsShared(), control: { type: 'folder', key: 'habitFolder', placeholder: storageDefaults(getLang()).habitFolder } },
 			noteTagsItem(t('习惯笔记默认标签'), 'habitNoteTags'),
 			{ name: t('重复日程文件'), desc: sameAsDaily, control: { type: 'text', key: 'recurringFile', placeholder: recurringFileNames[getLang()] } },
 			headingItem(t('日程写在'), 'scheduleHeading'),
 			{ name: t('期间的标签前缀'), desc: t('连续几天的日记带同一个标签，月历上连成一条'),
 				control: { type: 'text', key: 'spanPrefix', placeholder: storageDefaults(getLang()).spanPrefix, validate: notEmpty } },
 		] },
+		{ type: 'group', heading: travel() ? (media() ? t('旅行与书影音') : t('旅行')) : t('书影音'), visible: () => travel() || media(), items: [
+			...(TRAVEL_AVAILABLE ? [{ name: t('旅行放在'), visible: travel, control: { type: 'folder', key: 'travelFolder', placeholder: storageDefaults(getLang()).travelFolder } }] satisfies SettingGroupItem[] : []),
+			{ name: t('书影音放在'), visible: media, control: { type: 'folder', key: 'mediaFolder', placeholder: storageDefaults(getLang()).mediaFolder } },
+		] },
 		{ type: 'group', heading: t('高级'), items: [
-			{ name: t('跳过的标题'), desc: t('每行一个'), control: { type: 'textarea', key: 'skipHeadings' } },
+			{ name: t('跳过的标题'), desc: t('这些标题下的列表不当成待办；每行一个'), control: { type: 'textarea', key: 'skipHeadings' } },
 		] },
 	];
 }
@@ -94,7 +103,10 @@ const widget = (name: string, key: string): SettingGroupItem => ({ name, control
 export function projectsGroups(): SettingDefinitionItem[] {
 	return [
 		{ type: 'group', heading: t('项目笔记'), items: [
-			{ name: t('新项目放在'), control: { type: 'folder', key: 'projectFolder', placeholder: t('项目') } },
+			{ name: t('项目放在'), control: { type: 'folder', key: 'projectFolder', placeholder: t('项目') } },
+			{ name: t('新建项目时创建同名文件夹'),
+				desc: t('每个新项目都放在自己的同名文件夹里（如 项目名/项目名.md），方便把项目附件收在一起；已有项目不移动。'),
+				control: { type: 'toggle', key: 'createProjectFolder' } },
 			noteTagsItem(t('项目笔记默认标签'), 'projectNoteTags'),
 		] },
 		{ type: 'group', heading: t('总览页显示'), items: [

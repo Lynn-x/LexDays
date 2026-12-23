@@ -2,7 +2,8 @@
 import { addDays, toDate, weekday, ymd } from './dates';
 
 export const REPEATS = {
-	daily: 'every day', weekday: 'every weekday', weekly: 'every week', biweekly: 'every 2 weeks', monthly: 'every month',
+	daily: 'every day', weekday: 'every weekday', weekly: 'every week',
+	biweekly: 'every 2 weeks', monthly: 'every month', yearly: 'every year',
 } as const;
 
 export interface RepeatRule {

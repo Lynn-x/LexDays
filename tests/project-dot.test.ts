@@ -24,27 +24,27 @@ beforeEach(() => { setLang('zh'); });
 
 describe('项目圆点：谁有圆点、什么颜色', () => {
 	const vault = {
-		'2026-12-07.md': '- [ ] 按提问频率排好首期实测的二十个问题 [[AI工具百集系列]]\n- [ ] 给书架上层留一格放画册\n- [ ] 自己标了生活 #生活 [[AI工具百集系列]]\n',
-		'AI工具百集系列.md': '---\ntype: 项目\ntags: ["工作"]\n---\n',
+		'2026-12-07.md': '- [ ] 圈出今晚能看到的星座 [[河湾观星小组]]\n- [ ] 给书架上层留一格放画册\n- [ ] 自己标了生活 #生活 [[河湾观星小组]]\n',
+		'河湾观星小组.md': '---\ntype: 项目\ntags: ["工作"]\n---\n',
 		'没分类的项目.md': '---\ntype: 项目\n---\n',
 	};
 	it('有所属项目的待办出圆点，颜色取项目自己的分类；没有项目的不出', async () => {
 		const f = fixture(vault);
 		await f.index.build();
 		const [withProject, plain, tagged] = f.index.tasksOn('2026-12-07');
-		expect(projectMark(f.plugin, withProject!)).toEqual({ name: 'AI工具百集系列', tone: 'lp-pc-blue' });
+		expect(projectMark(f.plugin, withProject!)).toEqual({ name: '河湾观星小组', tone: 'lp-pc-blue' });
 		expect(projectMark(f.plugin, plain!)).toBeNull();
 		// 待办自己标了别的分类，圆点仍是项目的颜色
-		expect(projectMark(f.plugin, tagged!)).toEqual({ name: 'AI工具百集系列', tone: 'lp-pc-blue' });
+		expect(projectMark(f.plugin, tagged!)).toEqual({ name: '河湾观星小组', tone: 'lp-pc-blue' });
 	});
 	it('日程按标题里的项目链接出圆点；没分类的项目是灰色；普通日程不出', async () => {
 		const f = fixture(vault);
 		await f.index.build();
-		expect(projectMark(f.plugin, '直播连线的声卡与字幕调试 [[AI工具百集系列]]')).toEqual({ name: 'AI工具百集系列', tone: 'lp-pc-blue' });
+		expect(projectMark(f.plugin, '调好望远镜的焦距 [[河湾观星小组]]')).toEqual({ name: '河湾观星小组', tone: 'lp-pc-blue' });
 		expect(projectMark(f.plugin, '周会 [[没分类的项目]]')).toEqual({ name: '没分类的项目', tone: 'lp-pc-gray' });
 		expect(projectMark(f.plugin, '在家试做南瓜蘑菇烩饭')).toBeNull();
-		const lbl = scheduleParts('直播连线的声卡与字幕调试 [[AI工具百集系列|百集]]', f.plugin.projects, f.plugin.settings.categories);
-		expect(lbl).toMatchObject({ text: '直播连线的声卡与字幕调试', project: '百集' });
+		const lbl = scheduleParts('调好望远镜的焦距 [[河湾观星小组|观星]]', f.plugin.projects, f.plugin.settings.categories);
+		expect(lbl).toMatchObject({ text: '调好望远镜的焦距', project: '观星' });
 	});
 	it('点圆点进项目详情页，不往整行传；认不到项目时不拦点击', async () => {
 		const f = fixture(vault);
@@ -52,7 +52,7 @@ describe('项目圆点：谁有圆点、什么颜色', () => {
 		const [withProject, plain] = f.index.tasksOn('2026-12-07');
 		const hit = { stopPropagation: vi.fn(), preventDefault: vi.fn() };
 		openProjectOf(f.plugin, withProject!, hit as unknown as Event);
-		expect(f.openProject).toHaveBeenCalledWith('AI工具百集系列.md');
+		expect(f.openProject).toHaveBeenCalledWith('河湾观星小组.md');
 		expect(hit.stopPropagation).toHaveBeenCalledTimes(1);
 		const miss = { stopPropagation: vi.fn(), preventDefault: vi.fn() };
 		openProjectOf(f.plugin, plain!, miss as unknown as Event);
@@ -107,6 +107,76 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 		return withDomHelpers(baseEl(attrs, parent), () => withDomHelpers(baseEl(), () => baseEl()));
 	}
 
+	it('显示期间跟随上级缩放、字号、配色和窗口宽度，失焦后清理监听', () => {
+		const row = fakeEl(), node = fakeEl({}, row), observe = vi.fn(), disconnect = vi.fn();
+		let notify!: () => void;
+		const vars: Record<string, string> = { '--lp-k': '0.8', '--font-ui-medium': '15px', '--lp-pc': 'first' };
+		const styles: Record<string, string> = {};
+		const classes = { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() };
+		const win = { ...baseEl(), requestAnimationFrame: (f: () => void) => f(), setTimeout: () => 1,
+			MutationObserver: class { constructor(cb: () => void) { notify = cb; } observe = observe; disconnect = disconnect; },
+			getComputedStyle: () => ({ getPropertyValue: (k: string) => vars[k] ?? '' }) };
+		const doc = { ...baseEl(), body: fakeEl(), defaultView: win, documentElement: { clientWidth: 820, clientHeight: 760 } };
+		const tip = Object.assign(fakeEl(), { classList: classes, ownerDocument: doc, offsetWidth: 90, offsetHeight: 20,
+			querySelector: (): unknown => tip.children[0],
+			setCssProps: (v: object) => Object.assign(styles, v), setCssStyles: (v: object) => Object.assign(styles, v) });
+		doc.body.createDiv = () => tip;
+		Object.assign(node, { classList: classes, ownerDocument: doc, getBoundingClientRect: () => ({ left: 280, right: 300, top: 100, bottom: 110 }) });
+		const action = projectTip(node as unknown as HTMLElement, { project: 'X', tone: 'lp-pc-blue' });
+		node.on.get('focus')!({});
+		expect(observe).toHaveBeenCalledWith(row, expect.objectContaining({ attributes: true }));
+		Object.assign(vars, { '--lp-k': '1.4', '--font-ui-medium': '18px', '--lp-pc': 'second' });
+		notify();
+		expect(styles).toMatchObject({ ...vars, top: '74px', left: '245px' });
+		doc.documentElement.clientWidth = 320; win.on.get('resize')!({});
+		expect(styles.left).toBe('226px');
+		tip.offsetWidth = 120;
+		vars['--lp-pc'] = 'third';
+		action.update({ project: 'Y', tone: 'lp-pc-green' });
+		expect(tip.children[0]).toMatchObject({ textContent: 'Y' });
+		expect(classes.remove).toHaveBeenCalledWith('lp-pc-blue');
+		expect(classes.add).toHaveBeenCalledWith('lp-pc-green');
+		expect(styles).toMatchObject({ ...vars, left: '196px' });
+		action.update({ project: '', tone: 'lp-pc-gray' });
+		expect(disconnect).toHaveBeenCalledOnce();
+		node.on.get('blur')!({});
+		expect(disconnect).toHaveBeenCalledOnce();
+		expect(win.on.has('resize')).toBe(false);
+		action.destroy();
+	});
+
+	it('热力图图例和悬停说明同时占位，月标按所占周数分列并保留字宽', () => {
+		const source = read('src/views/planner/ProjectDetail.svelte');
+		const heat = source.slice(source.indexOf('<section class="lp-pj-viz-block lp-pj-heat"'), source.indexOf('<svg class="lp-pj-heat-svg"'));
+		expect(heat).not.toContain('{#if heatHover}');
+		expect(heat).toContain('lp-pj-viz-head lp-pj-head-top');
+		expect(heat).toMatch(/class="lp-pj-viz-head">\s*<span class="lp-pj-viz-note"/);
+		expect(heat).toContain('monthWeeks.map');
+		expect(heat).toContain('minmax(max-content,');
+		expect(heat).toContain("i === labels.length - 1 ? 'end' : 'start'");
+		expect(source).not.toContain('setCssStyles');
+	});
+
+	it.each([[8, 44.8], [6, 65.6]])('趋势的 %i 根柱保留首尾刻度，窄宽放大时显示的日期不相交', async (count, glyph) => {
+		const { trendTicks } = await vi.importActual<{ trendTicks(count: number, width: number, glyph: number): string[] }>(
+			'../src/views/planner/ProjectDetail.svelte');
+		for (const width of [239.36, 279.36, 309.36, 739.36]) {
+			const ticks = trendTicks(count, width, glyph);
+			if (width >= count * Math.ceil(glyph)) { expect(ticks).toEqual([]); continue; }
+			expect(ticks).toHaveLength(count);
+			expect(ticks[0]).toBe('start');
+			expect(ticks.at(-1)).toBe('end');
+			let right = 0;
+			ticks.forEach((align, i) => {
+				if (!align) return;
+				const left = align === 'start' ? 0 : align === 'end' ? width - glyph : width / count * (i + 0.5) - glyph / 2;
+				expect(left).toBeGreaterThanOrEqual(right);
+				right = left + glyph;
+				expect(right).toBeLessThanOrEqual(width);
+			});
+		}
+	});
+
 	it('圆点上没有 aria-label、title：不招来 Obsidian 自己的提示', () => {
 		const markup = read('src/views/ProjectDot.svelte').split('</script>')[1]!.replace(/<!--[\s\S]*?-->/g, '');
 		expect(markup).toContain('lp-pdot');
@@ -114,12 +184,12 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 	});
 	it('气泡里只有项目名，不带待办或日程的正文', () => {
 		const doc = { body: fakeEl() } as unknown as Document;
-		const el = tipElement(doc, { project: '冬季半马体能计划', tone: 'lp-pc-green' }) as unknown as ReturnType<typeof fakeEl>;
+		const el = tipElement(doc, { project: '河口芦苇观察计划', tone: 'lp-pc-green' }) as unknown as ReturnType<typeof fakeEl>;
 		expect(el.className).toBe('lp-ptip lp-pc-green');
 		expect(el.getAttribute('aria-label')).toBeNull();
 		expect(el.getAttribute('title')).toBeNull();
 		expect(el.children).toHaveLength(1);
-		expect(el.children[0]).toMatchObject({ className: 'lp-ptip-n', textContent: '冬季半马体能计划' });
+		expect(el.children[0]).toMatchObject({ className: 'lp-ptip-n', textContent: '河口芦苇观察计划' });
 		// 用圆点的地方也不再往里传正文
 		for (const f of ['planner/DayCell', 'planner/Month', 'planner/WeekTimeline', 'today/TaskLine']) {
 			const uses = read(`src/views/${f}.svelte`).match(/<ProjectDot [^>]*>/g) ?? [];
@@ -128,15 +198,15 @@ describe('项目圆点的气泡：只有一个、只写项目名、和圆点同�
 		}
 	});
 	it('所在的行自己带 title：鼠标在圆点上时收起来，移开还回去', () => {
-		const row = fakeEl({ title: '18:10 绕湖慢跑找舒服的呼吸 [[冬季半马体能计划]]' });
+		const row = fakeEl({ title: '18:10 数一数河边的白鹭 [[河口芦苇观察计划]]' });
 		const dot = fakeEl({}, row);
 		const view = { setTimeout: () => 1, clearTimeout: () => {} };
 		Object.assign(dot, { ownerDocument: { defaultView: view } });
-		const tip = projectTip(dot as unknown as HTMLElement, { project: '冬季半马体能计划', tone: 'lp-pc-green' });
+		const tip = projectTip(dot as unknown as HTMLElement, { project: '河口芦苇观察计划', tone: 'lp-pc-green' });
 		dot.on.get('pointerenter')!({ pointerType: 'mouse' });
 		expect(row.hasAttribute('title')).toBe(false);
 		dot.on.get('pointerleave')!({});
-		expect(row.getAttribute('title')).toBe('18:10 绕湖慢跑找舒服的呼吸 [[冬季半马体能计划]]');
+		expect(row.getAttribute('title')).toBe('18:10 数一数河边的白鹭 [[河口芦苇观察计划]]');
 		dot.on.get('pointerenter')!({ pointerType: 'mouse' });
 		tip.destroy();
 		expect(row.hasAttribute('title')).toBe(true);

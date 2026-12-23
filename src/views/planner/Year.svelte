@@ -1,10 +1,13 @@
 <script lang="ts">
+	import ReadError from '../ReadError.svelte';
 	import { Keymap } from 'obsidian';
 	import { untrack } from 'svelte';
 	import type LexDaysPlugin from '../../main';
 	import { spanDisplayName } from '../../domain/category';
 	import type { Ymd } from '../../domain/dates';
 	import YearTrends from './YearTrends.svelte';
+	import InlineText from '../InlineText.svelte';
+	import { PLANNER_VIEW } from '../PlannerView';
 	import YearHabits from './YearHabits.svelte';
 	import { dateRange, getLang, shortDateRange, t, words } from '../../i18n';
 	import {
@@ -13,6 +16,10 @@
 		type YearMonthNote,
 	} from '../../stores/year';
 	import { openPath, toneOf } from '../shared';
+	import StickerStampStack from '../stickers/StickerStampStack.svelte';
+	import MediaPosters from '../media/Posters.svelte';
+	import type { MediaItem } from '../../domain/media';
+	import { pickMonthStickers, readStickersByDate } from '../stickers/shared';
 
 	let {
 		plugin,
@@ -31,6 +38,11 @@
 		onWeek?: (d: Ymd) => void;
 		onMonth?: (d: Ymd) => void;
 	} = $props();
+	/** 这个月读完的书影音（设置 → 外观可关；示例期间不显示） */
+	function mediaIn(month: string): MediaItem[] {
+		void tick;
+		return plugin.settings.mediaEnabled === false || plugin.settings.mediaPosters === false || plugin.index.sandboxed ? [] : plugin.media?.finishedIn(month) ?? [];
+	}
 
 	const model = $derived.by(() => {
 		void tick;
@@ -44,12 +56,15 @@
 		untrack(() => ({ year: model.year, notes: initialNotes ?? emptyNotes() })),
 	);
 	let noteSeq = 0;
+	let noteMissing = $state<string[]>([]);
 
 	async function reloadNotes(targetYear = model.year) {
 		const req = ++noteSeq;
 		try {
-			const next = await loadYearNotes(plugin, targetYear);
+			const missing: string[] = [];
+			const next = await loadYearNotes(plugin, targetYear, missing);
 			if (req !== noteSeq || targetYear !== yearModel(plugin, anchor).year) return;
+			noteMissing = missing;
 			noteState = { year: targetYear, notes: next };
 		} catch (error) {
 			console.error('[LexDays] Failed to load year monthly notes:', error);
@@ -79,6 +94,8 @@
 		return noteState.year === model.year ? noteState.notes : emptyNotes();
 	});
 
+	const byDate = $derived(plugin.index.sandboxed ? new Map() : readStickersByDate(plugin));
+
 	function openDay(date: Ymd, e: MouseEvent | KeyboardEvent) {
 		if (readonly) return;
 		const path = model.dailyPath(date);
@@ -91,11 +108,14 @@
 
 </script>
 
+{#if !readonly}<ReadError missing={noteMissing} retry={() => reloadNotes()} />{/if}
 <div class="lp-yr">
 	<div class="lp-yr-months">
 		{#each model.months as row, i (row.month)}
 			{@const note = notes[i]}
-			<section class="lp-yr-month" class:is-quiet={!note?.sentence && !row.highlights.length}>
+			{@const monthStickers = pickMonthStickers(byDate, row.anchor.slice(0, 7), 3)}
+			{@const monthMedia = plugin.settings.mediaEnabled === false || plugin.settings.mediaPosters === false || plugin.index.sandboxed ? [] : mediaIn(row.anchor.slice(0, 7))}
+			<section class="lp-yr-month" class:is-quiet={!note?.sentence && !row.highlights.length && !monthStickers.total}>
 				{#snippet monthHead()}
 					<span class="lp-yr-month-number" class:is-now={row.current}>{row.month}{#if getLang() === 'zh'}<small>{t('月')}</small>{/if}</span>
 					<span class="lp-yr-script" lang="en">{words.monthEn(row.month)}</span>
@@ -110,9 +130,9 @@
 				{/if}
 				{#if note?.sentence}
 					{#if !readonly && note.exists}
-						<button type="button" class="lp-yr-sent lp-ink" onclick={(e) => !plugin.index.sandboxed && openPath(plugin.app, note.path, Keymap.isModEvent(e))}>{note.sentence}</button>
+						<button type="button" class="lp-yr-sent lp-ink" onclick={(e) => !plugin.index.sandboxed && openPath(plugin.app, note.path, Keymap.isModEvent(e))}><InlineText {plugin} text={note.sentence} sourcePath={note.path} source={PLANNER_VIEW} readonly /></button>
 					{:else}
-						<p class="lp-yr-sent lp-ink">{note.sentence}</p>
+						<p class="lp-yr-sent lp-ink"><InlineText {plugin} text={note.sentence} sourcePath={note.path} source={PLANNER_VIEW} readonly /></p>
 					{/if}
 				{/if}
 				{#each row.highlights as span (span.start + span.name)}
@@ -126,6 +146,23 @@
 						<button type="button" class="lp-yr-span" title={dateRange(span.start, span.end)} onclick={() => onWeek?.(span.start < row.anchor ? row.anchor : span.start)}>{@render spanLabel()}</button>
 					{/if}
 				{/each}
+				{#if monthMedia.length > 0}
+					<MediaPosters {plugin} items={monthMedia} max={4} variant="year" {readonly} />
+				{/if}
+				{#if monthStickers.total > 0}
+					<div class="lp-yr-stickers">
+						<StickerStampStack
+							{plugin}
+							items={monthStickers.all}
+							shown={monthStickers.shown}
+							size={160}
+							variant="year"
+							max={3}
+							showLabel={false}
+							{readonly}
+						/>
+					</div>
+				{/if}
 			</section>
 		{/each}
 	</div>

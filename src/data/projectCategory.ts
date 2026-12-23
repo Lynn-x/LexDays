@@ -1,7 +1,8 @@
-import { getFrontMatterInfo, parseYaml, type TFile } from 'obsidian';
+import { getFrontMatterInfo, parseYaml } from 'obsidian';
 import { categoryOf, PROJECT_CATEGORY, tagName, tagsOf, type Category } from '../domain/category';
+import { splitBom } from '../domain/note';
 import { t } from '../i18n';
-import { LineChangedError, type Tx } from './writer';
+import { LineChangedError } from './writer';
 
 type Properties = Record<string, unknown>;
 
@@ -25,10 +26,11 @@ function replaceLegacyTag(raw: unknown, old: string, id: string | null): unknown
 
 /** 只剪接分类所在的属性；写入前用宿主 YAML 解析器核对改动和相邻属性。 */
 function editProperty(content: string, expected: Properties, id: string | null, oldTag?: string): string | null {
-	const block = getFrontMatterInfo(content);
-	if (!block.exists && /^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(content)) return null;
+	const { bom, body } = splitBom(content);
+	const block = getFrontMatterInfo(body);
+	if (!block.exists && /^---[ \t]*(?:\r?\n|$)/.test(body)) return null;
 	const raw = block.frontmatter;
-	const eol = content.slice(0, block.exists ? block.from : undefined).includes('\r\n') ? '\r\n' : '\n';
+	const eol = body.slice(0, block.exists ? block.from : undefined).includes('\r\n') ? '\r\n' : '\n';
 	const fm = (parseYaml(raw) ?? {}) as Properties;
 	checkSnapshot(fm, expected);
 	const key = oldTag ? 'tags' : PROJECT_CATEGORY;
@@ -40,8 +42,8 @@ function editProperty(content: string, expected: Properties, id: string | null, 
 		try { return JSON.stringify(parseYaml(yaml) ?? {}) === JSON.stringify(next); }
 		catch { return false; }
 	};
-	const splice = (yaml: string) => block.exists ? content.slice(0, block.from) + yaml + content.slice(block.to)
-		: `---${eol}${yaml}---${eol}${eol}${content}`;
+	const splice = (yaml: string) => bom + (block.exists ? body.slice(0, block.from) + yaml + body.slice(block.to)
+		: `---${eol}${yaml}---${eol}${eol}${body}`);
 	const lines = raw.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 	const keyLine = new RegExp(`^(?:${key}|"${key}"|'${key}')[ \\t]*:`);
 	const at = lines.findIndex((line) => keyLine.test(line));
@@ -84,20 +86,18 @@ function editProperty(content: string, expected: Properties, id: string | null, 
 	return matches(yaml) ? splice(yaml) : null;
 }
 
-/** 单键写回；已有同名非文本属性时整次操作作废。返回是否实际改动，以便更新项目名录。 */
-export async function writeProjectCategory(tx: Tx, file: TFile, expected: Properties, id: string | null, categories: readonly Category[]): Promise<boolean> {
+/** 已有同名非文本属性时整次操作作废。无变化时不发起写回。 */
+export function projectCategoryEdit(expected: Properties, id: string | null, categories: readonly Category[]): ((content: string) => string | null) | undefined {
 	const saved = expected[PROJECT_CATEGORY];
 	if (saved !== undefined && typeof saved !== 'string') throw new Error(t('属性格式不支持'));
 	if (saved === undefined) {
 		const matches = tagsOf(expected.tags).filter((tag) => categoryOf([tag], categories));
 		const old = matches[0];
 		if (matches.length === 1 && old && !old.includes('/')) {
-			if (old === id) return false;
-			await tx.modify(file, (content) => editProperty(content, expected, id, old));
-			return true;
+			if (old === id) return;
+			return (content) => editProperty(content, expected, id, old);
 		}
 	}
-	if (saved === (id ?? undefined)) return false;
-	await tx.modify(file, (content) => editProperty(content, expected, id));
-	return true;
+	if (saved === (id ?? undefined)) return;
+	return (content) => editProperty(content, expected, id);
 }

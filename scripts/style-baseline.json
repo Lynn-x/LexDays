@@ -84,10 +84,8 @@
 		".lp-tour-card { bottom: 16px }",
 		".lp-tour-card { right: 16px }",
 		".lp-tour-popover, .lp-tour-card { max-width: calc(100vw - 32px) }",
-		".lp-tour.is-mobile .lp-tour-card, .lp-tour.is-mobile .lp-tour-popover[data-side=\"bottom\"] { bottom: calc(8px + env(safe-area-inset-bottom, 0px)) }",
 		".lp-tour.is-mobile .lp-tour-popover, .lp-tour.is-mobile .lp-tour-card { left: 8px }",
 		".lp-tour.is-mobile .lp-tour-popover, .lp-tour.is-mobile .lp-tour-card { right: 8px }",
-		".lp-tour.is-mobile .lp-tour-popover[data-side=\"top\"] { top: calc(8px + env(safe-area-inset-top, 0px)) }",
 		"body .lp-tour.is-mobile button.lp-tour-btn:not(.clickable-icon) { min-height: 44px }"
 	],
 	"dead-class": []

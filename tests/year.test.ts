@@ -7,7 +7,10 @@ import { addDays } from '../src/domain/dates';
 import { moodSticker } from '../src/domain/mood';
 import { parseTaskLine } from '../src/domain/task';
 import type { StatsTask } from '../src/domain/project-stats';
-import { capSpans, doneTasksByMonth, firstSentence, isLeapYear, monthSummarySentence, moodTrendStops, yearTimedMinutes, stickerLevel,
+import { splitInline } from '../src/domain/inline';
+const T = (text: string) => ({ kind: 'text', text });
+const S = (...c: unknown[]) => ({ kind: 'strong', children: c.map((x) => (typeof x === 'string' ? T(x) : x)) });
+import { capSpans, doneTasksByMonth, firstSentence, sourceSentence, isLeapYear, monthSummarySentence, moodTrendStops, yearTimedMinutes, stickerLevel,
 	yearBounds, yearCutoff, yearHabitRow, yearMoodGrid, yearShare, yearSpans, type YearDayInput, type YearAllocation } from '../src/domain/year';
 import { initialSettings } from '../src/settings/defaults';
 import { loadYearNotes, yearModel } from '../src/stores/year';
@@ -164,7 +167,7 @@ describe('summary sentences from the configured section only', () => {
 	});
 	it('reads list and checkbox text, tries headings in priority order and honors empty sections', () => {
 		expect(monthSummarySentence('## 月度总结\n- [x] 搬完家。还有事。', ['月度总结'])).toBe('搬完家。');
-		expect(monthSummarySentence('## 月度复盘\n1. **搬家**。还有。', ['月度总结', '月度复盘'])).toBe('搬家。');
+		expect(monthSummarySentence('## 月度复盘\n1. **搬家**。还有。', ['月度总结', '月度复盘'])).toBe('**搬家**。');
 		expect(monthSummarySentence('## 月度复盘\n后备。\n## 月度总结\n\n## 其他\n正文。', ['月度总结', '月度复盘'])).toBe('');
 		expect(monthSummarySentence('## 自定\nMoved. Then…', ['## 自定', 'Monthly review'])).toBe('Moved.');
 	});
@@ -175,8 +178,29 @@ describe('summary sentences from the configured section only', () => {
 	});
 	it('skips code, comments, HTML, separators and subheadings within the section', () => {
 		const content = ['## 月度总结', '~~~md', '代码。', '~~~', '<!-- comment -->', '%% hidden %%', '<div>HTML。</div>', '- - -', '### 小节', '> - [x] **搬完** [[房屋|家]]。后面。', '## 其他', '不能读。'].join('\n');
-		expect(monthSummarySentence(content, ['月度总结'])).toBe('搬完 家。');
+		expect(monthSummarySentence(content, ['月度总结'])).toBe('**搬完** [[房屋|家]]。');
 		expect(monthSummarySentence('## 月度总结\n' + '字'.repeat(61), ['月度总结'])).toBe('字'.repeat(61));
+	});
+	it('keeps markdown source for the view and carries a closing marker after the stop', () => {
+		expect(sourceSentence('**周末去河边散步，买了一束花。 **后面。')).toBe('**周末去河边散步，买了一束花。 **');
+		expect(sourceSentence('**粗**。 **下一句**')).toBe('**粗**。');
+		expect(sourceSentence('见 `a. b` 和 [[x. y]]。后句。')).toBe('见 `a. b` 和 [[x. y]]。');
+	});
+	it.each([
+		['**第一句。第二句**', '**第一句。**', [S('第一句。')]],
+		['==高。亮==', '==高。==', [{ kind: 'mark', children: [T('高。')] }]],
+		['~~划。掉~~', '~~划。~~', [{ kind: 'del', children: [T('划。')] }]],
+		['*斜。体*', '*斜。*', [{ kind: 'em', children: [T('斜。')] }]],
+		['***粗斜。后***', '***粗斜。***', [S({ kind: 'em', children: [T('粗斜。')] })]],
+		['**外 *里。后* 尾**', '**外 *里。***', [S(T('外 '), { kind: 'em', children: [T('里。')] })]],
+		['`a。b` 后句。再一句。', '`a。b` 后句。', [{ kind: 'code', text: 'a。b' }, T(' 后句。')]],
+		['**粗**。 **下一句**', '**粗**。', [S('粗'), T('。')]],
+		['a * b。后', 'a * b。', [T('a * b。')]],
+		['foo_bar。后', 'foo_bar。', [T('foo_bar。')]],
+	])('formatting that spans sentences is closed at the cut: %s', (input, sentence, tokens) => {
+		expect(sourceSentence(input)).toBe(sentence);
+		expect(splitInline(sentence)).toEqual(tokens);
+		expect(monthSummarySentence(`## 月度总结\n${input}`, ['月度总结'])).toBe(sentence);
 	});
 	it('ignores block HTML and indented code including fake headings inside them', () => {
 		const content = '## 月度总结\n<div>\n## 假标题\n隐藏。\n</div>\n    代码。\n有效。后句。';

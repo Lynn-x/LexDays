@@ -1,4 +1,4 @@
-// 外观设置落成 body 上的类和 CSS 变量（styles.src.css 开头的约定；日记模板设计第十五节）。插件卸载时全部去掉。
+// 外观设置落成 body 上的类和 CSS 变量（styles.src.css 开头的约定）。插件卸载时全部去掉。
 import type { LexDaysSettings } from './settings/tab';
 import { cleanScheduleStyle, SCHEDULE_STYLES } from './settings/defaults';
 import { customToneCss } from './domain/colors';

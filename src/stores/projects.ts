@@ -4,7 +4,7 @@ import type { Task, TaskIndex } from '../data/index';
 import type { Project, Projects } from '../data/projects';
 import { projectCategory, type Category, categoryTone } from '../domain/category';
 import { diffDays, todayYmd } from '../domain/dates';
-import { nextOpenTask, overdueDays, progressOf, stalledDays, startOf, upcomingNodes, upcomingSchedules, type FeedItem as DomainFeedItem, type ProjectStatus, type UpcomingNode } from '../domain/project';
+import { nextOpenTask, overdueDays, progressOf, stalledDays, startOf, upcomingNodes, upcomingSchedules, type FeedItem as DomainFeedItem, type Goal, type ProjectStatus, type UpcomingNode } from '../domain/project';
 import { scheduleMinutes, type Schedule } from '../domain/schedule';
 import { isCancelled, isDone, isOpen } from '../domain/task';
 import { toMinutes } from '../domain/timeline';
@@ -47,6 +47,8 @@ export interface ProjectDetailModel extends ProjectSummary {
 	trend: ProjectTrend;
 	milestoneTrack: MilestoneTrack | null;
 	goalEditable: boolean;
+	/** 和显示文本来自同一次读取，保留写回时要核对的原行。 */
+	goalSnapshot: Goal | null;
 	/** 时间过了几成（0–1）；没有截止就没有 */
 	time?: number;
 	/** 按日期排，没日期的在后 */
@@ -83,7 +85,7 @@ function collect(host: ProjectsHost, today: string): Map<string, Bucket> {
 	let hasSeries = false;
 	host.index.eachSchedule((s) => {
 		hasSeries ||= !!s.series;
-		for (const p of host.projects.ofLinks(s.links)) bucket(p.path).schedules.push(s);
+		for (const p of host.projects.ofLinks(s.links, s.path)) bucket(p.path).schedules.push(s);
 	}, { from: '', to: today, upcoming: true });
 	buckets.set(host.index, { index: host.index.version, projects: host.projects.version, today: hasSeries ? today : undefined, map });
 	return map;
@@ -110,7 +112,7 @@ function summarize(host: ProjectsHost, project: Project, bucket: Bucket | undefi
 		// 动静：勾掉或取消的那天；排在今天和以前的日期
 		for (const x of [t.done, t.cancelled, t.date]) if (x && x <= today) last = max(last, x);
 		if (isOpen(t.status) && t.date && t.date >= today) hasUpcoming = true;
-		if (t.time && t.end) minutes += Math.max(0, toMinutes(t.end) - toMinutes(t.time));
+		if (t.time && t.end && !t.focusRecorded) minutes += Math.max(0, toMinutes(t.end) - toMinutes(t.time));
 	}
 	for (const s of schedules) {
 		first = min(first, s.date);
@@ -130,7 +132,7 @@ function summarize(host: ProjectsHost, project: Project, bucket: Bucket | undefi
 		...(project.deadline ? { deadline: { date: project.deadline, daysLeft: diffDays(today, project.deadline), overdue: overdueDays(project.status, today, project.deadline) } } : {}),
 		milestones: { done: progress.done, total: progress.total },
 		tasks: { done: plain.filter((t) => isDone(t.status)).length, total: plain.length },
-		schedules: { count: schedules.filter((s) => !s.series || s.date <= today).length, minutes },
+		schedules: { count: schedules.filter((s) => !s.focusRecorded && (!s.series || s.date <= today)).length, minutes },
 		first, last,
 		// 停滞多认一种动静：项目笔记自己最后修改的那天
 		stalled: stalledDays({ status: project.status, lastActivity: max(last, project.modified <= today ? project.modified : undefined), hasUpcoming, everUsed }, today),
@@ -141,11 +143,13 @@ function summarize(host: ProjectsHost, project: Project, bucket: Bucket | undefi
 	return { summary, tasks, schedules, milestoneList, goal, time: progress.time };
 }
 
-/** 总览：按状态分三区，每区按最近动静从新到旧（没挂过事的按笔记修改日期） */
-export function projectsOverview(host: ProjectsHost, today = todayYmd()): Record<ProjectStatus, ProjectSummary[]> {
+/** 归档按目录单列，原有状态在取消归档后继续生效。 */
+export function projectsOverview(host: ProjectsHost, today = todayYmd()): Record<ProjectStatus | 'archived', ProjectSummary[]> {
 	const map = collect(host, today);
-	const out: Record<ProjectStatus, ProjectSummary[]> = { active: [], paused: [], done: [] };
-	for (const project of host.projects.list()) out[project.status].push(summarize(host, project, map.get(project.path), today).summary);
+	const out: Record<ProjectStatus | 'archived', ProjectSummary[]> = { active: [], paused: [], done: [], archived: [] };
+	for (const project of host.projects.list(true)) {
+		out[project.location?.archived ? 'archived' : project.status].push(summarize(host, project, map.get(project.path), today).summary);
+	}
 	const key = (s: ProjectSummary) => s.last ?? s.project.modified;
 	for (const list of Object.values(out)) list.sort((a, b) => key(b).localeCompare(key(a)) || a.project.name.localeCompare(b.project.name));
 	return out;
@@ -213,6 +217,7 @@ export function projectDetail(host: ProjectsHost, path: string, today = todayYmd
 		trend: projectTrend(activity, today, host.settings.weekStart),
 		milestoneTrack: projectMilestoneTrack(project, milestoneList, today),
 		goalEditable: goal?.editable ?? true,
+		goalSnapshot: goal ?? null,
 		...(time === undefined ? {} : { time }),
 		milestoneList: [...milestoneList].sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : a.date ? -1 : b.date ? 1 : 0) || a.line - b.line),
 		items,

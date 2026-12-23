@@ -52,7 +52,7 @@
 - 「帮我排一下下周：周一到周五 9:30 站会，周三下午两点设计评审。」
 - 「每两周周五下午三点项目复盘，到年底为止，下周五那次跳过。」
 - 「把这几件事记进收集箱：研究 Obsidian Bases、给插件写英文说明。」
-- 「9 月 14 日到 16 日去深圳出差，标成工作期间。」
+- 「9 月 14 日到 16 日做项目调研，标成工作期间。」
 - 「和我聊聊，帮我生成 2027 年的 100 个愿望写进 LexDays。」
 - 「把「学习」分类加上，用紫色。」
 - 「这个月的总结写一句：完成 Skill 初稿并通过测试。」
@@ -116,7 +116,7 @@ The first time, the AI asks where your Obsidian vault is. Then try:
 - "Plan next week: stand-up 9:30 every weekday, design review Wednesday 2 pm."
 - "Project review every two weeks on Friday at 3 pm until the end of the year; skip next Friday."
 - "Add to my inbox: look into Obsidian Bases, write the English guide."
-- "Mark September 14 to 16 as a work trip to Shenzhen."
+- "Mark September 14 to 16 as a work period for project research."
 - "Talk with me and write my 100 wishes for 2027 into LexDays."
 - "Add a Study category in purple."
 - "Write this month's summary: finished the skill draft and its tests."

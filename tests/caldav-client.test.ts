@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CalDavClient, CalDavError, type CalDavAccount, type HttpResponse } from '../src/data/caldav/client';
+import { CalDavClient, CalDavError, icloudUsernames, type CalDavAccount, type HttpResponse } from '../src/data/caldav/client';
 import { parseXml } from '../src/data/caldav/xml';
 import { mockTransport, ms } from './support/caldav-mock';
 
@@ -21,10 +21,91 @@ describe('XML 命名空间', () => {
 	});
 });
 
+describe('iCloud 账号', () => {
+	const cn = ['+8613812345678', '13812345678', '8613812345678'];
+	const entry = 'PROPFIND https://caldav.icloud.com/.well-known/caldav';
+	const password = 'fake-test-pass-word';
+	const denied = { status: 401, headers: {}, text: password };
+	const auth = (user: string) => 'Basic ' + btoa(user + ':' + password);
+
+	it.each([
+		['  A-B+tag@icloud.com  ', ['A-B+tag@icloud.com']],
+		['13812345678', cn], [' +86 138-1234-5678 ', cn], ['(86) 138 1234 5678', cn],
+		['+852（6123）-4567', ['+85261234567', '85261234567']],
+		['1234567', ['1234567']], ['+123456789012345', ['+123456789012345', '123456789012345']],
+	] as const)('%s 只保留对应账号的等价写法，入口 401 后按顺序尝试且不重复', async (username, expected) => {
+		expect(icloudUsernames(username)).toEqual(expected);
+		const t = mockTransport({ [entry]: denied });
+		const account = { ...icloud, username };
+		const failure = new CalDavClient(t).discoverCalendars(account, password);
+		await expect(failure).rejects.toMatchObject({ code: 'auth', status: 401, message: 'CalDAV auth (401)' });
+		expect(t.calls.map((r) => r.headers.Authorization)).toEqual(expected.map(auth));
+		expect(account.username).toBe(username);
+	});
+
+	it.each(['', 'name@', 'a@@icloud.com', 'a@.com', 'a@b', 'a b@icloud.com', 'a:b@icloud.com',
+		'++8613812345678', '123456', '1234567890123456', '138a12345678', '138+12345678'])('无效账号 %s 不发请求', async (username) => {
+		expect(icloudUsernames(username)).toEqual([]);
+		const t = mockTransport({});
+		await expect(new CalDavClient(t).discoverCalendars({ ...icloud, username }, password)).rejects.toMatchObject({ code: 'auth' });
+		expect(t.calls).toHaveLength(0);
+	});
+
+	it.each([200, 207, 302, 400, 403, 404, 405, 429, 500, 501, 503, 599])('入口返回 %i，前面有 0–2 次 401 都立即停，不换入口', async (status) => {
+		const code = status === 403 ? 'auth' : status === 429 || status >= 500 ? 'server' : 'not-caldav';
+		for (let prior = 0; prior < cn.length; prior++) {
+			let n = 0;
+			const t = mockTransport({
+				[entry]: () => n++ === prior ? { status, headers: {}, text: '<html></html>' } : denied,
+				'PROPFIND https://caldav.icloud.com/': denied,
+			});
+			await expect(new CalDavClient(t).discoverCalendars({ ...icloud, username: cn[1]! }, password))
+				.rejects.toMatchObject({ code, status });
+			expect(t.calls.map((r) => [r.method + ' ' + r.url, r.headers.Authorization]))
+				.toEqual(cn.slice(0, prior + 1).map((u) => [entry, auth(u)]));
+		}
+	});
+
+	it('入口重定向后即使收到 401 也不再换用户名，连续跳转不能突破手机号的请求上限', async () => {
+		const redirect = { status: 301, headers: { Location: '/' }, text: '' };
+		const root = 'PROPFIND https://caldav.icloud.com/';
+		const through = mockTransport({ [entry]: redirect, [root]: denied });
+		await expect(new CalDavClient(through).discoverCalendars({ ...icloud, username: cn[1]! }, password))
+			.rejects.toMatchObject({ code: 'auth', status: 401 });
+		expect(through.calls.map((r) => r.headers.Authorization)).toEqual([auth(cn[0]!), auth(cn[0]!)]);
+		for (const username of [cn[1]!, '+85261234567', '1234567']) {
+			const loop = mockTransport({ [entry]: redirect, [root]: redirect });
+			await expect(new CalDavClient(loop).discoverCalendars({ ...icloud, username }, password))
+				.rejects.toMatchObject({ code: 'not-caldav' });
+			expect(loop.calls).toHaveLength(icloudUsernames(username).length);
+		}
+	});
+
+	it('网络中断不重试，异常和控制台都不包含密码或认证头', async () => {
+		const logs = (['log', 'info', 'warn', 'error'] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+		const debug = vi.mocked(console.debug).mockClear();
+		try {
+			const t = mockTransport({ [entry]: () => { throw new Error(password + auth(cn[0]!)); } });
+			await expect(new CalDavClient(t).discoverCalendars({ ...icloud, username: cn[1]! }, password))
+				.rejects.toMatchObject({ code: 'unreachable', message: 'CalDAV unreachable' });
+			expect(t.calls).toHaveLength(1);
+			for (const log of [...logs, debug]) expect(log).not.toHaveBeenCalled();
+		} finally {
+			for (const log of logs) log.mockRestore();
+		}
+	});
+
+	it('其他服务商的数字账号按原样认证一次', async () => {
+		const t = mockTransport({ 'PROPFIND https://dav.example.com/.well-known/caldav': denied });
+		await expect(new CalDavClient(t).discoverCalendars({ ...custom, username: cn[1]! }, password)).rejects.toMatchObject({ status: 401 });
+		expect(t.calls.map((r) => r.headers.Authorization)).toEqual([auth(cn[1]!)]);
+	});
+});
+
 describe('发现日历', () => {
 	it('iCloud：跟随主域重定向，两步 PROPFIND 找到日历主目录，只留能放事件的日历', async () => {
 		const t = mockTransport({
-			'PROPFIND https://caldav.icloud.com/': { status: 301, headers: { Location: 'https://p63-caldav.icloud.com/' }, text: '' },
+			'PROPFIND https://caldav.icloud.com/.well-known/caldav': { status: 301, headers: { Location: 'https://p63-caldav.icloud.com/' }, text: '' },
 			'PROPFIND https://p63-caldav.icloud.com/': ms(`<?xml version="1.0"?>
 <multistatus xmlns="DAV:"><response><href>/</href><propstat><prop>
   <current-user-principal><href>/1234567/principal/</href></current-user-principal>
@@ -49,11 +130,11 @@ describe('发现日历', () => {
 <response><href>/1234567/calendars/inbox/</href><propstat><prop><resourcetype><collection/><schedule-inbox xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>
 </multistatus>`),
 		});
-		const list = await new CalDavClient(t).discoverCalendars(icloud, 'app-pass');
+		const { calendars: list } = await new CalDavClient(t).discoverCalendars(icloud, 'app-pass');
 		expect(list).toEqual([{ url: 'https://p63-caldav.icloud.com/1234567/calendars/home/', name: '家庭', color: '#ff2968', ctag: 'HwoQEgw' }]);
 		expect(t.calls[0]!.headers.Authorization).toBe(`Basic ${Buffer.from('me@icloud.com:app-pass').toString('base64')}`);
 		expect(t.calls[1]!.headers.Authorization).toBe(t.calls[0]!.headers.Authorization);
-		expect(t.calls.map((c) => c.headers.Depth)).toEqual(['0', '0', '0', '0', '1']);
+		expect(t.calls.map((c) => c.headers.Depth)).toEqual(['0', '0', '0', '1']);
 	});
 
 	it('通用 CalDAV：地址不对时退到 /.well-known/caldav；D:、cal:、CS:、ICAL: 前缀都认；只读日历标出来', async () => {
@@ -77,22 +158,20 @@ describe('发现日历', () => {
   <d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>
 </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`),
 		});
-		expect(await new CalDavClient(t).discoverCalendars(custom, 'pw')).toEqual([
+		expect((await new CalDavClient(t).discoverCalendars(custom, 'pw')).calendars).toEqual([
 			{ url: 'https://dav.example.com/remote.php/dav/calendars/zs/personal/', name: '个人', color: '#0082c9', ctag: 'ctag-1' },
 			{ url: 'https://dav.example.com/remote.php/dav/calendars/zs/holidays%20cn/', name: 'holidays cn', readOnly: true },
 		]);
 	});
 
 	it('不跟随去别的站点的重定向，密码不外带', async () => {
-		const t = mockTransport({ 'PROPFIND https://caldav.icloud.com/': { status: 302, headers: { Location: 'https://evil.example.net/' }, text: '' } });
+		const t = mockTransport({ 'PROPFIND https://caldav.icloud.com/.well-known/caldav': { status: 302, headers: { Location: 'https://evil.example.net/' }, text: '' } });
 		expect(await codeOf(new CalDavClient(t).discoverCalendars(icloud, 'pw'))).toBe('not-caldav');
-		expect(t.calls.map((c) => c.url)).toEqual(['https://caldav.icloud.com/.well-known/caldav', 'https://caldav.icloud.com/']);
+		expect(t.calls.map((c) => c.url)).toEqual(['https://caldav.icloud.com/.well-known/caldav']);
 	});
 
 	it('错误分级：401 认证失败、网络不通、超时、5xx、不是 CalDAV 的普通网页', async () => {
-		// 两个入口回同一个状态码
-		const status = (s: number) => mockTransport(Object.fromEntries(['https://caldav.icloud.com/.well-known/caldav', 'https://caldav.icloud.com/']
-			.map((u) => [`PROPFIND ${u}`, { status: s, headers: {}, text: '<html></html>' }])));
+		const status = (s: number) => mockTransport({ 'PROPFIND https://caldav.icloud.com/.well-known/caldav': { status: s, headers: {}, text: '<html></html>' } });
 		expect(await codeOf(new CalDavClient(status(401)).discoverCalendars(icloud, 'x'))).toBe('auth');
 		expect(await codeOf(new CalDavClient(status(403)).discoverCalendars(icloud, 'x'))).toBe('auth');
 		expect(await codeOf(new CalDavClient(status(503)).discoverCalendars(icloud, 'x'))).toBe('server');
@@ -177,7 +256,7 @@ describe('内置服务商：企业微信、飞书、钉钉', () => {
 		const seen: string[] = [];
 		for (const preset of ['icloud', 'wecom', 'feishu', 'dingtalk'] as const) {
 			const t = mockTransport({});
-			await codeOf(new CalDavClient(t).discoverCalendars({ preset, serverUrl: 'https://ignored.example.com', username: 'u' }, 'pw'));
+			await codeOf(new CalDavClient(t).discoverCalendars({ preset, serverUrl: 'https://ignored.example.com', username: 'u@example.com' }, 'pw'));
 			seen.push(t.calls[0]!.url);
 		}
 		expect(seen).toEqual(['https://caldav.icloud.com/.well-known/caldav', 'https://caldav.wecom.work/.well-known/caldav', 'https://caldav.feishu.cn/.well-known/caldav', 'https://calendar.dingtalk.com/.well-known/caldav']);
@@ -192,7 +271,7 @@ describe('内置服务商：企业微信、飞书、钉钉', () => {
   <calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav"><href xmlns="DAV:">../../calendars/zhangsan/</href></calendar-home-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`),
 			'PROPFIND https://caldav.wecom.work/dav/calendars/zhangsan/': home('/dav/calendars/zhangsan/', cal('/dav/calendars/zhangsan/work/', '工作日程')),
 		});
-		const list = await new CalDavClient(t).discoverCalendars({ preset: 'wecom', serverUrl: '', username: 'zhangsan' }, 'pw');
+		const { calendars: list } = await new CalDavClient(t).discoverCalendars({ preset: 'wecom', serverUrl: '', username: 'zhangsan' }, 'pw');
 		expect(list).toEqual([{ url: 'https://caldav.wecom.work/dav/calendars/zhangsan/work/', name: '工作日程' }]);
 	});
 
@@ -203,7 +282,7 @@ describe('内置服务商：企业微信、飞书、钉钉', () => {
   <calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav"><href xmlns="DAV:">/u/123/calendars/</href></calendar-home-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`),
 			'PROPFIND https://caldav-1.feishu.cn/u/123/calendars/': home('/u/123/calendars/', cal('primary/', '我的日历')),
 		});
-		const list = await new CalDavClient(t).discoverCalendars({ preset: 'feishu', serverUrl: '', username: 'u_abc' }, 'pw');
+		const { calendars: list } = await new CalDavClient(t).discoverCalendars({ preset: 'feishu', serverUrl: '', username: 'u_abc' }, 'pw');
 		expect(list).toEqual([{ url: 'https://caldav-1.feishu.cn/u/123/calendars/primary/', name: '我的日历' }]);
 		expect(t.calls.map((c) => c.url)).toEqual([
 			'https://caldav.feishu.cn/.well-known/caldav', 'https://caldav-1.feishu.cn/u/123/', 'https://caldav-1.feishu.cn/u/123/calendars/',
@@ -216,7 +295,7 @@ describe('内置服务商：企业微信、飞书、钉钉', () => {
   <calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav"><href xmlns="DAV:">https://calendar.dingtalk.com:443/dav/u_1/</href></calendar-home-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`),
 			'PROPFIND https://calendar.dingtalk.com/dav/u_1/': home('/dav/u_1/', cal('/dav/u_1/primary/', '钉钉日历')),
 		});
-		expect(await new CalDavClient(t).discoverCalendars({ preset: 'dingtalk', serverUrl: '', username: 'u_1' }, 'pw'))
+		expect((await new CalDavClient(t).discoverCalendars({ preset: 'dingtalk', serverUrl: '', username: 'u_1' }, 'pw')).calendars)
 			.toEqual([{ url: 'https://calendar.dingtalk.com/dav/u_1/primary/', name: '钉钉日历' }]);
 		const evil = mockTransport({ 'PROPFIND https://calendar.dingtalk.com/': { status: 302, headers: { Location: 'https://login.example.net/' }, text: '' } });
 		expect(await codeOf(new CalDavClient(evil).discoverCalendars({ preset: 'dingtalk', serverUrl: '', username: 'u' }, 'pw'))).toBe('not-caldav');
@@ -225,7 +304,7 @@ describe('内置服务商：企业微信、飞书、钉钉', () => {
 });
 
 describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状态码', () => {
-	const auth = (pw: string) => `Basic ${Buffer.from(`u:${pw}`).toString('base64')}`;
+	const auth = (pw: string) => `Basic ${Buffer.from(`u@example.com:${pw}`).toString('base64')}`;
 	const principal = (href: string, home: string) => ms(`<multistatus xmlns="DAV:"><response><href>${href}</href><propstat><prop>
   <current-user-principal><href>${href}</href></current-user-principal>
   <calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav"><href xmlns="DAV:">${home}</href></calendar-home-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`);
@@ -233,7 +312,41 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 <response><href>${home}work/</href><propstat><prop><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype><displayname>日程</displayname></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`);
 	/** 密码对就回 ok，不对回 401（和真服务器一样先要认证） */
 	const guarded = (ok: HttpResponse) => (req: { headers: Record<string, string> }) => (req.headers.Authorization === auth('right') ? ok : { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="x"' }, text: '' });
-	const account = (preset: CalDavAccount['preset']): CalDavAccount => ({ preset, serverUrl: '', username: 'u' });
+	const account = (preset: CalDavAccount['preset']): CalDavAccount => ({ preset, serverUrl: '', username: 'u@example.com' });
+
+	it.each([
+		['13812345678', '+8613812345678', 207, 1],
+		['+86 138-1234-5678', '13812345678', 200, 2],
+		['8613812345678', '8613812345678', 207, 3],
+		['+852 6123 4567', '85261234567', 200, 2],
+		[' User-tag+me@icloud.com ', 'User-tag+me@icloud.com', 207, 1],
+	] as const)('iCloud %s 入口认证后停止回退，列日历和返回给设置页的用户名都是 %s', async (username, user, status, attempts) => {
+		const expected = 'Basic ' + btoa(user + ':pw');
+		const t = mockTransport({
+			'PROPFIND https://caldav.icloud.com/.well-known/caldav': (req) => req.headers.Authorization === expected
+				? { ...principal('/p/', '/cal/'), status } : { status: 401, headers: {}, text: '' },
+			'PROPFIND https://caldav.icloud.com/cal/': { ...listing('/cal/'), status },
+		});
+		const input = { ...icloud, username };
+		expect(await new CalDavClient(t).discoverCalendars(input, 'pw')).toEqual({
+			username: user, calendars: [{ url: 'https://caldav.icloud.com/cal/work/', name: '日程' }],
+		});
+		expect(t.calls).toHaveLength(attempts + 1);
+		expect(t.calls.at(-1)!.headers.Authorization).toBe(expected);
+		expect(input.username).toBe(username);
+	});
+
+	it.each(['home', 'listing'] as const)('首次已认证，%s 再收到 401 不回退', async (step) => {
+		const t = mockTransport({
+			'PROPFIND https://caldav.icloud.com/.well-known/caldav': step === 'listing' ? principal('/p/', '/cal/')
+				: ms('<multistatus xmlns="DAV:"><response><href>/</href><propstat><prop><current-user-principal><href>/p/</href></current-user-principal></prop></propstat></response></multistatus>'),
+			'PROPFIND https://caldav.icloud.com/p/': { status: 401, headers: {}, text: '' },
+			'PROPFIND https://caldav.icloud.com/cal/': { status: 401, headers: {}, text: '' },
+		});
+		await expect(new CalDavClient(t).discoverCalendars({ ...icloud, username: '13812345678' }, 'pw')).rejects.toMatchObject({ status: 401 });
+		expect(t.calls).toHaveLength(2);
+		expect(t.calls[1]!.headers.Authorization).toBe(t.calls[0]!.headers.Authorization);
+	});
 
 	it('企业微信：根路径 403、/.well-known/caldav 才是入口；密码对能找到日历，不对才报认证失败', async () => {
 		const routes = {
@@ -242,7 +355,7 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 			'PROPFIND https://caldav.wecom.work/calendars/u/': guarded(listing('/calendars/u/')),
 		};
 		const ok = mockTransport(routes);
-		expect(await new CalDavClient(ok).discoverCalendars(account('wecom'), 'right')).toEqual([{ url: 'https://caldav.wecom.work/calendars/u/work/', name: '日程' }]);
+		expect((await new CalDavClient(ok).discoverCalendars(account('wecom'), 'right')).calendars).toEqual([{ url: 'https://caldav.wecom.work/calendars/u/work/', name: '日程' }]);
 		expect(ok.calls[0]!.url).toBe('https://caldav.wecom.work/.well-known/caldav');
 		expect(ok.calls.map((c) => c.url)).not.toContain('https://caldav.wecom.work/');
 		expect(await codeOf(new CalDavClient(mockTransport(routes)).discoverCalendars(account('wecom'), 'wrong'))).toBe('auth');
@@ -255,7 +368,7 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 			'PROPFIND https://calendar.dingtalk.com/dav/principals/': guarded(principal('/dav/principals/u/', '/dav/u/')),
 			'PROPFIND https://calendar.dingtalk.com/dav/u/': guarded(listing('/dav/u/')),
 		});
-		expect(await new CalDavClient(t).discoverCalendars(account('dingtalk'), 'right')).toEqual([{ url: 'https://calendar.dingtalk.com/dav/u/work/', name: '日程' }]);
+		expect((await new CalDavClient(t).discoverCalendars(account('dingtalk'), 'right')).calendars).toEqual([{ url: 'https://calendar.dingtalk.com/dav/u/work/', name: '日程' }]);
 		expect(t.calls.map((c) => c.url)).toEqual(['https://calendar.dingtalk.com/.well-known/caldav', 'https://calendar.dingtalk.com/dav/principals/', 'https://calendar.dingtalk.com/dav/u/']);
 		expect(t.calls.every((c) => c.headers.Authorization === auth('right'))).toBe(true);
 	});
@@ -266,7 +379,7 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 			'PROPFIND https://caldav.feishu.cn/calendars/u/': guarded(listing('/calendars/u/')),
 		};
 		const ok = mockTransport(routes);
-		expect(await new CalDavClient(ok).discoverCalendars(account('feishu'), 'right')).toEqual([{ url: 'https://caldav.feishu.cn/calendars/u/work/', name: '日程' }]);
+		expect((await new CalDavClient(ok).discoverCalendars(account('feishu'), 'right')).calendars).toEqual([{ url: 'https://caldav.feishu.cn/calendars/u/work/', name: '日程' }]);
 		expect(ok.calls.map((c) => c.url).slice(0, 2)).toEqual(['https://caldav.feishu.cn/.well-known/caldav', 'https://caldav.feishu.cn/']);
 		expect(await codeOf(new CalDavClient(mockTransport(routes)).discoverCalendars(account('feishu'), 'wrong'))).toBe('auth');
 	});
@@ -277,7 +390,7 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 			'PROPFIND https://caldav.icloud.com/': guarded(principal('/123/principal/', '/123/calendars/')),
 			'PROPFIND https://caldav.icloud.com/123/calendars/': guarded(listing('/123/calendars/')),
 		};
-		expect(await new CalDavClient(mockTransport(routes)).discoverCalendars(account('icloud'), 'right')).toEqual([{ url: 'https://caldav.icloud.com/123/calendars/work/', name: '日程' }]);
+		expect((await new CalDavClient(mockTransport(routes)).discoverCalendars(account('icloud'), 'right')).calendars).toEqual([{ url: 'https://caldav.icloud.com/123/calendars/work/', name: '日程' }]);
 		const bad = mockTransport(routes);
 		expect(await codeOf(new CalDavClient(bad).discoverCalendars(account('icloud'), 'wrong'))).toBe('auth');
 		expect(bad.calls).toHaveLength(1);
@@ -296,7 +409,7 @@ describe('入口顺序（RFC 6764）：按 2026-12 实测的四家服务器状�
 			'PROPFIND https://dav.example.com/': principal('/p/', '/cal/'),
 			'PROPFIND https://dav.example.com/cal/': listing('/cal/'),
 		});
-		expect(await new CalDavClient(nope).discoverCalendars({ preset: 'custom', serverUrl: 'dav.example.com', username: 'u' }, 'x')).toHaveLength(1);
+		expect((await new CalDavClient(nope).discoverCalendars({ preset: 'custom', serverUrl: 'dav.example.com', username: 'u' }, 'x')).calendars).toHaveLength(1);
 	});
 
 	it('自填了具体路径：先试这个路径，再试 /.well-known/caldav', async () => {
@@ -448,6 +561,6 @@ describe('兜底遇到 403 不误报密码错（企业微信：日历目录 PROP
 			'PROPFIND https://caldav.wecom.work/calendars/u/': ms(`<multistatus xmlns="DAV:"><response><href>/calendars/u/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>
 <response><href>/calendars/u/work/</href><propstat><prop><ResourceType><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></ResourceType><displayname>日程</displayname></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`),
 		});
-		expect(await new CalDavClient(t).discoverCalendars(acct, 'pw')).toEqual([{ url: 'https://caldav.wecom.work/calendars/u/work/', name: '日程' }]);
+		expect((await new CalDavClient(t).discoverCalendars(acct, 'pw')).calendars).toEqual([{ url: 'https://caldav.wecom.work/calendars/u/work/', name: '日程' }]);
 	});
 });

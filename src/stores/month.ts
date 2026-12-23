@@ -10,6 +10,7 @@ import { moodSticker, type MoodSticker } from '../domain/mood';
 import { rangesInRow, spanNames, spansInRow, type SpanSeg } from '../domain/spans';
 import { isMultiDay, scheduleKey, type Schedule } from '../domain/schedule';
 import { isDone } from '../domain/task';
+import { activeRange, expectedCheckins, parseFrequency, showHabitInMonth } from '../domain/habit';
 import { t, words } from '../i18n';
 import { externalOn, type ExternalEvent } from '../data/caldav/external';
 import { externalEvents } from './external';
@@ -19,15 +20,15 @@ export const MONTH_CELL_MAX = 4;
 export const MONTH_EXTERNAL_MAX = 2;
 
 /** 月目标的完整原行模型；展示限额由前端决定，编辑动作必须传回同一快照。 */
-export async function loadMonthlyGoals(plugin: LexDaysPlugin, anchor: string) {
+export async function loadMonthlyGoals(plugin: LexDaysPlugin, anchor: string, missing?: string[]) {
 	await plugin.index.refreshStorageSettings();
-	return readPeriodicEntries(plugin.app, plugin.index, 'monthly', anchor.slice(0, 7) + '-01');
+	return readPeriodicEntries(plugin.app, plugin.index, 'monthly', anchor.slice(0, 7) + '-01', missing);
 }
 
 export interface MonthDay {
 	date: string; n: number; inMonth: boolean; today: boolean; cls: string; lunar: string;
 	tasks: Task[]; more: number; dailyPath?: string;
-	schedules: import('../domain/schedule').Schedule[];
+	schedules: Schedule[];
 	/** 那天记了心情才有：贴哪枚贴纸、悬停显示的心情名 */
 	mood?: MoodSticker;
 	/** 外部日历的日程（只读）；extMore 是没放下的条数 */
@@ -48,7 +49,11 @@ export interface MonthRow {
 	scheds: (SpanSeg & { s: Schedule; cont: boolean })[]; schedLanes: number;
 }
 
-export interface HabitDots { name: string; path: string; tags: string[]; cells: ('on' | '' | 'fu')[]; count: number }
+export interface HabitDots {
+	name: string; path: string; tags: string[]; cells: ('on' | '' | 'fu')[]; count: number;
+	/** 每周 N 次、每 N 天的习惯：本月该打几次 */
+	target?: number;
+}
 
 export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { unlimited?: boolean }) {
 	const s = plugin.settings;
@@ -106,18 +111,23 @@ export function monthModel(plugin: LexDaysPlugin, anchor: string, options?: { un
 	}
 	const head = Array.from({ length: 7 }, (_, i) => words.weekdayShort((s.weekStart + i) % 7));
 
-	// 习惯：这个月有效的全部习惯（不再截断到 3 个）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）
-	const activeHabits = (idx.sandboxed ? [] : listHabits(plugin.app, s))
-		.filter((h) => (!h.start || h.start <= last) && (!h.end || h.end >= first));
-	const habits: HabitDots[] = activeHabits
+	// 习惯：这个月有效的全部习惯（不截断）；每天一个点，打了卡实心，今天以后空心（新手引导沙盒内不混入真实习惯）。
+	// 已归档的：本月和以后不列，过去的月份当月打过卡才列。每周 N 次、每 N 天的习惯另算本月该打几次。
+	const habits: HabitDots[] = (idx.sandboxed ? [] : listHabits(plugin.app, s))
 		.map((h) => {
 			const cells = Array.from({ length: nDays }, (_, i) => {
 				const d = addDays(first, i);
 				if (d > today) return 'fu' as const;
 				return (idx.dayInfo(d)?.habits ?? []).includes(h.name) ? 'on' as const : '' as const;
 			});
-			return { name: h.name, path: h.path, tags: h.tags, cells, count: cells.filter((c) => c === 'on').length };
-		});
+			const count = cells.filter((c) => c === 'on').length;
+			const f = parseFrequency(h.frequency);
+			const range = activeRange(h, first, last);
+			const target = range && (f.kind === 'weekly' || f.kind === 'interval') ? expectedCheckins(f, range[0], range[1]) : undefined;
+			return { habit: h, dots: { name: h.name, path: h.path, tags: h.tags, cells, count, target } };
+		})
+		.filter(({ habit, dots }) => showHabitInMonth(habit, first, last, today, dots.count))
+		.map(({ dots }) => dots);
 
 	return {
 		year, month, first, last, rows, head, habits,

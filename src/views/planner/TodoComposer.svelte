@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type LexDaysPlugin from '../../main';
+	import type { Project } from '../../data/projects';
 	import { todayYmd, weekStart } from '../../domain/dates';
 	import { shortcutDate, type TodoShortcut } from '../../stores/todo';
 	import { t } from '../../i18n';
@@ -17,7 +18,7 @@
 	]);
 	let choice = $state<TodoShortcut>(untrack(() => mode === 'month' ? 'month'
 		: weekStart(anchor, plugin.settings.weekStart) === weekStart(todayYmd(), plugin.settings.weekStart) ? 'today' : 'week'));
-	let project = $state<{ name: string; create: boolean }>();
+	let project = $state.raw<Project | { name: string; create: boolean }>();
 	let text = $state('');
 	let saving = $state(false);
 	let input: HTMLInputElement;
@@ -64,8 +65,8 @@
 			{#each options as option (option.key)}
 				<button type="button" aria-pressed={choice === option.key} onclick={() => { choice = option.key; input?.focus(); }}>{option.label}</button>
 			{/each}
-			<button type="button" class="lp-tdo-pick" onclick={() => pickProject(plugin, (name, create) => {
-				project = name ? { name, create } : undefined;
+			<button type="button" class="lp-tdo-pick" onclick={() => pickProject(plugin, (target, create) => {
+				project = typeof target === 'string' ? { name: target, create } : target ?? undefined;
 				input?.focus();
 			})}>○ {project?.name ?? t('项目')}</button>
 		</div>

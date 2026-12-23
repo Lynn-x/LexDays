@@ -1,4 +1,4 @@
-// 拖动改期（日记模板设计第八节）：从侧栏、周视图、月视图拖一条待办，松手在周视图某天或月历某天，就改到那天。
+// 拖动改期：从侧栏、周视图、月视图拖一条待办，松手在周视图某天或月历某天，就改到那天。
 // 用浏览器自带的拖放（HTML5 drag and drop），不引库。
 import type LexDaysPlugin from '../main';
 import type { Task } from '../data/index';

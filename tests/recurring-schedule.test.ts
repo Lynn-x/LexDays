@@ -56,6 +56,17 @@ describe('Markdown and bounded recurrence', () => {
 	] as const)('%s, anchored on %s', (rule, anchor, from, to, expected) => {
 		expect([...occurrences(rule, anchor, from, to, new Set())]).toEqual(expected);
 	});
+	it('keeps a leap-day birthday anchored across a skipped year and an inclusive end date', async () => {
+		const rule = 'every year until 2028-02-29';
+		const f = await fixture(`- 18:00 Birthday 🔁 ${rule} 📅 2024-02-29\n\t- ❌ 2026-02-28\n`);
+		expect(f.on('2025-02-28').series).toMatchObject({ anchor: '2024-02-29', rule });
+		expect(f.index.schedulesOn('2026-02-28')).toEqual([]);
+		expect(f.on('2027-02-28').title).toBe('Birthday');
+		expect(f.index.schedulesOn('2028-02-28')).toEqual([]);
+		expect(f.on('2028-02-29').title).toBe('Birthday');
+		expect(f.index.schedulesOn('2029-02-28')).toEqual([]);
+		expect([...f.contents.keys()]).toEqual([path]);
+	});
 	it('ignores prose, examples, invalid rules and orphan skips; keeps separate skip lists', () => {
 		const rows = parseRecurringSchedules(['---', line, '---', '```md', line, '```', '%%', line, '%%',
 			'  ' + line, line.replace('every day', 'every unknown'), line, '\t- ❌ ' + friday,
@@ -121,6 +132,63 @@ describe('Markdown and bounded recurrence', () => {
 });
 
 describe('Undoable occurrence edits', () => {
+	it('keeps rule comments and a final block ID out of the title, frequency and detached occurrences', async () => {
+		const suffix = ' <!-- note 🔁 every day 📅 2027-01-01 --> ^rule-id';
+		const source = line + suffix + '\r\n\t- ❌ ' + friday + '\r\n';
+		const f = await fixture(source);
+		expect(f.on(monday)).toMatchObject({ title: 'Standup [[Atlas]] #work', series: { rule: 'every day' } });
+		expect(f.on(monday).suffix).toBeUndefined();
+		expect(await f.actions.setScheduleRepeat(f.on(monday), path, 'every week')).toBe(true);
+		expect(f.contents.get(path)).toBe(line.replace('every day', 'every week') + suffix + '\r\n\t- ❌ ' + friday + '\r\n');
+		expect(await f.actions.setScheduleRepeat(f.on(monday), path, 'every week until 2027-01-04')).toBe(true);
+		expect(f.contents.get(path)).toBe(line.replace('every day', 'every week until 2027-01-04') + suffix + '\r\n\t- ❌ ' + friday + '\r\n');
+		expect(f.on('2027-01-04').suffix).toBeUndefined();
+	});
+	it('edits the skipped anchor only, retaining other skips, notes, end date and unskipped lookalikes', async () => {
+		const daily = '日记/' + monday + '.md';
+		const original = '## 日程\n- 09:00-10:00 Standup [[Atlas]] #work <!-- keep --> ^eve\n';
+		const bounded = line.replace('every day', 'every day until 2027-01-04');
+		const source = [line, bounded, '\t- ❌ ' + monday, '\t- See notes', '\t- ❌ 2026-12-14', 'Untouched', ''].join('\r\n');
+		const f = await fixture(source);
+		await f.index.onCreated(f.add(daily, original) as never);
+		const anchor = () => f.index.schedulesOn(monday).find((s) => s.path === daily)!;
+		expect(f.index.retainedScheduleRule(anchor())?.rule).toBe('every day until 2027-01-04');
+		expect(await f.actions.setScheduleRepeat(anchor(), daily, 'every week until 2027-01-04')).toBe(true);
+		expect(f.contents.get(path)).toBe(source.replace(bounded, bounded.replace('every day', 'every week')));
+		expect(f.index.schedulesOn('2026-12-14')).toHaveLength(1);
+		expect(f.index.schedulesOn('2026-12-21')).toHaveLength(2);
+		expect(await f.actions.setScheduleRepeat(anchor(), daily, null)).toBe(true);
+		expect(f.contents.get(path)).toBe([line, '\t- See notes', 'Untouched', ''].join('\r\n'));
+		expect(f.contents.get(daily)).toBe(original);
+	});
+	it('rejects changed skips, changed source text and ambiguous retained rules without touching either file', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const daily = '日记/' + monday + '.md', original = '## 日程\n- 09:00-10:00 Standup [[Atlas]] #work ^eve\n';
+		const rule = line + '\n\t- ❌ ' + monday + '\n';
+		const f = await fixture(rule);
+		await f.index.onCreated(f.add(daily, original) as never);
+		const anchor = f.on(monday);
+		f.contents.set(path, rule + '\t- ❌ ' + friday + '\n');
+		expect(await f.actions.setScheduleRepeat(anchor, daily, null)).toBe(false);
+		expect(f.contents.get(path)).toBe(rule + '\t- ❌ ' + friday + '\n');
+		f.contents.set(path, rule);
+		f.contents.set(daily, original + '- 09:00-10:00 Standup [[Atlas]] #work ^other\n');
+		await f.index.build();
+		expect(f.index.schedulesOn(monday)).toHaveLength(2);
+		expect(await f.actions.setScheduleRepeat(f.on(monday), daily, 'every week')).toBe(false);
+		expect(f.contents.get(path)).toBe(rule);
+		f.contents.set(daily, original);
+		await f.index.build();
+		f.contents.set(daily, original.replace('^eve', '^renamed'));
+		expect(await f.actions.setScheduleRepeat(anchor, daily, 'every week')).toBe(false);
+		expect(f.contents.get(path)).toBe(rule);
+		f.contents.set(daily, original);
+		f.contents.set(path, rule + rule);
+		await f.index.build();
+		expect(await f.actions.setScheduleRepeat(f.on(monday), daily, null)).toBe(false);
+		expect(f.contents.get(path)).toBe(rule + rule);
+		expect(f.contents.get(daily)).toBe(original);
+	});
 	it('converts a normal event in one transaction and undoes both files', async () => {
 		const f = await fixture(), daily = '日记/' + monday + '.md';
 		const original = '## 日程\r\n- 10:00 Weekly\r\n\r\n## 待办\r\n';
@@ -196,6 +264,28 @@ describe('Undoable occurrence edits', () => {
 		await undo(); await f.actions.deleteSchedule(f.on(today), path);
 		expect(f.on(monday).title).toContain('Standup'); expect(f.index.schedulesOn(today)).toEqual([]);
 		await undo(); expect(f.contents.get(path)).toBe(before);
+	});
+	it('following deletion leaves commented and fenced skips verbatim, including their indentation', async () => {
+		const examples = '  <!-- Example\r\n  - ❌ ' + friday + '\r\n  -->\r\n  ~~~md\r\n  - ❌ ' + friday + '\r\n  ~~~\r\n';
+		const source = line + '\r\n\t- ❌ ' + friday + '\r\n' + examples;
+		const f = await fixture(source);
+		f.choose.mockResolvedValue('following');
+		expect(await f.actions.deleteSchedule(f.on(monday), path)).toBe(true);
+		expect(f.contents.get(path)).toBe(examples);
+		await undo(); expect(f.contents.get(path)).toBe(source);
+	});
+	it('splitting a series stops before a comment containing unindented example text', async () => {
+		const examples = '  <!-- Example\ntext\r\n  - ❌ ' + friday + '\n  -->\r\n';
+		const source = line + '\r\n\t- ❌ ' + friday + '\r\n' + examples;
+		const f = await fixture(source);
+		expect(await f.actions.setScheduleRepeat(f.on(today), path, 'every week')).toBe(true);
+		expect(f.contents.get(path)).toBe([
+			line.replace('every day', 'every day until 2026-12-08'),
+			line.replace('every day', 'every week').replace(monday, today),
+			'\t- ❌ ' + friday, examples,
+		].join('\r\n'));
+		expect(f.on(today).series?.rule).toBe('every week');
+		await undo(); expect(f.contents.get(path)).toBe(source);
 	});
 	it('rename first occurrence updates original rule, stopping includes that day, and tags/links update the whole rule', async () => {
 		const f = await fixture(before); f.choose.mockResolvedValue('following');

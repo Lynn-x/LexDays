@@ -67,7 +67,7 @@ describe('心情 → 贴纸', () => {
 
 describe('简笔画只有笔触（12-05 用户：一个圆圈加眼睛和嘴，纯色，直接用主题色）', () => {
 	const view = readFileSync('src/views/MoodSticker.svelte', 'utf8');
-	const css = readFileSync('src/styles.src.css', 'utf8').split('/* ---------- 心情简笔画')[1] ?? '';
+	const css = (readFileSync('src/styles.src.css', 'utf8').split('/* ---------- 心情简笔画')[1] ?? '').split('/* ---------- Item 217')[0] ?? '';
 
 	it('九张脸都有，每张只有两只眼睛一张嘴', () => {
 		const faces = view.slice(view.indexOf('const FACES'), view.indexOf('</script>'));

@@ -2,7 +2,6 @@
 	// 项目页两层容器：第一层多项目总览（按进行中 / 暂停 / 已完成分区，一个项目一行、细线分隔，不套框）；点一行进入第二层单项目详情（ProjectDetail）。
 	// 总览自上而下四段，每段都能在设置「项目」页签里关：关键数字 → 对开的图（近 8 周跨项目趋势堆叠柱 + 近 30 天占比条）
 	// → 对开的栏目（近期里程碑和截止日 + 近期日程）→ 项目条目（做什么｜做了多少｜什么时候三栏）。数据口径全在 stores/projects。
-	import { Menu } from 'obsidian';
 	import type LexDaysPlugin from '../../main';
 	import type { Task } from '../../data/index';
 	import { plainLinks } from '../../data/projects';
@@ -15,15 +14,16 @@
 	import { monthDay, t, words } from '../../i18n';
 	import { projectDetail, projectsFigures, projectsOverview, projectsSchedules, projectsShare, projectsTrend, projectsUpcoming, type ProjectSummary, type UpcomingRow, type UpcomingScheduleRow } from '../../stores/projects';
 	import { projectTip } from '../projectTip';
-	import { icon, longpress, openLine, openPath, scheduleMenu, taskMenu, taskParts, type MenuTrigger } from '../shared';
+	import { icon, longpress, openLine, projectMenu, scheduleMenu, taskMenu, taskParts } from '../shared';
 	import TagPills from '../TagPills.svelte';
+	import TaskTitle from '../TaskTitle.svelte';
 	import { suggestNoteTags } from '../noteTagField';
 	import ProjectDetail from './ProjectDetail.svelte';
 
 	let { plugin, tick, path, creating = false, onOpen = () => {}, onCreating = () => {}, readonly = false }:
 		{ plugin: LexDaysPlugin; tick: number; path: string | null; creating?: boolean; onOpen?: (path: string | null) => void; onCreating?: (on: boolean) => void; readonly?: boolean } = $props();
 
-	const STATUSES: ProjectStatus[] = ['active', 'paused', 'done'];
+	const STATUSES: (ProjectStatus | 'archived')[] = ['active', 'paused', 'done', 'archived'];
 	const today = $derived.by(() => { void tick; return todayYmd(); });
 
 	const overview = $derived.by(() => { void tick; return projectsOverview(plugin, today); });
@@ -44,7 +44,7 @@
 		const span = t('近 30 天');
 		const all: Fig[] = [
 			{ key: 'active', value: overview.active.length, label: t('进行中') },
-			{ key: 'open', value: openTasks, label: t('没做完的待办') },
+			{ key: 'open', value: openTasks, label: t('未完成的待办') },
 			{ key: 'done', value: sums.doneTasks, label: t('完成待办'), span },
 			{ key: 'hours', value: hours1(sums.hours), label: t('投入时长'), unit: t('小时'), span },
 			{ key: 'week', value: sums.weekActive, label: t('本周活跃') },
@@ -89,7 +89,7 @@
 		let x = 0;
 		return (share?.segments ?? []).map((seg) => { const at = x; x += seg.ratio; return { ...seg, x: at }; });
 	});
-	const shareValue = (v: number) => (share?.mode === 'hours' ? t('{h} 小时', { h: hours1(v) }) : t('做完 {n}', { n: v }));
+	const shareValue = (v: number) => (share?.mode === 'hours' ? t('{h} 小时', { h: hours1(v) }) : t('已完成 {n}', { n: v }));
 	const percent = (ratio: number) => { const p = Math.round(ratio * 100); return p < 1 ? '<1%' : `${p}%`; };
 
 	// ③ 近期里程碑（含项目截止日）、近期日程：各先出 6 条，多的点「还有 n 个」在原地展开；同一天的日期只写一次
@@ -136,7 +136,7 @@
 	const sparkWidth = sparkX(55) + SPARK.w;
 	const levelText = (level: ActivityLevel) => (level === 0 ? t('没有活动') : t('活跃度 {n} / 4', { n: level }));
 	// 进行中默认展开；暂停、已完成默认折成一行
-	let open = $state<Record<ProjectStatus, boolean>>({ active: true, paused: false, done: false });
+	let open = $state({ active: true, paused: false, done: false, archived: false });
 	let newName = $state('');
 	let newTags = $state('');
 	let creatingBusy = false;
@@ -171,17 +171,6 @@
 		} finally {
 			creatingBusy = false;
 		}
-	}
-
-	function cardMenu(projectPath: string, current: ProjectStatus, at: MenuTrigger) {
-		const menu = new Menu();
-		for (const s of STATUSES) {
-			menu.addItem((i) => i.setTitle(t(statusLabel(s))).setChecked(s === current)
-				.onClick(() => void plugin.actions.setProjectStatus(projectPath, s)));
-		}
-		menu.addSeparator();
-		menu.addItem((i) => i.setTitle(t('打开原笔记')).setIcon('file-text').onClick(() => void openPath(plugin.app, projectPath)));
-		if (at instanceof MouseEvent) { at.preventDefault(); menu.showAtMouseEvent(at); } else menu.showAtPosition(at);
 	}
 
 	function deadlineText(s: ProjectSummary): string {
@@ -224,12 +213,12 @@
 {/snippet}
 
 {#snippet projectRow(s: ProjectSummary)}
-	{@const compact = s.project.status !== 'active'}
+	{@const compact = s.project.location?.archived || s.project.status !== 'active'}
 	{@const counts = countsText(s)}
 	{@const next = widgets.cardNextTask ? s.next : undefined}
 	<div class="lp-pj-row {tone(categoryTone(s.category))}" class:is-compact={compact} class:is-done={s.project.status === 'done'} role="group" aria-label={s.project.name}
-		oncontextmenu={readonly ? undefined : (e) => cardMenu(s.project.path, s.project.status, e)}
-		use:longpress={readonly ? null : (pos) => cardMenu(s.project.path, s.project.status, pos)}>
+		oncontextmenu={readonly ? undefined : (e) => projectMenu(plugin, s.project, e)}
+		use:longpress={readonly ? null : (pos) => projectMenu(plugin, s.project, pos)}>
 		<div class="lp-pj-row-main">
 			<div class="lp-pj-row-title">
 				<span class="lp-pj-dot"></span>
@@ -252,7 +241,7 @@
 					<input type="checkbox" class="task-list-item-checkbox" checked={false} disabled={readonly} aria-label={t('做完')}
 						onclick={readonly ? undefined : (e) => { e.preventDefault(); e.stopPropagation(); void plugin.actions.toggle(next); }} />
 					{#if next.milestone}<span class="lp-pj-flag" use:icon={'flag'} aria-label={t('里程碑')}></span>{/if}
-					<span class="lp-t"><span class="lp-ink">{parts.text}</span><TagPills {plugin} tags={parts.tags} /></span>
+					<span class="lp-t"><span class="lp-ink"><TaskTitle {plugin} text={parts.text} sourcePath={next.path} {readonly} /></span><TagPills {plugin} tags={parts.tags} /></span>
 					{#if next.date}<span class="lp-pj-next-date" class:is-over={next.date < today}>{monthDay(next.date)}</span>{/if}
 				</div>
 			{/if}
@@ -293,7 +282,9 @@
 
 <div class="lp-pj">
 {#if detail}
-	<ProjectDetail {plugin} {detail} {today} {readonly} />
+	{#key readonly ? null : plugin.projects.selectedFile(detail.project)}
+		<ProjectDetail {plugin} {detail} {today} {readonly} />
+	{/key}
 {:else if !total && (!creating || readonly)}
 	<div class="lp-pj-empty">
 		<div class="lp-pj-empty-card">
@@ -420,13 +411,13 @@
 												<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
 													onclick={readonly ? undefined : () => onOpen(row.project.path)}
 													onkeydown={readonly ? undefined : (e) => e.key === 'Enter' && onOpen(row.project.path)}
-												><span class="lp-ink">{parts.text}</span><TagPills {plugin} tags={parts.tags} /></span>
+												><span class="lp-ink"><TaskTitle {plugin} text={parts.text} sourcePath={task.path} {readonly} /></span><TagPills {plugin} tags={parts.tags} /></span>
 												<span class="lp-pj-up-pj" role="presentation" onclick={readonly ? undefined : () => onOpen(row.project.path)}><span class="lp-pj-dot"></span><span>{row.project.shortName}</span></span>
 											</div>
 										{:else}
 											<div class="lp-row lp-pj-item lp-pj-up-due {tone(categoryTone(row.category))}" class:is-over={row.node.overdue} role="listitem"
-												oncontextmenu={readonly ? undefined : (e) => cardMenu(row.project.path, row.project.status, e)}
-												use:longpress={readonly ? null : (pos) => cardMenu(row.project.path, row.project.status, pos)}>
+												oncontextmenu={readonly ? undefined : (e) => projectMenu(plugin, row.project, e)}
+												use:longpress={readonly ? null : (pos) => projectMenu(plugin, row.project, pos)}>
 												<span class="lp-pj-flag is-solid" use:icon={'flag'} aria-hidden="true" onclick={readonly ? undefined : () => onOpen(row.project.path)}></span>
 												<span class="lp-t" role="link" tabindex={readonly ? -1 : 0}
 													onclick={readonly ? undefined : () => onOpen(row.project.path)}
@@ -495,7 +486,7 @@
 				<button type="button" class="lp-pj-sechead" aria-expanded={readonly ? undefined : isOpen} tabindex={readonly ? -1 : undefined}
 					onclick={readonly ? undefined : () => { open[status] = !open[status]; }}>
 					{#if !readonly}<span class="lp-pj-chev" class:is-open={isOpen} use:icon={'chevron-right'} aria-hidden="true"></span>{/if}
-					<span>{t(statusLabel(status))}</span>
+					<span>{status === 'archived' ? t('已归档') : t(statusLabel(status))}</span>
 					<span class="lp-pj-sec-count">{list.length}</span>
 				</button>
 				{#if isOpen}

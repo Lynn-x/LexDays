@@ -51,6 +51,8 @@ async function tryLink(host: ConnectHost, key: string, setting: Setting, raw: st
 
 /** 一行链接输入：输入的内容只在内存里，按钮成功后才进钥匙串 */
 function linkInput(host: ConnectHost, key: string, setting: Setting, placeholder: string): void {
+	host.state.accountForm?.clear();
+	delete host.state.accountForm;
 	setting.addText((text) => {
 		text.inputEl.autocomplete = 'off';
 		text.inputEl.spellcheck = false;

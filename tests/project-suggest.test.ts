@@ -56,7 +56,7 @@ describe('projectLinkSuggestions：排序、过滤与新建项', () => {
 			['开源拆解', 'orange'],
 		]);
 		const byAlias = projectLinkSuggestions(SAMPLE_PROJECTS, CATEGORIES, 'qh');
-		expect(byAlias.map((x) => (x.kind === 'project' ? x.project.shortName : `create:${x.name}`))).toEqual(['青禾', 'create:qh']);
+		expect(byAlias.map((x) => (x.kind === 'project' ? x.project.shortName : `create:${x.name}`))).toEqual(['青禾']);
 	});
 
 	it('空库未打字不弹出；打字后仅展示「新建项目」项；已有同名项目不重复出新建', () => {

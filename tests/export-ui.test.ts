@@ -233,7 +233,7 @@ describe('ExportModal 智能预选、状态联动、行内校验与导出调用'
 		overviewModal.open();
 		expect(overviewModal.buildScope()).toEqual({ kind: 'project', projectOverview: true });
 		const optionLabels = rowByName(overviewModal, '内容').querySelectorAll('option').map((o) => o.textContent);
-		expect(optionLabels).toEqual(['本周', '本月', '本年', '项目总览', '项目 星河', '项目 远山', '项目 归档', '日期范围']);
+		expect(optionLabels).toEqual(['本周', '本月', '本年', '项目总览', '项目 星河', '项目 远山', '项目 归档', '日期范围', '全年计划本 PDF']);
 		overviewModal.close();
 
 		// 5. 五年视图 → 日期范围（自动展开开始/结束/页面，保留置灰的格式行显示 PDF；切回单页后恢复原格式与可选状态）
@@ -500,7 +500,7 @@ describe('ExportStage 离屏只读完整展开与 createStageRenderer 生命周�
 		f.cachedRead.mockClear();
 		vi.spyOn(f.exporter, 'createContainer').mockImplementation(async () => ({ element: new MockElement('div') as unknown as HTMLElement, dispose: vi.fn() }));
 		const result = await createStageRenderer(f.plugin, {} as Document)(pagesFor({ kind: 'week', date: TODAY, weekStyle }), 'current');
-		expect(mountedStages[0]!.props.initialWeekly).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: true, focusEntries: [] });
+		expect(mountedStages[0]!.props.initialWeekly).toEqual({ expectedWeeklyPath: '周记/2026-W50.md', weeklyNoteExists: true, focusEntries: [], summary: '' });
 		noPeriodicActions(mountedStages[0]!.html);
 		expect(mountedStages[0]!.html).not.toContain('归档/');
 		expect(f.cachedRead.mock.calls.map(([file]) => file.path)).toEqual(['周记/2026-W50.md']);
@@ -523,6 +523,22 @@ describe('ExportStage 离屏只读完整展开与 createStageRenderer 生命周�
 		noPeriodicActions(html);
 		expect(f.settings.weekStart).toBe(0);
 		await result.dispose();
+	});
+
+	it('时间轴导出每条日程只续排一次，完整列出窄列普通日程、长标题与所有区间', async () => {
+		const f = await setupVault();
+		const name = '汇总本季度全部跨部门产品需求'.repeat(12);
+		f.add('日记/2026-12-10.md', '## 日程\n- 09:00-09:45 阅读 (实 16:30-17:10)\n- 09:05-09:40 访谈\n- 10:00-11:30 ' + name + ' (实 10:05-10:30, 10:40-11:05)\n- 10:20-11:45 需求评审\n- 10:50-11:15 临时电话 #工作\n- 07:05-07:06 自由专注');
+		await f.plugin.index.build();
+		const page = pagesFor({ kind: 'week', date: TODAY, weekStyle: 'timeline', weekStart: 1 })[0]!;
+		const html = clean(render(ExportStage, { props: { plugin: f.plugin, page, readonly: true } }).body);
+		const details = html.split('class="lp-focus-detail"').slice(1);
+		expect(details.filter((row) => row.includes('计划 09:00–09:45（45m） · 实际 16:30–17:10（40m）'))).toHaveLength(1);
+		expect(details.filter((row) => row.includes(name) && row.includes('实际 10:05–10:30, 10:40–11:05（50m）'))).toHaveLength(1);
+		expect(details.filter((row) => row.includes('临时电话') && row.includes('10:50–11:15'))).toHaveLength(1);
+		expect(details.filter((row) => row.includes('自由专注') && row.includes('07:05–07:06'))).toHaveLength(1);
+		expect(html).toMatch(/class="lp-tl2-b lp-sbar [^"]*lp-visible-ink[^"]*"[^>]*height: 0\.093%/);
+		expect(html).not.toContain('lp-rz');
 	});
 
 	it('周（八格/时间轴）沿用用户周日起始设置，不渲染翻页/添加待办/交互手柄', async () => {

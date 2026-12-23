@@ -3,7 +3,9 @@
 	// 右上角五个表情直连今天日记属性「心情」（点一下即写/再点清掉，无提示；本次写速记动过心情才顺带把表情写进速记前缀）；
 	// 「#」加标签（敲 # 或点「#」弹出分类和全库标签联想），「记成待办」写进「## 待办」，「记成今日总结」写进「## 今日总结」。
 	import { onMount } from 'svelte';
+	import { Platform } from 'obsidian';
 	import type LexDaysPlugin from '../../main';
+	import type { SummaryDraft } from '../../data/actions';
 	import { t } from '../../i18n';
 	import { icon } from '../shared';
 	import { todayYmd } from '../../domain/dates';
@@ -29,6 +31,11 @@
 	const asTask = $derived(mode === 'task');
 
 	let moodTick = $state(0);
+	let summaryOriginal = $state.raw<SummaryDraft | null>(null);
+	const unavailable = $derived.by(() => {
+		void moodTick;
+		return plugin.index.dayUnreadable(mode === 'summary' && summaryOriginal ? summaryOriginal.date : todayYmd());
+	});
 	onMount(() => plugin.onRefresh(() => { moodTick++; }));
 
 	const syncedMood = $derived.by(() => {
@@ -37,45 +44,40 @@
 	});
 	// 点表情后立即更新高亮，索引刷新后回到真实值
 	let optimisticMood = $state<number | null | undefined>(undefined);
-	$effect(() => {
-		void syncedMood;
-		optimisticMood = undefined;
-	});
 	const activeMood = $derived(optimisticMood === undefined ? syncedMood : (optimisticMood ?? undefined));
 	/** 本次输入期间是否动过心情：动过且亮着时，存快速笔记才在前面带上表情 */
 	let touchedMood = $state(false);
-	let moodBusy = false;
+	let moodClick = 0;
 
 	async function pickMood(n: number) {
-		if (moodBusy) return;
+		if (plugin.index.dayUnreadable(todayYmd())) return;
+		const click = ++moodClick;
 		const cur = activeMood;
 		const next = cur === n ? undefined : n;
 		optimisticMood = next ?? null;
 		touchedMood = next !== undefined;
 		area?.focus();
-		moodBusy = true;
-		const ok = await plugin.actions.setMood(todayYmd(), n, cur);
-		moodBusy = false;
-		if (!ok) {
-			optimisticMood = undefined;
-			touchedMood = false;
-		}
+		const ok = await plugin.actions.setMood(todayYmd(), n, cur ?? null);
+		if (click !== moodClick) return;
+		optimisticMood = undefined;
+		if (!ok) touchedMood = false;
 	}
 
 	function setMode(m: 'memo' | 'task' | 'summary') {
 		const next = mode === m ? 'memo' : m;
 		// 切到今日总结：把今天已经写的那句放进来接着改；切走时清掉，免得误存成快速笔记
-		if (next === 'summary') text = plugin.index.dayInfo(todayYmd())?.ownSummary ?? '';
+		if (next === 'summary') { editSummary(); return; }
 		else if (mode === 'summary') text = '';
 		mode = next;
-		requestAnimationFrame(() => {
-			area?.focus();
-			if (next === 'summary' && area) area.setSelectionRange(area.value.length, area.value.length);
-		});
+		requestAnimationFrame(() => area?.focus());
 	}
 
 	export function editSummary(): void {
-		text = plugin.index.dayInfo(todayYmd())?.ownSummary ?? '';
+		if (unavailable || mode === 'summary') return;
+		const date = todayYmd();
+		summaryOriginal = plugin.actions.beginSummary(date, plugin.index.dayInfo(date)?.ownSummary ?? '');
+		if (!summaryOriginal) return;
+		text = summaryOriginal.original ?? '';
 		mode = 'summary';
 		requestAnimationFrame(() => {
 			area?.focus();
@@ -95,7 +97,9 @@
 		requestAnimationFrame(() => area?.focus());
 	}
 
-	const placeholder = $derived(mode === 'summary' ? t('写一句今天的总结') : t('记点什么，回车存进今天的日记'));
+	// 手机上点输入框右下角的 ↑ 存（软键盘的回车不一定是「发送」），文案跟着说 ↑
+	const memoHint = Platform.isMobile ? t('记点什么，点 ↑ 存进今天的日记') : t('记点什么，回车存进今天的日记');
+	const placeholder = $derived(mode === 'summary' ? t('写一句今天的总结') : memoHint);
 	let busy = $state(false);
 	let area: HTMLTextAreaElement | undefined = $state();
 
@@ -103,8 +107,8 @@
 		if (busy) return;
 		const trimmed = text.trim();
 		if (mode === 'summary') {
-			const cur = (plugin.index.dayInfo(todayYmd())?.ownSummary ?? '').trim();
-			if (!trimmed && !cur) return;
+			if (!summaryOriginal || unavailable) return;
+			const cur = (summaryOriginal.original ?? '').trim();
 			if (trimmed === cur) {
 				text = '';
 				mode = 'memo';
@@ -118,7 +122,7 @@
 		const memoMood = mode === 'memo' && touchedMood ? activeMood : undefined;
 		const newProjects = extractPendingNewProjects(text, pendingNewProjects);
 		const ok = mode === 'summary'
-			? await plugin.actions.setSummary(todayYmd(), text)
+			? await plugin.actions.setSummary(summaryOriginal!.date, text, summaryOriginal)
 			: await plugin.actions.addMemo(text, asTask, memoMood, newProjects.length ? { newProjects } : undefined);
 		busy = false;
 		if (ok) {
@@ -163,6 +167,7 @@
 </script>
 
 <div class="lp-compose">
+	{#if unavailable}<span class="lp-empty is-error">{t('无法读取这天的日记，暂时无法编辑')}</span>{/if}
 	<div class="lp-compose-box" data-lp-tour="composer" class:has-text={(preview?.text ?? text).trim().length > 0}>
 		<div class="lp-compose-mood" role="radiogroup" aria-label={t('心情')}>
 			{#each MOODS as m (m.n)}
@@ -173,9 +178,9 @@
 			{/each}
 		</div>
 		{#if preview}
-			<textarea class="lp-ink-box" rows="2" readonly tabindex="-1" value={preview.text} placeholder={shownMode === 'summary' ? t('写一句今天的总结') : t('记点什么，回车存进今天的日记')}></textarea>
+			<textarea class="lp-ink-box" rows="2" readonly tabindex="-1" value={preview.text} placeholder={shownMode === 'summary' ? t('写一句今天的总结') : memoHint}></textarea>
 		{:else}
-		<textarea class="lp-ink-box" rows="2" bind:this={area} bind:value={text} {placeholder} onkeydown={keydown} disabled={busy}
+		<textarea class="lp-ink-box" rows="2" bind:this={area} bind:value={text} {placeholder} onkeydown={keydown} disabled={busy} readonly={mode === 'summary' && unavailable}
 			use:projectSuggest={{
 				plugin,
 				enabled: mode !== 'summary',
@@ -190,7 +195,7 @@
 				onclick={addTag} onkeydown={(e) => e.key === 'Enter' && addTag()}></span>
 			<span class="clickable-icon" class:is-active={shownMode === 'task'} class:is-tour-press={preview?.mode === 'task' && preview.press === 'mode'} role="button" tabindex="0" aria-label={t('记成待办')} aria-pressed={shownMode === 'task'}
 				use:icon={'square-check'} onclick={() => setMode('task')} onkeydown={(e) => e.key === 'Enter' && setMode('task')}></span>
-			<span class="clickable-icon" class:is-active={shownMode === 'summary'} class:is-tour-press={preview?.mode === 'summary' && preview.press === 'mode'} role="button" tabindex="0" aria-label={t('记成今日总结')} aria-pressed={shownMode === 'summary'}
+			<span class="clickable-icon" class:is-active={shownMode === 'summary'} class:is-tour-press={preview?.mode === 'summary' && preview.press === 'mode'} role="button" tabindex="0" aria-disabled={unavailable && mode !== 'summary'} aria-label={t('记成今日总结')} aria-pressed={shownMode === 'summary'}
 				use:icon={'quote'} onclick={() => setMode('summary')} onkeydown={(e) => e.key === 'Enter' && setMode('summary')}></span>
 			<span class="lp-send" class:is-tour-press={preview?.press === 'send'} role="button" tabindex="0" aria-label={t('保存')} use:icon={'arrow-up'}
 				onclick={() => void save()} onkeydown={(e) => e.key === 'Enter' && void save()}></span>

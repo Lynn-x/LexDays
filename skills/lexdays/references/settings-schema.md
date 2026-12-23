@@ -17,10 +17,11 @@ LexDays 的设置存在 `<库>/<配置目录>/plugins/lexdays/data.json`。配�
 | `weeklyFolder` / `weeklyFormat` | 平铺时的周记文件夹、文件名格式 | 空 / `GGGG-[W]WW` |
 | `monthlyFolder` / `monthlyFormat` | 平铺时的月记文件夹、文件名格式；也决定 My 100 的位置 | 空 / `YYYY-MM` |
 | `habitFolder` | 习惯文件夹 | `习惯` |
-| `projectFolder` | 新建项目放在哪 | `项目` |
+| `projectFolder` | 项目目录，留空表示库根目录 | `项目` |
+| `createProjectFolder` | 新建项目时创建同名文件夹 | `false` |
 | `recurringFile` | 重复日程文件；空表示按默认位置 | 空 |
 | `tasksHeading` / `scheduleHeading` / `notesHeading` / `summaryHeading` | 日记里的待办、日程、快速笔记、今日总结标题 | `## 待办` / `## 日程` / `## 快速笔记` / `## 今日总结` |
-| `focusHeading` / `goalsHeading` / `monthlySummaryHeading` | 周记重点、月记目标、月度总结标题 | `## 本周重点` / `## 本月目标` / `## 月度总结` |
+| `focusHeading` / `weeklySummaryHeading` / `goalsHeading` / `monthlySummaryHeading` | 周记重点、本周总结、月记目标、月度总结标题 | `## 本周重点` / `## 本周总结` / `## 本月目标` / `## 月度总结` |
 | `spanPrefix` | 期间标签前缀 | `期间/` |
 | `skipHeadings` | 这些标题下的待办不读 | `["## 今日会议概要"]` |
 | `categories` | 分类列表，每项 `{ "id", "name", "color" }`；`id` 是写进笔记的标签 | 工作 / 生活 / 个人 |
@@ -45,6 +46,7 @@ LexDays 的设置存在 `<库>/<配置目录>/plugins/lexdays/data.json`。配�
   "monthlyFolder": "复盘",
   "habitFolder": "习惯",
   "projectFolder": "项目",
+  "createProjectFolder": false,
   "sharedFolder": "LexDays",
   "tasksHeading": "## 待办",
   "scheduleHeading": "## 日程",
@@ -76,12 +78,13 @@ LexDays 的设置存在 `<库>/<配置目录>/plugins/lexdays/data.json`。配�
 | 重复日程 | `recurringFile`；空则 `日记根/重复日程.md`（英文 `Recurring Events.md`） | 同左 | `sharedFolder/重复日程.md` |
 | My 100 | `monthlyFolder/YYYY-My100.md`；`monthlyFolder` 空时放在月记所在文件夹 | 同左 | 同左 |
 | 习惯 | `habitFolder/<名称>.md` | 同左 | `habitsInSharedFolder` 为 `true` 时 `sharedFolder/sharedHabitFolderName/<名称>.md`，否则同左 |
-| 项目 | `projectFolder/<名称>.md` | 同左 | 同左 |
+| 项目 | 默认 `projectFolder/<名称>.md`，开启 `createProjectFolder` 后新建到 `projectFolder/<名称>/<名称>.md` | 同左 | 同左 |
 | 收集箱 | 库根目录 `LexDays Inbox.md` | 同左 | 同左 |
 
 - 嵌套时，日记和周记放进**这一周的周四**所在月份的文件夹；周文件夹名是 ISO 周 `YYYY-Www`。月记放在它自己的月份。
 - 新建之前先找已有文件：同一天的日记如果已经在别的位置（旧的平铺位置、`YYYY-MM` 或 `YYYY年MM月` 月文件夹），一律用已有的那篇，不新建第二篇。重复日程文件也一样：日记根下已经有 `重复日程.md` 或 `Recurring Events.md` 就用它。
-- 项目笔记在哪都认（只看 `type`），`projectFolder` 只管新建。`data.json` 没写 `projectFolder`、库里没有默认的 `项目` 文件夹，而已有项目笔记都集中在别的文件夹时，不要直接新建 `项目/`，在预览里问用户放进已有的项目文件夹还是默认文件夹。
+- 「项目 → 项目笔记」中的「新项目放在」和「新建项目时创建同名文件夹」分别对应上述两个字段。两种布局可同时使用，切换开关不移动已有项目。项目目录和固定的 `归档/` 子目录只认直属笔记及一层同名主页。库根的平铺笔记和目录外的旧项目要有 `type: 项目` 或 `type: project`。旧归档仍归档，同名项目文件夹里的其他文档不单列。具体规则见 `markdown-rules.md` 第 4 节。
+- `data.json` 没写 `projectFolder`、库里没有默认的 `项目` 文件夹，而已有项目笔记都集中在别的文件夹时，不要直接新建 `项目/`，在预览里问用户放进已有的项目文件夹还是默认文件夹。
 
 ## 5. 推导示例
 

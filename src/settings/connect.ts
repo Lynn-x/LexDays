@@ -47,16 +47,28 @@ function syncGroup(host: ConnectHost): SettingDefinitionItem {
 		} },
 		{ name: t('同步状态'), desc: on() ? status() : '', visible: on, render: (setting) => {
 			setting.addButton((button) => {
-				button.setButtonText(host.syncing() ? t('同步中…') : t('立即同步')).setDisabled(host.syncing());
+				const refreshButton = () => {
+					const busy = host.syncing();
+					button.setButtonText(busy ? t('同步中…') : t('立即同步')).setDisabled(busy);
+				};
+				refreshButton();
+				const refreshSyncStatus = (refreshAccounts = false) => {
+					const row = setting.settingEl;
+					if (!on() || row.isConnected === false || row.isShown?.() === false) return;
+					setting.setDesc(status());
+					refreshButton();
+					if (refreshAccounts) host.update();
+				};
+				host.state.refreshSyncStatus = refreshSyncStatus;
 				button.onClick(async () => {
 					button.setButtonText(t('同步中…'));
 					button.setDisabled(true);
 					setting.setDesc(t('同步中…'));
 					try { await host.syncNow(); } catch { /* 结果记在上次同步里 */ }
-					button.setButtonText(t('立即同步'));
-					button.setDisabled(false);
-					setting.setDesc(status());
-					host.update();
+					// 留在原列表时一并更新各账号的条数，换页后只通知当前状态行。
+					const current = host.state.refreshSyncStatus;
+					if (current === refreshSyncStatus) refreshSyncStatus(true);
+					else current?.();
 				});
 			});
 		} },

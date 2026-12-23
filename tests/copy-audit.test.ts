@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fixtureDirectory } from './support/scratch';
 // @ts-expect-error The Node lint script is plain ES modules.
 import { auditRepository, auditSource } from '../scripts/copy-audit.mjs';
 
@@ -132,9 +133,7 @@ describe('bilingual user-visible copy', () => {
 });
 
 it('CLI fails on visible copy, skips tests and prints a location and source line', () => {
-	const scratch = path.resolve('scratch/copy-audit-all');
-	mkdirSync(scratch, { recursive: true });
-	const root = mkdtempSync(path.join(scratch, 'fixture-'));
+	const root = fixtureDirectory('copy-audit-');
 	const views = path.join(root, 'src/views');
 	mkdirSync(path.join(views, '__tests__'), { recursive: true });
 	const broken = '<p>Use the pipeline</p>';

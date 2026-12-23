@@ -20,7 +20,7 @@ A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes
 
 Each project overview module can be hidden separately in settings.
 
-No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Repeating tasks support daily, weekday, weekly and monthly rules; completing or cancelling an occurrence can create the next one.
+No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Tasks and events can repeat every day, on weekdays, every week, every two weeks, every month or every year. Completing or cancelling a repeating task can create the next one.
 
 ## New in 1.2.0
 
@@ -132,6 +132,10 @@ Choose **Repeat** while creating an event or from its menu to set a frequency an
 
 Habit definitions are individual notes in the configured habit folder. Chinese and English property names, such as `习惯/habits`, `心情/mood` and `频率/frequency`, are supported. Writes preserve existing property keys. Tasks and events can link to project notes with ordinary wiki links.
 
+## Photo stickers
+
+Daily notes can store a photo under `## Photos` as `- ![[photo.webp]] Sunday coffee`. Manual mode also supports choosing existing embeds. Automatic mode includes all local PNG, JPEG and WebP embeds unless excluded. New imports are re-encoded as WebP without EXIF or GPS. Cutouts, white pencil strokes and masks stay in the plugin directory. The U²-Netp model (2.7 MB) and LexDays Kai font (1.8 MB) are optional downloads with SHA-256 verification. Transparent images work offline without the model.
+
 ## Install
 
 Requires **Obsidian 1.13.0 or later**. The interface supports English and Simplified Chinese and can follow Obsidian's language. Desktop and mobile use the same planner layout.
@@ -162,7 +166,7 @@ The [LexDays Skill](skills/lexdays/) lets AI tools that support Agent Skills, su
 
 ## Privacy and write safety
 
-LexDays reads and writes Markdown locally. **No telemetry, cloud uploads or account.** It goes online only if you add a calendar account or subscription, and then only to those addresses over `https://`. Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
+LexDays reads and writes Markdown locally. **No telemetry or account required.** Network access is limited to calendars you configure, books, films and music you add (and their covers), and optional sticker resources you choose to download from GitHub. Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
 
 Before changing a note, LexDays checks the affected text. A conflicting edit stops the write. Ordinary checkboxes can be toggled back; other edits offer Undo, which also checks for subsequent changes. Content stays in Markdown when you uninstall. Settings, categories and display preferences are in `.obsidian/plugins/lexdays/data.json`.
 

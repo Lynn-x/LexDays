@@ -1,5 +1,6 @@
-// 期间（日记模板设计第九节、期间与日程.md）：每天日记属性 tags 里带「期间/」前缀的同一个标签，连着几天就连成一条。
+// 期间：每天日记属性 tags 里带「期间/」前缀的同一个标签，连着几天就连成一条。
 // 纯函数：给一周（或一行）的日期和每天的标签，算出每条长条从第几格到第几格、放在第几道。
+import { tagName, tagsOf } from './category';
 
 export interface SpanSeg {
 	name: string;
@@ -97,21 +98,26 @@ export interface SpanCell {
  * folds：这些下标前是中缝（11-27 用户：「中缝也可以连起来啊」）——不断开，只是宽度按中缝算。
  * 返回每天一列、每道一格（没有就是 null），lanes 是这周一共几道。
  */
-export function spanCells(days: string[], tagsOf: (date: string) => string[], prefix: string, prevDay: string, nextDay: string, breaks: number[] = [], folds: number[] = []): { cells: (SpanCell | null)[][]; lanes: number } {
+/** 周八格：上排 周一 | 周二 周三（0 | 1 2），下排 周四 周五 | 周六 周日（3 4 | 5 6） */
+export const WEEK_GRID_LAYOUT = { length: 7, rowBreaks: [3], foldCols: [1, 5] } as const;
+/** 周时间轴：周一~周四 | 周五~周日（0 1 2 3 | 4 5 6） */
+export const WEEK_TIMELINE_LAYOUT = { length: 7, rowBreaks: [], foldCols: [4] } as const;
+
+export function spanCells(days: string[], tagsOf: (date: string) => string[], prefix: string, prevDay: string, nextDay: string, breaks: readonly number[] = [], folds: readonly number[] = []): { cells: (SpanCell | null)[][]; lanes: number } {
 	const before = new Set(spanNames(tagsOf(prevDay), prefix));
 	const after = new Set(spanNames(tagsOf(nextDay), prefix));
 	return cellsOf(days, spansInRow(days, tagsOf, prefix), before, after, breaks, folds);
 }
 
 /** 跨天日程在周视图里：和期间一样按道对齐，同一排连着的几天画成一条（11-27 用户：「连起来」） */
-export function rangeCells(days: string[], items: RangeItem[], breaks: number[] = [], folds: number[] = []): { cells: (SpanCell | null)[][]; lanes: number } {
+export function rangeCells(days: string[], items: RangeItem[], breaks: readonly number[] = [], folds: readonly number[] = []): { cells: (SpanCell | null)[][]; lanes: number } {
 	const first = days[0]!, last = days[days.length - 1]!;
 	const before = new Set(items.filter((i) => i.start < first).map((i) => i.id));
 	const after = new Set(items.filter((i) => i.end > last).map((i) => i.id));
 	return cellsOf(days, rangesInRow(days, items), before, after, breaks, folds);
 }
 
-function cellsOf(days: string[], segs: SpanSeg[], before: Set<string>, after: Set<string>, breaks: number[], folds: number[]): { cells: (SpanCell | null)[][]; lanes: number } {
+function cellsOf(days: string[], segs: SpanSeg[], before: Set<string>, after: Set<string>, breaks: readonly number[], folds: readonly number[]): { cells: (SpanCell | null)[][]; lanes: number } {
 	const lanes = segs.reduce((m, x) => Math.max(m, x.lane + 1), 0);
 	const cells: (SpanCell | null)[][] = days.map(() => Array.from({ length: lanes }, () => null));
 	for (const s of segs) {
@@ -142,4 +148,65 @@ function cellsOf(days: string[], segs: SpanSeg[], before: Set<string>, after: Se
 /** 新建期间时写进每天的标签：期间/名字（标签不能有空格，空格换成短横） */
 export function spanTag(prefix: string, name: string): string {
 	return prefix + name.trim().replace(/\s+/g, '-').replace(/^#/, '');
+}
+
+const sameTag = (a: string, b: string) => tagName(a).toLowerCase() === tagName(b).toLowerCase();
+/** 列表写法保留每一项原样；字符串写法按逗号、空白拆开 */
+const tagList = (raw: unknown): string[] => Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && !!tagName(v)) : tagsOf(raw);
+
+/** 属性 tags 里加一个期间标签。tags 写成「a, b」字符串或列表都认；已有（不分大小写、带不带 #）就原样返回，
+ *  否则返回列表写法。 */
+export function withSpanTag(raw: unknown, tag: string): unknown {
+	const list = tagList(raw);
+	if (list.some((x) => sameTag(x, tag))) return raw;
+	return [...list, tagName(tag)];
+}
+
+/** 属性 tags 里去掉一个期间标签（字符串和列表写法都认）；没有这个标签就原样返回 */
+export function withoutSpanTag(raw: unknown, tag: string): unknown {
+	const list = tagList(raw);
+	if (!list.some((x) => sameTag(x, tag))) return raw;
+	return list.filter((x) => !sameTag(x, tag));
+}
+
+/** 拖选新建期间在当前格（下标 col）的分段与跨中缝延伸信息 */
+export interface PendingSeg {
+	/** 是否是这一排连续选中段的第一格 */
+	isSegStart: boolean;
+	/** 从当前格起这一排连续选中的列数（仅 isSegStart 为 true 时 > 0） */
+	cols: number;
+	/** 这一段跨过的中缝数 */
+	folds: number;
+	/** 左侧紧贴中缝且同行前一格也被选中 */
+	foldL: boolean;
+	/** 右侧紧贴中缝且同行后一格也被选中 */
+	foldR: boolean;
+}
+
+/** 按同行断点 breaks 与中缝位置 folds 计算新建期间在 col 格的延伸状态与跨列数 */
+export function pendingSegment(col: number, selectedCols: readonly boolean[], breaks: readonly number[] = [], folds: readonly number[] = []): PendingSeg {
+	if (!selectedCols[col]) return { isSegStart: false, cols: 0, folds: 0, foldL: false, foldR: false };
+	const prevSameRow = col > 0 && !breaks.includes(col) && !!selectedCols[col - 1];
+	const nextSameRow = col + 1 < selectedCols.length && !breaks.includes(col + 1) && !!selectedCols[col + 1];
+	const foldL = prevSameRow && folds.includes(col);
+	const foldR = nextSameRow && folds.includes(col + 1);
+	if (prevSameRow) return { isSegStart: false, cols: 0, folds: 0, foldL, foldR };
+	let cols = 1;
+	let foldCount = 0;
+	for (let k = col + 1; k < selectedCols.length; k++) {
+		if (breaks.includes(k) || !selectedCols[k]) break;
+		cols++;
+		if (folds.includes(k)) foldCount++;
+	}
+	return { isSegStart: true, cols, folds: foldCount, foldL, foldR };
+}
+
+/** 把同排连续选中的新建期间段换算为输入框外层宽度（含栏缝与中缝） */
+export function pendingSpanWidth(seg: PendingSeg): string | undefined {
+	if (!seg.isSegStart || seg.cols <= 1) return undefined;
+	const gaps = seg.cols - 1 - seg.folds;
+	const parts = [`${seg.cols * 100}%`];
+	if (gaps > 0) parts.push(`${gaps} * var(--lp-gap)`);
+	if (seg.folds > 0) parts.push(`${seg.folds} * var(--lp-fold)`);
+	return `calc(${parts.join(' + ')})`;
 }

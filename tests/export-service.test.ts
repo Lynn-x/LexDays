@@ -30,7 +30,8 @@ function page(width = 1600, height = 1131, kind?: 'week' | 'month' | 'project' |
 		defaultView: { getComputedStyle: () => ({ getPropertyValue: () => 'rgb(255, 255, 255)' }) },
 		createElement: vi.fn(() => ({ appendChild: vi.fn(), remove: vi.fn(), className: '', style: cssStyle() })),
 	};
-	return { scrollWidth: width, scrollHeight: height, ownerDocument: doc, innerText: 'Target text', dataset: { lpExportKind: kind }, getBoundingClientRect: () => ({ width, height }) } as unknown as HTMLElement;
+	return { scrollWidth: width, scrollHeight: height, ownerDocument: doc, innerText: 'Target text', dataset: { lpExportKind: kind },
+		querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, width, height }) } as unknown as HTMLElement;
 }
 function canvasRaster() {
 	return vi.fn<typeof toCanvas>(async () => ({
@@ -39,9 +40,32 @@ function canvasRaster() {
 	} as unknown as HTMLCanvasElement));
 }
 beforeEach(() => { vi.stubGlobal('window', globalThis); vi.clearAllMocks(); Platform.isDesktopApp = false; setLang('zh'); });
-afterEach(() => setLang('zh'));
+afterEach(() => { vi.unstubAllGlobals(); setLang('zh'); });
 
 describe('PDF export selection and recovery', () => {
+	it('uses the existing window print bridge without loading modules', async () => {
+		Platform.isDesktopApp = true;
+		const first = page(), raster = canvasRaster(), load = vi.fn();
+		const bytes = new TextEncoder().encode('%PDF-1.4\n/Type /Page\n/Font << >>\nstream\ncontent\nendstream\n%%EOF\n');
+		const printToPDF = vi.fn(async () => bytes);
+		Object.assign(first.ownerDocument.defaultView!, {
+			require: load, electron: { remote: { getCurrentWebContents: () => ({ printToPDF }) } },
+		});
+		expect(await toPdf([first], { raster })).toEqual(bytes);
+		expect(load).not.toHaveBeenCalled(); expect(raster).not.toHaveBeenCalled();
+	});
+	it('falls back to electron require when window.electron.remote is absent on desktop', async () => {
+		Platform.isDesktopApp = true;
+		const first = page(), raster = canvasRaster();
+		const bytes = new TextEncoder().encode('%PDF-1.4\n/Type /Page\n/Font << >>\nstream\ncontent\nendstream\n%%EOF\n');
+		const printToPDF = vi.fn(async () => bytes);
+		const load = vi.fn((name: string) => name === 'electron' ? {} : { getCurrentWebContents: () => ({ printToPDF }) });
+		Object.assign(first.ownerDocument.defaultView!, { require: load });
+		expect(await toPdf([first], { raster })).toEqual(bytes);
+		expect(load).toHaveBeenCalledWith('electron');
+		expect(load).toHaveBeenCalledWith('@electron/remote');
+		expect(raster).not.toHaveBeenCalled();
+	});
 	it('prints a single year in portrait with a named portrait sheet and no raster fallback', async () => {
 		Platform.isDesktopApp = true;
 		const first = page(1131, 1600, 'year'), raster = canvasRaster();
@@ -95,6 +119,48 @@ describe('PDF export selection and recovery', () => {
 		expect(first.ownerDocument.documentElement.classList.contains('lp-export-printing')).toBe(false);
 		expect(first.ownerDocument.documentElement.style.getPropertyValue('--lp-export-paper')).toBe('');
 	});
+	it.each([
+		['普通标题', 1123.578125], ['实测标题', 1119.578125], ['21 点刻度', 1126.546875], ['全天第 42 项', 1127.375],
+	] as const)('R10-4 矢量打印在%s前换页，页外文字隐藏且保持源布局', async (label, top) => {
+		Platform.isDesktopApp = true;
+		vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+		const stage = page(1600, 2178, 'week'), doc = stage.ownerDocument;
+		const sheets: HTMLElement[] = [];
+		const texts = () => [100, top, 2050].map((y) => ({ textContent: label, y, replaceWith: vi.fn() }));
+		const copies = [texts(), texts()];
+		const first = { ownerDocument: doc, nodes: copies[0] };
+		Object.assign(stage, { nodes: copies[1], cloneNode: () => first });
+		let selected = copies[0]![0]!;
+		Object.assign(doc, {
+			defaultView: { getComputedStyle: () => ({ getPropertyValue: () => '.7015748031' }) },
+			createTreeWalker: (root: typeof first) => {
+				const iterator = root.nodes!.values();
+				return { nextNode: () => iterator.next().value };
+			},
+			createRange: () => ({
+				selectNodeContents: (node: typeof selected) => { selected = node; },
+				getClientRects: () => [{ top: selected.y, bottom: selected.y + 15, width: 90 }],
+			}),
+			createElement: () => ({
+				ownerDocument: doc, style: cssStyle(), appendChild: vi.fn(), remove: vi.fn(),
+				cloneNode: () => ({ classList: { add: vi.fn() }, style: cssStyle(), appendChild: vi.fn() }),
+				before: (sheet: HTMLElement) => sheets.push(sheet),
+			}),
+		});
+		const raster = canvasRaster();
+		const bytes = new TextEncoder().encode('%PDF-1.4\n/Type /Page\n/Type /Page\n/Font << /F1 2 0 R >>\nstream\nBT (Title) Tj ET\nendstream\n%%EOF\n');
+		const printed = await toPdf([stage], { getPrinter: () => ({ printToPDF: async () => bytes }), raster,
+			onVectorFailure: (error) => { throw error; } });
+		expect(printed).toEqual(bytes);
+		expect(raster).not.toHaveBeenCalled();
+		expect(sheets).toHaveLength(2);
+		const heights = sheets.map((s) => parseFloat(s.style.getPropertyValue('--lp-export-sheet-height')));
+		expect(heights[0]).toBe(top - 2);
+		expect(heights[0]! + heights[1]!).toBe(2178);
+		expect(sheets[1]!.style.getPropertyValue('--lp-export-offset')).toBe(String(-heights[0]!) + 'px');
+		expect(copies.map((nodes) => nodes.map((node) => node.replaceWith.mock.calls.length))).toEqual([[0, 1, 1], [1, 0, 0]]);
+		expect(doc.documentElement.classList.contains('lp-export-printing')).toBe(false);
+	});
 	it('rejects a syntactically plausible blank vector PDF when the source has text', async () => {
 		Platform.isDesktopApp = true;
 		const blank = new TextEncoder().encode('%PDF-1.4\n/Type /Page\nstream\n0 g 0 0 841 595 re f\nendstream\n%%EOF\n');
@@ -146,6 +212,82 @@ describe('PDF export selection and recovery', () => {
 		expect(new TextDecoder().decode(bytes)).toContain('/Type /Pages /Count 8');
 		expect(raster).toHaveBeenCalledTimes(8);
 		expect(raster.mock.calls.every((call) => call[2]!.height <= 1600 * 210 / 297)).toBe(true);
+	});
+	it.each([1034.875, 1034.625])('35 条周时间轴明细从 %s 起跨两页，第四条完整落在第二页，切片连续且不超 A4', async (start) => {
+		const raster = canvasRaster(), stage = page(1600, 2010, 'week');
+		const origin = 23;
+		const rows = Array.from({ length: 35 }, (_, i) => {
+			const top = origin + start + 26.5 * i;
+			return { getBoundingClientRect: () => ({ top, bottom: top + 26.5, height: 26.5 }) };
+		});
+		Object.assign(stage, { getBoundingClientRect: () => ({ top: origin }), querySelectorAll: (s: string) => s === '.lp-focus-detail' ? rows : [] });
+		const bytes = await toPdf([stage], { raster });
+		expect(new TextDecoder().decode(bytes)).toContain('/Type /Pages /Count 2');
+		const slices = raster.mock.calls.map((call) => call[2]!);
+		expect(slices).toHaveLength(2);
+		expect(slices[0]!.top).toBe(0);
+		expect(slices[0]!.height).toBeGreaterThan(1108);
+		expect(slices[0]!.height).toBeLessThan(1120.375);
+		expect(slices[1]!.top).toBe(slices[0]!.height);
+		expect(slices[1]!.top + slices[1]!.height).toBe(2010);
+		expect(slices.every((s) => s.height <= 1600 * 210 / 297)).toBe(true);
+	});
+	it.each([
+		['周五 8 条全天待办，22:10 日程标题', 1123.58],
+		['周五 8 条全天待办，22:10 带实测日程标题', 1119.58],
+		['全天待办换行', 1126.25],
+	] as const)('光栅分页避开网格内的%s和其他列交叠的文字，35 条明细连续', async (label, top) => {
+		const raster = canvasRaster(), stage = page(1600, 2178, 'week'), origin = -37.125;
+		const rows = Array.from({ length: 35 }, (_, i) => {
+			const y = origin + 1201.375 + 26.5 * i;
+			return { getBoundingClientRect: () => ({ top: y, bottom: y + 26.5, height: 26.5 }) };
+		});
+		const grid = {}, texts = [
+			{ textContent: label, lines: [top] }, { textContent: '22', lines: [top - 12] },
+			{ textContent: '写周记', lines: [160, 185] },
+		];
+		vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+		Object.assign(stage, { getBoundingClientRect: () => ({ top: origin }),
+			querySelectorAll: (s: string) => s === '.lp-focus-detail' ? rows : s === '.lp-tl2' ? [grid] : [] });
+		let selected: typeof texts[number];
+		Object.assign(stage.ownerDocument, {
+			createTreeWalker: (root: unknown, mask: number) => {
+				expect(root).toBe(grid); expect(mask).toBe(4);
+				const nodes = texts.values();
+				return { nextNode: () => nodes.next().value };
+			},
+			createRange: () => ({
+				selectNodeContents: (text: typeof selected) => { selected = text; },
+				getClientRects: () => selected.lines.map((y) => ({ top: origin + y, bottom: origin + y + 15, width: 90, height: 15 })),
+			}),
+		});
+		const bytes = await toPdf([stage], { raster });
+		expect(new TextDecoder().decode(bytes)).toContain('/Type /Pages /Count 2');
+		const [a, b] = raster.mock.calls.map((call) => call[2]!);
+		expect(a!.top).toBe(0);
+		expect(a!.height).toBeLessThanOrEqual(top - 12);
+		expect(Number.isInteger(a!.height * 2)).toBe(true);
+		expect(b!.top).toBe(a!.height);
+		expect(b!.height).toBeLessThanOrEqual(1600 * 210 / 297);
+		expect(b!.top + b!.height).toBe(2178);
+	});
+	it('超高单条明细按多列文字的共同间隙分页', async () => {
+		const raster = canvasRaster(), stage = page(1600, 2100, 'week');
+		const cells = [[{ top: 1120, bottom: 1136 }], [{ top: 1110, bottom: 1125 }]];
+		let lines: typeof cells[number] = [];
+		Object.assign(stage.ownerDocument, { createRange: () => ({
+			selectNodeContents: (cell: typeof lines) => { lines = cell; }, getClientRects: () => lines,
+		}) });
+		Object.assign(stage, { querySelectorAll: (s: string) => s === '.lp-focus-detail' ? [{ getBoundingClientRect: () => ({ top: 900, bottom: 2070, height: 1170 }), children: cells }] : [] });
+		await toPdf([stage], { raster });
+		expect(raster.mock.calls[0]![2]!.height).toBeLessThan(1110);
+		expect(raster.mock.calls[1]![2]!.top).toBeGreaterThan(1090);
+	});
+	it('安全断点增加页数时仍在光栅化前检查 66 页上限', async () => {
+		const raster = canvasRaster(), stage = page(1600, 2260, 'week');
+		Object.assign(stage, { querySelectorAll: (s: string) => s === '.lp-focus-detail' ? [{ getBoundingClientRect: () => ({ top: 1114, bottom: 1140, height: 26 }) }] : [] });
+		await expect(toPdf([stage, ...Array.from({ length: 64 }, () => page())], { raster })).rejects.toMatchObject({ code: '最多导出 12 个月' });
+		expect(raster).not.toHaveBeenCalled();
 	});
 	it('rejects empty exports, invalid dimensions and more than 66 physical pages', async () => {
 		await expect(toPdf([])).rejects.toMatchObject({ code: 'EMPTY_EXPORT' });
