@@ -1,83 +1,160 @@
-![LexDays](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/hero-banner-en.png)
+![Weekly planner and Today sidebar, with weekly focus and seven days of events, tasks, notes and summaries](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/hero-banner-en.png)
 
 # LexDays
 
 **English** | [简体中文](README.zh-CN.md) · [Release notes](RELEASE_NOTES.md)
 
-A paper-style planner for Obsidian. Bring tasks and quick notes from daily notes, meeting notes and project notes into Today, weekly, monthly, yearly, five-year and project views. Changes go back to the relevant Markdown line or record block.
+A paper-style planner for Obsidian. LexDays gathers tasks, events and quick notes from your daily, meeting and project notes and lays them out by date. Keep today in the sidebar and flip through weeks, months, years, five-year pages and projects in the main pane. Changes you make in the planner are saved to the original note.
+
+No other plugin is required. LexDays needs **Obsidian 1.13.0 or later** and can be installed on desktop and mobile. [Install](#install) · [Network use](#network-use) · [Uninstalling](#if-you-stop-using-lexdays)
 
 ## What it does
 
-| View | What you can do |
+| Page | What you can do |
 | --- | --- |
-| Today sidebar | Work through due and overdue tasks, schedule the undated inbox, check habits and browse a quick-note timeline. Write a quick note, task or daily summary in the composer, and choose a mood beside it. |
-| Week · eight-cell spread | See a focus cell and seven days across two pages. Add and edit tasks, quick notes and summaries on the page. Add, edit and delete weekly focus entries; changes go back to the weekly note. |
-| Week · timeline | Plan by the hour, create timed events by dragging, and move events or tasks to another time or day. Multi-day spans appear as highlighter strokes across the dates. Add, edit and delete weekly focus entries here too. |
-| Month | See monthly goals, tasks, events, spans and daily moods. Add a task or an event on a date, or drag across dates to write a span. |
-| Year | See the full year, time shares, a 12 × 31 mood and entry grid, habit check-ins, spans and the opening sentence of each monthly review. Export a single-page annual poster as a 2262 × 3200 PNG or portrait A4 PDF. |
-| Five-year diary | Compare the same date across five years. Read and edit bullet summaries alongside hand-drawn mood stickers, or open the original daily note. |
-| Projects | Open an overview, then a project's detail page for its goal, status, deadline, milestones, tasks and events. Use the paper-style calendar to pick dates. |
+| Today sidebar | Work through due and overdue tasks, schedule undated tasks from the inbox, check off habits and look back at quick notes. Write a note, task or daily summary at the bottom, and pick a mood beside it. |
+| Week | See seven days on one spread, or plan by the hour on a timeline. Both have your weekly focus and summary. |
+| Month | See goals, tasks, events, multi-day spans, moods and habit check-ins. |
+| Year | See twelve months on one page, with monthly reviews, spans, moods, habits and how your time was split. |
+| 5 Years | Compare the summaries and moods you recorded on the same date over five years. |
+| Projects | Check progress across projects, or open one to see its milestones, tasks and events. |
+| Todo | See tasks by week, month, year or project, with your inbox beside them in Week and Month. The year page holds My wishes 100, a wish list for the year. |
+| Media | Keep the books, films and music you've finished on a shelf. |
+| Stickers | Browse stickers made from your daily-note photos, month by month. |
 
-Each project overview module can be hidden separately in settings.
+Todo and Media are tabs on the right edge of the planner. You can open Stickers, Media and Export from **More** at the top right.
 
-No other community plugin is required. LexDays can create and manage daily notes itself, or follow the core Daily notes configuration. Tasks-style dates and Thino-style quick notes remain readable without installing either plugin. Habits can be created, edited and archived while keeping past check-ins. Tasks and events can repeat every day, on weekdays, every week, every two weeks, every month or every year. Completing or cancelling a repeating task can create the next one.
+### Week
 
-## New in 1.2.0
+The planner opens on the weekly spread shown at the top of this page. One cell holds your weekly focus and summary. The other seven show each day's spans, events, tasks, notes and summary. Click an entry to edit it. Checking off a task updates the original note, and selecting the weekly summary opens your weekly note.
 
-- **Year view.** Read the year on one page: time shares, blue-to-orange mood dots, habit check-ins, spans and monthly review highlights. A date without a daily note opens its week without creating a note.
-- **Annual poster export.** Choose **More → Export…** from Year to save a 2262 × 3200 portrait PNG or a single portrait A4 PDF. Native desktop PDFs keep selectable text and vector graphics.
-- **View menu on narrow screens.** Week, Month, Year, Five-year and Projects stay available in one dropdown. You can also install LexDays directly by searching for it in Obsidian Community plugins.
+![Weekly timeline. Solid blocks show focus time and dashed outlines show the original plan](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-week-timeline.png)
 
-## New in 1.1.0
+Use the timeline to plan by the hour. Drag down to add an event, drag across days to add a span, or move events and tasks to another time or day.
 
-- **Export your planner.** Save a week, month or project as a high-resolution PNG or PDF. Choose a date range to collect weekly and monthly pages into one PDF. Desktop PDF keeps selectable text when native printing is available; mobile uses image pages.
-- **Keep your existing notes.** Day Planner time entries and Periodic Notes weekly settings remain compatible. Preview a Full Calendar event folder before importing supported events, spans and repeating tasks; source files stay intact, existing imports are skipped, and the import can be undone.
-- **Start with the planner open.** On a fresh desktop install, the weekly planner and Today sidebar open together. The 12-step guide uses sample data. Weekly focus and monthly goals also read plain paragraphs under their configured headings, alongside lists and checkboxes.
+Start the **focus timer** from a task or event menu, or use the timer button at the top right to focus without a task. Choose a stopwatch or a 15, 25 or 45-minute countdown. When you finish, the time is recorded as an event in that day's note and shown next to your plan on the timeline.
 
-## Core views
+### Month
 
-### Weekly spread and Today sidebar
+![Month view with multi-day spans, daily moods, media covers, stickers and habit check-ins](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-month.jpg)
 
-![Weekly focus, seven daily cells and the Today sidebar](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-week-grid.jpg)
+Add a task or event to a date, or drag across dates to add a span. Covers of books, films and albums appear on the day you finished them, along with that day's stickers. Goals and habit check-ins are at the bottom.
 
-The eight-cell spread puts weekly focus beside seven days of spans, events, tasks, quick-note timelines and bullet summaries; Today adds a mini week calendar, due and overdue tasks, habits, an undated inbox and a composer. Edit entries on the page, check tasks, or use the sidebar composer for quick notes, tasks and daily summaries. Edits return to the source Markdown line or record block, and new daily entries go into that day's note. In both weekly layouts, add or edit weekly focus entries directly, or choose Delete from an entry's menu to remove its original line from the weekly note. The bottom notice offers Undo to restore the exact text.
+Set a **habit** for every day, every few days or a number of times per week. Choose **View check-in stats** from the habit menu to see your history.
 
-### Month spread
+**Tasks and events** can repeat every day, on weekdays, every week, every two weeks, every month or every year.
 
-![Month spread with monthly goals, multi-day spans, mood stickers and a habit check-in matrix](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-month.jpg)
+### Year
 
-The month spread shows tasks and events by date, with multi-day spans across the calendar and mood stickers aligned to the right of each date header. Monthly goals and a habit check-in matrix sit below the calendar. Add or edit an entry on a date, or drag across dates to add a span; changes go back to the relevant Markdown notes and properties. In the weekly view, one click switches to Week Timeline for hourly planning.
+![Year view with monthly reviews, spans, media covers and stickers above mood, time and habit charts](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-year.jpg)
 
-### Five-year diary
+Each month shows the first sentence of its review, plus spans, media covers and stickers. Moods, time by category and habits for the whole year are at the bottom. Select a month to open it.
 
-![Daily summaries and mood stickers stacked by year from 2022 to 2026](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-five-year.jpg)
+### 5 Years
 
-Each date stacks five years of bullet summaries and hand-drawn mood stickers, so you can read the same day from 2022 to 2026 down a column. Edit a summary in place, or select a year to open its daily note. Each year's summary and mood stay in that day's Markdown note; this view brings them together without keeping a separate diary.
+![Summaries and moods from the same dates in 2022 through 2026](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-five-year.jpg)
 
-### Project overview
+Summaries and moods for the same date are stacked by year. Edit them in place, or select a year to open that daily note. Choose **Random past day** to revisit an old entry.
 
-![Project figures, eight-week trends, time shares, milestones, events and project list](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-projects-overview.png)
+### Photo stickers
 
-Key figures, an eight-week stacked chart and 30-day time shares sit above upcoming milestones and events; project rows show milestone progress and 56 days of activity. Switch the charts between hours and completed tasks, highlight a project, or open its detail page. The overview reads project notes and their linked Markdown tasks and events, so entries you edit keep their original notes as the source.
+![Stickers page with photo cutouts grouped by month and handwritten captions](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-stickers.jpg)
 
-### Project detail
+Pick photos from daily notes, or import several at once and place them by capture date. Cut out the subject, resize the sticker or add a caption along its edge. Stickers appear in Week, Month and Year and on the Stickers page. Imported photos go in your attachment folder without location data. Cutouts are made on your device after you download a 2.7 MB model. Without it, you can use the original photo or an image that already has a transparent background.
 
-![Project activity heatmap, trends, milestone track and dated task and event timeline](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-project-detail.jpg)
+### Books, films and music
 
-A 16-week daily activity heatmap, weekly or monthly trends and a milestone track sit above tasks and events collected from daily notes and grouped by year and month. Change the project's status, add or complete a milestone, filter the timeline, or edit an entry. Project details and milestones are written to the project note, while linked tasks and events are updated in their source Markdown notes.
+![Media shelves for books, films and music, with covers, status and ratings](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-media.jpg)
+
+Search by title, or paste a Douban or Xiaoyuzhou link. Each item is saved as a note, and its cover is downloaded to your media folder. Choose from four shelf styles. Once you add a finish date, the cover also appears in Week, Month and Year.
+
+### Projects
+
+![Project overview with key figures, an eight-week chart, upcoming milestones and a project list](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-projects-overview.png)
+
+The overview shows milestones, tasks, time spent and deadlines for every project. Link to a project note from a task or event to add it to that project.
+
+![Project page with daily activity, trends, milestones, and tasks and events by month](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-project-detail.jpg)
+
+On a project's page, change its status, add milestones and see related tasks and events by date. You can turn on a setting to create a folder with the same name for each new project, so its files are archived together.
+
+### Export and print
+
+![Year and week pages from the full-year planner PDF, with clickable months down the side](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-planner-pdf.jpg)
+
+- The **full-year planner PDF** combines the year, a wish list, twelve months and every week, with dates you can click. Include your entries, or print a blank copy to fill in by hand.
+- Export a week, month, year or project as a PNG image or PDF. You can also choose a date range and combine its weeks and months in one PDF.
+
+### On phones
+
+![Weekly timeline, month, five-year and Today pages at phone size](https://raw.githubusercontent.com/Lynn-x/LexDays/main/assets/en-phone.jpg)
+
+Every page has its own layout for narrow screens. Dates and all-day items stay at the top as you scroll through the timeline. Long-press a time slot to add an event. In **5 Years**, you see one day at a time and swipe to move between days. The image shows the interface at phone size.
+
+### Calendars
+
+Under **Settings → Connect**, add a calendar from iCloud, WeCom, Feishu, DingTalk or another CalDAV server, or subscribe to a calendar link such as TickTick's. These events appear in Week and Month and aren't written to your notes. You can also send planner events to one calendar of your choice.
+
+If you're coming from other plugins, LexDays reads Day Planner time entries, Tasks dates and repeats, Thino quick notes and Periodic Notes weekly settings. You can preview Full Calendar events before importing them, and the original files stay as they are.
+
+## Install
+
+### From Obsidian
+
+1. Open **Settings → Community plugins → Browse**, search for **LexDays**, then install and enable it. You can also visit its [plugin page](https://community.obsidian.md/plugins/lexdays).
+2. The first time you enable it on desktop, the planner and Today sidebar open by themselves. On mobile, run **Open planner** from the command palette.
+3. Type something in the box at the bottom of the sidebar and press Enter. It's saved to today's daily note and appears under today in the planner.
+
+The 12-step tour uses sample data and doesn't change your notes. Choose your daily notes folder and template in settings. LexDays can follow Obsidian's core Daily notes settings or manage daily notes itself.
+
+### BRAT
+
+Install [BRAT](https://github.com/TfTHacker/obsidian42-brat), run **BRAT: Add a beta plugin for testing**, enter `Lynn-x/LexDays`, select a version and enable LexDays.
+
+### Manual
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the same [GitHub Release](https://github.com/Lynn-x/LexDays/releases).
+2. Copy them into `<your vault>/.obsidian/plugins/lexdays/`.
+3. Reload Obsidian and enable LexDays under Community plugins.
+
+When updating, replace only those three files and keep `data.json` and your notes. The release notes list SHA-256 checksums for checking downloads.
+
+## Will it mess up my notes?
+
+- LexDays changes only the line or section you edit. It checks the original text first and doesn't save if something else has changed it.
+- Click a checked task again to uncheck it. Other changes offer **Undo**.
+- New entries go in that day's note, which is created only when needed. Changing how daily notes are organized doesn't move or rename existing ones.
+- Keep backing up your vault as usual, especially before trying a new plugin.
+
+The inbox lists unfinished tasks without a date from other notes you've edited since the start date in settings. Hide a note or exclude its folder if you don't want to see its tasks there.
+
+## Network use
+
+**No account, payment, ads or telemetry.** Your planner, notes, photo cutouts and exports are handled on your device. LexDays doesn't call any AI service. It goes online only for these features:
+
+| Feature | When | Connects to | What is sent |
+| --- | --- | --- | --- |
+| Calendar sync | After you add a calendar account or subscription. Every 15 minutes by default while Obsidian is open, or manually if you prefer | The iCloud, WeCom, Feishu, DingTalk or other CalDAV server, or the subscription link, that you added | Your user name and password for that account, to sign in. Subscriptions only request the link |
+| Adding events to a phone calendar | After you turn it on, during sync and after you change an event | The one calendar you choose | Titles, times and repeat rules of planner events |
+| Adding media | When you search, paste a link or add an item | Douban, Apple's search service, Xiaoyuzhou and the servers that host their covers | Your search text or the item's link |
+| Online covers | The first time a cover is shown, if the media note uses a web address for it | That address | Only a request for the image |
+| Sticker cutout model and handwriting font | When you click **Download** | GitHub | Only a request for the files. Photos aren't uploaded |
+
+These services can see your IP address. Apart from what the table lists, nothing from your notes or photos is sent. Calendar passwords and subscription links stay on this device and aren't written to your notes or `data.json`. See [Privacy](PRIVACY.md).
+
+Obsidian or BRAT handles installation and updates, and the sync tool you choose handles syncing your notes.
+
+## If you stop using LexDays
+
+Disable or uninstall LexDays under Community plugins, and your notes are still there to open and edit. Daily notes, tasks, events, habit check-ins, projects and media are ordinary Markdown files. Photos, and covers downloaded to your vault, stay in their folders.
+
+Uninstalling removes only what's in `.obsidian/plugins/lexdays/`: settings, category colors, sticker cutouts, cached online covers, and the downloaded model and font.
 
 ## Appearance and categories
 
-Choose **Follow theme**, **Paper watercolor**, **Chinese classic** or **Morning mist**. Colors derive from Obsidian theme variables and follow light and dark themes. Four locally bundled handwriting fonts are optional; interface text keeps the Obsidian font.
+Choose **Follow theme**, **Paper watercolor**, **Chinese classic** or **Morning mist**. The planner background follows your Obsidian theme by default, including when you switch between light and dark mode. Months and weekdays can use one of four handwriting fonts, which come with the plugin.
 
 Categories associate a top-level tag with a display name and color. A note's first matching category tag sets its category; linked tasks and events can inherit their project's category when they have none of their own. Nested tags keep their detail. Editing a category's display name does not rename the stored tag. Categories, palettes and fonts are configured in settings.
-
-## Start planning
-
-1. Enable LexDays. A fresh desktop install opens the weekly planner and Today sidebar together; on mobile, open them from the command palette. The 12-step first-run guide uses fictional notes in an isolated demonstration, without creating notes in your vault.
-2. Check the Daily notes settings: choose LexDays-managed notes or the core Daily notes configuration, then set the folder and optional template. Without a template, LexDays supplies a basic note structure.
-3. Write in the Today composer, or add a task on a day in the weekly spread. Use the composer mode to switch between quick notes, tasks and daily summaries.
-4. Open Projects for the overview; choose or create a project to see its detail page. Link tasks and events to the project to collect them there.
 
 ## Where notes are stored
 
@@ -132,29 +209,7 @@ Choose **Repeat** while creating an event or from its menu to set a frequency an
 
 Habit definitions are individual notes in the configured habit folder. Chinese and English property names, such as `习惯/habits`, `心情/mood` and `频率/frequency`, are supported. Writes preserve existing property keys. Tasks and events can link to project notes with ordinary wiki links.
 
-## Photo stickers
-
-Daily notes can store a photo under `## Photos` as `- ![[photo.webp]] Sunday coffee`. Manual mode also supports choosing existing embeds. Automatic mode includes all local PNG, JPEG and WebP embeds unless excluded. New imports are re-encoded as WebP without EXIF or GPS. Cutouts, white pencil strokes and masks stay in the plugin directory. The U²-Netp model (2.7 MB) and LexDays Kai font (1.8 MB) are optional downloads with SHA-256 verification. Transparent images work offline without the model.
-
-## Install
-
-Requires **Obsidian 1.13.0 or later**. The interface supports English and Simplified Chinese and can follow Obsidian's language. Desktop and mobile use the same planner layout.
-
-### Community plugins
-
-Open **Settings → Community plugins → Browse** in Obsidian, search for **LexDays**, then install and enable it. LexDays is available in the [official community plugin directory](https://community.obsidian.md/plugins/lexdays).
-
-### BRAT
-
-Alternatively, install [BRAT](https://github.com/TfTHacker/obsidian42-brat). Run **BRAT: Add a beta plugin for testing**, enter `Lynn-x/LexDays`, select the release and enable LexDays.
-
-### Manual
-
-1. Download `main.js`, `manifest.json` and `styles.css` from the same [GitHub Release](https://github.com/Lynn-x/LexDays/releases).
-2. Copy them into `<your vault>/.obsidian/plugins/lexdays/`.
-3. Reload Obsidian and enable LexDays under Community plugins.
-
-When updating, replace only those three files and keep `data.json` and your notes. Release notes list SHA-256 checksums for checking downloads; third-party licenses are in the repository.
+Photos go under `## Photos`, one per line, such as `- ![[photo.webp]] Sunday coffee`. The text after the image is written along the edge of the sticker. Focus time is added to the end of an event line, such as `- 14:00 - 15:00 Poster review (actual 14:05-14:50)`.
 
 ## Use with AI agents (LexDays Skill)
 
@@ -163,14 +218,6 @@ The [LexDays Skill](skills/lexdays/) lets AI tools that support Agent Skills, su
 1. Run `npx skills add Lynn-x/LexDays --skill lexdays` in a terminal.
 2. Send this to your AI tool: `Install this LexDays Skill for me: https://github.com/Lynn-x/LexDays/tree/main/skills/lexdays`
 3. Download [lexdays-skill.zip](https://github.com/Lynn-x/LexDays/releases/latest/download/lexdays-skill.zip), unzip it and put the `lexdays` folder into your AI tool's skills folder.
-
-## Privacy and write safety
-
-LexDays reads and writes Markdown locally. **No telemetry or account required.** Network access is limited to calendars you configure, books, films and music you add (and their covers), and optional sticker resources you choose to download from GitHub. Fonts load locally. Obsidian, BRAT and your own sync service handle installation, updates and syncing under their own policies. See [Privacy](PRIVACY.md).
-
-Before changing a note, LexDays checks the affected text. A conflicting edit stops the write. Ordinary checkboxes can be toggled back; other edits offer Undo, which also checks for subsequent changes. Content stays in Markdown when you uninstall. Settings, categories and display preferences are in `.obsidian/plugins/lexdays/data.json`.
-
-The undated inbox includes unfinished tasks from non-daily notes modified since the configured start date. An edited older note can bring its existing undated tasks into the inbox; hide that note or exclude its folder if needed.
 
 ## Feedback and development
 

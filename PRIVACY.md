@@ -2,11 +2,13 @@
 
 ## English
 
-LexDays reads and writes Markdown locally in your Obsidian vault. It collects no telemetry or analytics and has no account, server of its own, advertising or automatic updater. By default it makes no network requests.
+LexDays reads and writes Markdown locally in your Obsidian vault. It collects no telemetry or analytics and has no account, server of its own, advertising or automatic updater. It doesn't call any AI service. It makes network requests only for the features below: calendar sync, books, films and music, and optional sticker downloads. Each section explains when a request is made, where it goes and what it contains.
 
 ## Calendar sync (optional)
 
-Calendar access starts after you add a calendar account (iCloud, WeCom, Feishu, DingTalk or another CalDAV server) or a calendar subscription (such as TickTick) under **Settings → Connect**. It then connects only to the addresses you added, over `https://`, to read their events. If you turn on sending events to a phone calendar, it uploads the title, time and repeat rule of planner events in the chosen date range to the calendar you picked. Nothing is sent anywhere else.
+Calendar access starts after you add a calendar account (iCloud, WeCom, Feishu, DingTalk or another CalDAV server) or a calendar subscription (such as TickTick) under **Settings → Connect**. It then connects only to the addresses you added, over `https://`, to read their events. Your user name and password are sent to that account's server to sign in. Subscriptions request only the link you added. While Obsidian is open, sync runs every 15 minutes by default. You can change the interval or choose **Manually**, which syncs once each time you open Obsidian and whenever you choose to sync.
+
+If you turn on sending events to a phone calendar, LexDays uploads the title, time and repeat rule of planner events in the chosen date range to the calendar you picked. This happens during sync and shortly after you change an event. It updates or deletes only the events it added there. Nothing is sent anywhere else.
 
 Server addresses, user names and chosen calendars are saved in `data.json`. Passwords and subscription links are saved only on this device: in Obsidian's keychain, or on older Obsidian versions in this vault's local app storage. They are never written to `data.json` or your notes and do not sync with your vault. Remove an account or subscription to stop syncing.
 
@@ -16,7 +18,7 @@ The plugin uses Obsidian's metadata cache to locate relevant notes and cached re
 
 ## Books, films and music
 
-LexDays goes online for **Add media** only when you search or paste a link there. It sends that search or link request to Douban, Apple Search or Xiaoyuzhou and downloads the cover into your media folder. These services receive the search text and standard request information such as your IP address. Your notes are not sent, and nothing is looked up in the background. If a media note's cover is a web address, LexDays downloads that image once when it shows the cover and keeps it in the plugin's `cache/` directory.
+LexDays goes online for **Add media** when you search, paste a link or add an item there. A search is sent to Douban. It also goes to Apple Search when you search all types or music, to look for podcasts, and when Douban has no match. A pasted link is requested from Douban or Xiaoyuzhou. Covers in the results, and the cover saved to your media folder, come from the image servers those services use. They receive the search text or link and standard request information such as your IP address. Requests use a browser user agent and no cookies. Your notes are not sent, and nothing is looked up in the background. If a media note's cover is a web address, LexDays downloads that image once when it shows the cover and keeps it in the plugin's `cache/` directory. That address can belong to any site, and the site receives your IP address.
 
 ## Photo stickers
 
@@ -32,11 +34,13 @@ Issue reports are voluntary. Use fictional notes and remove personal information
 
 ## 中文
 
-LexDays 在 Obsidian 库内本地读写 Markdown。插件不收集遥测、统计或使用记录，没有自己的账号、服务器、广告或自动更新。默认不联网。
+LexDays 在 Obsidian 库内本地读写 Markdown。插件不收集遥测、统计或使用记录，没有自己的账号、服务器、广告或自动更新，也不调用任何 AI 服务。只有日历同步、书影音和可选的贴纸下载这几项功能会联网，下面分别说明什么时候联网、连到哪里、发出去什么。
 
 ## 日历同步（可选）
 
-你在「设置 → 连接」里添加了日历账号（iCloud、企业微信、飞书、钉钉或其他 CalDAV 服务器）或日历订阅（如滴答清单）后，LexDays 只通过 `https://` 访问你添加的地址，读取上面的日程。如果你打开了推送到手机日历，它会把所选日期范围内手账日程的标题、时间和重复规则上传到你选定的那个日历。不会发送到其他任何地方。
+你在「设置 → 连接」里添加了日历账号（iCloud、企业微信、飞书、钉钉或其他 CalDAV 服务器）或日历订阅（如滴答清单）后，LexDays 只通过 `https://` 访问你添加的地址，读取上面的日程。用户名和密码会发给这个账号的服务器用来登录，订阅只请求你添加的那个链接。Obsidian 开着时，默认每 15 分钟同步一次。间隔可以改，也可以选「手动」，每次打开 Obsidian 时同步一次，其余由你点「立即同步」。
+
+如果你打开了推送到手机日历，它会把所选日期范围内手账日程的标题、时间和重复规则上传到你选定的那个日历。推送随同步进行，改了日程后不久也会推送。它只更新和删除自己加进去的日程。不会发送到其他任何地方。
 
 服务器地址、用户名和选用的日历存在 `data.json`。密码和订阅链接只存在这台设备上：Obsidian 的钥匙串，旧版 Obsidian 则是本库的本机存储。它们不会写进 `data.json` 或笔记，也不会随库同步。删除账号或订阅即可停止同步。
 
@@ -46,7 +50,7 @@ LexDays 在 Obsidian 库内本地读写 Markdown。插件不收集遥测、统�
 
 ## 书影音
 
-「采集书影音」只在你主动搜索或粘贴链接时联网：向豆瓣、Apple Search 或小宇宙发起这一次查询，并把封面下载到书影音文件夹。这些服务会收到搜索文字和 IP 地址等常规请求信息；笔记内容不会发送，平时也不会在后台查询。如果作品笔记的封面填的是网址，显示封面时会下载一次这张图，存在插件的 `cache/` 目录。
+「采集书影音」在你搜索、粘贴链接或添加作品时联网。搜索会发给豆瓣。搜全部或音乐时，也会发给 Apple Search 找播客。豆瓣没有结果时，同样会再查 Apple Search。粘贴的链接向豆瓣或小宇宙读取。搜索结果里的封面和存进书影音文件夹的封面，来自这些服务存放图片的服务器。它们会收到搜索文字或链接，以及 IP 地址等常规请求信息。请求使用浏览器标识，不带 Cookie。笔记内容不会发送，平时也不会在后台查询。如果作品笔记的封面填的是网址，显示封面时会下载一次这张图，存在插件的 `cache/` 目录。这个网址可以是任何网站，对方会收到你的 IP 地址。
 
 ## 照片贴纸
 
